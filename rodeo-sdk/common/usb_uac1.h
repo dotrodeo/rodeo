@@ -1,5 +1,10 @@
-// rodeo-demo's USB audio 4x4, the usb_audio example's: interface numbers and the
-// UAC1 audio function's descriptor.
+// The 4x4 audio function of RODEO_USB_AUDIO_CDC_MIDI (usb_desc.h): that
+// layout's interface numbers, and the UAC1 descriptor usb_desc.c builds it from.
+// Include it where the firmware handles audio requests (alt settings, volume),
+// which ask by interface number. The rates and sizes (AUDIO_SAMPLE_RATE,
+// AUDIO_N_CHANNELS = 4, AUDIO_BITS_PER_SAMPLE, AUDIO_EP_SZ) are the firmware's,
+// in its tusb_config.h, with the audio class settings they size; see
+// examples/usb_audio.
 #pragma once
 
 #include <stdbool.h>
