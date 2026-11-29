@@ -37,8 +37,8 @@ hung, or not connecting. `make flash` says when it needs it.
 
 ## What a firmware gets for nothing
 
-A firmware on the SDK's USB ([USB](/sdk/guides/usb/)) calls one function in its
-main loop, in place of TinyUSB's `tud_task()`:
+A firmware on the SDK's USB (TinyUSB, through `common/usb_port.h`) calls one
+function in its main loop, in place of TinyUSB's `tud_task()`:
 
 ```cpp
 for(;;)
