@@ -80,10 +80,10 @@ make -C instruments/rodeo-demo/firmware program-dfu
 ## When the board does not show up
 
 - **Seed LED heartbeat:** toggling every 500 ms (slow, ~1 Hz) means USB is *not* mounted; every 250 ms (fast) means mounted.
-- **Slow heartbeat, Mac sees nothing on the USB-C** (seen after a night powered with the
-  Mac asleep; parked as a TODO in `rodeo-sdk/todo.md`, do not fix it unasked): any reset
-  brings it back. Ask Derek to replug the USB-C, or press RESET; BOOT+RESET then RESET
-  worked when nothing else did.
+- **Slow heartbeat, Mac sees nothing on the USB-C:** a firmware on `rodeo::UsbTask()`
+  reconnects by itself within about 10 s (a Mac can miss the board arriving, or lose it
+  over a sleep; dotrodeo/rodeo#1). If it doesn't, ask Derek to replug the USB-C or
+  switch the board off and on; BOOT+RESET then RESET worked when nothing else did.
 - **ROM DFU** (micro-USB, hold BOOT and tap RESET) is only for reinstalling the
   bootloader or `BOOT_NONE` builds (`make program-boot`). With a computer on the USB-C
   the ROM's leave never starts the program, so Derek has to tap RESET afterwards. Do
