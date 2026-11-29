@@ -70,6 +70,7 @@ make -C rodeo-sdk/common/tests usb-desc      # every firmware's USB descriptors 
 make -C instruments/rodeo-demo/firmware/tests test   # rodeo-demo's synth on the host: headroom, NaN, levels
 make -C rodeo-satellite/tests test           # satellite host tests
 make -C instruments/rodeo-demo/firmware      # build; flash with the flash-rodeo skill
+instruments/rodeo-demo/firmware/tools/flash.sh   # build, bootloader, flash, protocol test, in one
 python3 instruments/rodeo-demo/firmware/tools/midi_protocol_test.py   # against a plugged-in Rodeo
 
 cd tools/rodeo-console && npx tsc --noEmit -p . && node --test test.ts

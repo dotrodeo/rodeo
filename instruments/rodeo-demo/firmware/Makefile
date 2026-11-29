@@ -5,6 +5,7 @@
 #   make                  build for Rev B's USB-C (`make RODEO_USB=fs`: the Seed's micro-USB)
 #   make program-dfu      flash it, after 'B' on the serial port (or the bootloader's
 #                         2-second window at power-up)
+#   tools/flash.sh        all of it: build, into the bootloader, flash, protocol test
 #   make AUDIO_BITS=24    24-bit USB audio: direct ports only, not behind a hub
 #   make -C tests test    the synth on the host, through the real DaisySP: headroom,
 #                         filter stability, preset levels (tests/synth_test.cpp)
