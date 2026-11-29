@@ -627,12 +627,22 @@ void Process(const Params& p, float* left, float* right, size_t frames)
             v.note = -1; // released and silent
     }
 
-    // Effects, and a soft clip at the end so a big chord can't wrap.
+    // Headroom, then effects, and a soft clip at the end so a big chord can't wrap.
+    // Each voice reaches the mix at about unity, and a sample at full scale, so
+    // eight of them summed to several times full scale and most of a dense
+    // sequence sat in the soft clip: it sounded crushed, over USB and the line
+    // outs alike. Voices with unrelated phases add as the square root of their
+    // number, so the mix is scaled by 1/sqrt(8). Rendered on a host (2026-11-28):
+    // eight voices of chords and arpeggios at full velocity with a full-scale
+    // drum kit, the presets' filters, even a fully driven ladder, now stay out of
+    // the clip but for rare peaks (before: up to 30% of samples above 0.9). Clean
+    // patches sit near -17 dBFS RMS with peaks around -4 dBFS.
+    constexpr float kMasterGain = 0.35f;
     bool  use_chorus = p.fx != Fx::Reverb, use_reverb = p.fx != Fx::Chorus;
     float mix = p.fx_mix;
     for(size_t i = 0; i < frames; i++)
     {
-        float l = left[i], r = right[i];
+        float l = left[i] * kMasterGain, r = right[i] * kMasterGain;
         if(use_chorus)
         {
             chorus->Process(0.5f * (l + r));
