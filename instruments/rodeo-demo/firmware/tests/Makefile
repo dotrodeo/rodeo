@@ -32,10 +32,12 @@ check-submodules:
 $(BUILD)/synth_test: check-submodules $(DSP_OBJECTS) $(BUILD)/synth.o $(BUILD)/kit.o $(BUILD)/synth_test.o
 	$(CXX) $(DSP_OBJECTS) $(BUILD)/synth.o $(BUILD)/kit.o $(BUILD)/synth_test.o -o $@
 
-# DaisySP isn't ours: no warnings from it
+# DaisySP isn't ours: no warnings from it. DaisySP-LGPL's allpass.h uses size_t
+# without <stddef.h>; Linux's libstdc++ brings it in through <math.h>, macOS's
+# libc++ doesn't, so it's included here rather than patched in the submodule.
 $(BUILD)/daisysp/%.o: $(DAISYSP)/%.cpp
 	@mkdir -p $(dir $@)
-	@$(CXX) $(CXXFLAGS) -w $(INCLUDES) -c $< -o $@
+	@$(CXX) $(CXXFLAGS) -w -include stddef.h $(INCLUDES) -c $< -o $@
 
 $(BUILD)/synth.o: $(SRC)/synth.cpp $(SRC)/synth.h $(SRC)/samples.h
 	@mkdir -p $(BUILD)
