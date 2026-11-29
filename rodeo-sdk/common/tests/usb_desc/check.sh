@@ -23,6 +23,7 @@ FIRMWARES=(
   "usb_audio    $SDK/examples/usb_audio/src           0"
   "usb_audio_24 $SDK/examples/usb_audio/src           0 -DAUDIO_BITS=24"
   "rodeo_demo   $ROOT/instruments/rodeo-demo/firmware/src 1"
+  "rodeo_phone  $ROOT/instruments/rodeo-phone/firmware/src 0"
 )
 
 update=0; [ "${1:-}" = --update ] && update=1

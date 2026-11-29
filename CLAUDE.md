@@ -40,6 +40,7 @@ and where each source-of-truth doc lives. Read it before touching hardware or fi
 - `rodeo-sdk/`: the Rev B SDK.
 - `rodeo-satellite/`: the satellites' CH32V003 firmware.
 - `instruments/rodeo-demo/`: the Rev B demo synth, plus its web editor.
+- `instruments/rodeo-phone/`: a phone as Rodeo's effects unit, over USB audio.
 - `tools/`: `tools/kicad/` (review and fab scripts) and `tools/rodeo-console/`.
 - `web/`: the site.
 - `planning/`: the design docs.
@@ -68,6 +69,7 @@ extend it in the repo; don't write a one-off in a scratchpad.
 make -C rodeo-sdk/common/tests test          # SDK host tests (CI runs these)
 make -C rodeo-sdk/common/tests usb-desc      # every firmware's USB descriptors vs golden files
 make -C instruments/rodeo-demo/firmware/tests test   # rodeo-demo's synth on the host: headroom, NaN, levels
+make -C instruments/rodeo-phone/firmware/tests test  # rodeo-phone's arp, and its riff through the synth
 make -C rodeo-satellite/tests test           # satellite host tests
 make -C instruments/rodeo-demo/firmware      # build; flash with the flash-rodeo skill
 instruments/rodeo-demo/firmware/tools/flash.sh   # build, bootloader, flash, protocol test, in one

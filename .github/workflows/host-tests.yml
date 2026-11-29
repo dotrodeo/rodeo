@@ -5,7 +5,8 @@ name: host-tests
 # libDaisy's pin table, sat_frame.h played from both ends of a simulated ring,
 # the DSP and UI helpers) and the satellite's logic (frame streaming, board
 # kind, encoders, the switch ladder), every firmware's USB descriptors, and
-# rodeo-demo's synth rendered through the real DaisySP. Until this job, those
+# rodeo-demo's synth rendered through the real DaisySP, and rodeo-phone's
+# arpeggiator and render. Until this job, those
 # suites ran only on whoever's laptop remembered to run them.
 
 on:
@@ -19,6 +20,8 @@ on:
       - 'instruments/rodeo-demo/firmware/src/synth.*'
       - 'instruments/rodeo-demo/firmware/src/samples.h'
       - 'instruments/rodeo-demo/firmware/tests/**'
+      - 'instruments/rodeo-phone/firmware/src/**'
+      - 'instruments/rodeo-phone/firmware/tests/**'
       - 'rodeo-sdk/DaisySP'
       - 'rodeo-satellite/src/**'
       - 'rodeo-satellite/tests/**'
@@ -34,6 +37,8 @@ on:
       - 'instruments/rodeo-demo/firmware/src/synth.*'
       - 'instruments/rodeo-demo/firmware/src/samples.h'
       - 'instruments/rodeo-demo/firmware/tests/**'
+      - 'instruments/rodeo-phone/firmware/src/**'
+      - 'instruments/rodeo-phone/firmware/tests/**'
       - 'rodeo-sdk/DaisySP'
       - 'rodeo-satellite/src/**'
       - 'rodeo-satellite/tests/**'
@@ -89,6 +94,10 @@ jobs:
 
       - name: rodeo-demo synth
         run: make -C instruments/rodeo-demo/firmware/tests test
+
+      # rodeo-phone: its arpeggiator, and the arp's riff through the synth
+      - name: rodeo-phone arp and render
+        run: make -C instruments/rodeo-phone/firmware/tests test
 
       # A skipped board check would pass silently; make sure it ran.
       - name: board.h was checked against libDaisy
