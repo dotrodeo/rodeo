@@ -47,6 +47,29 @@ extern "C++"
     /** Pins, clocks, VBUS sensing off, and the interrupt routed to TinyUSB, for
      *  the port this build chose. Call once, before tusb_init(). */
     void UsbPortInit();
+
+    /** Call from the main loop in place of tud_task(): it runs TinyUSB, and what
+     *  every Rodeo firmware gets from the SDK on top of it:
+     *
+     *  - Reconnecting. If no computer has configured the device for 5 s, it
+     *    leaves the bus for 300 ms and comes back, and again every 5 s until
+     *    one does. A computer can miss a device's arrival (seen on a Mac,
+     *    2026-11-29: the bootloader and the firmware both unlisted, LED at the
+     *    slow not-connected blink), and without VBUS sensing the firmware
+     *    can't tell a replug from nothing, so it never tried again.
+     *  - 'B' on the serial port (CDC), arriving on its own, reboots into the
+     *    bootloader (RebootToBootloader). Caught as it arrives, before the
+     *    firmware reads the port, so a firmware needs no handler for it; the
+     *    SDK takes TinyUSB's tud_cdc_rx_wanted_cb for this.
+     *
+     *  The host protocol's dfu command does the same, in HostUsbTask
+     *  (host_usb.h). See docs/guides/flashing.mdx. */
+    void UsbTask();
+
+    /** Reboot into the bootloader for `make flash`: stop the 4x4 audio if
+     *  audio_4x4.cpp started it, say so on the serial port, leave the bus so
+     *  the computer sees the device go, then reset (dfu.h). Doesn't return. */
+    [[noreturn]] void RebootToBootloader();
     } // namespace rodeo
 }
 #endif

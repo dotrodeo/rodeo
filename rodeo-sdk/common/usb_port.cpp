@@ -1,6 +1,7 @@
 #include "usb_port.h"
 
 #include "daisy.h"
+#include "dfu.h"
 #include "tusb.h"
 
 static_assert(BOARD_TUD_RHPORT == RODEO_USB_RHPORT,
@@ -9,6 +10,8 @@ static_assert(BOARD_TUD_RHPORT == RODEO_USB_RHPORT,
 extern "C"
 {
     static void TinyUsbIrq(void) { tusb_int_handler(RODEO_USB_RHPORT, true); }
+    // audio_4x4.cpp's, when it's in the build
+    void rodeo_audio4x4_stop_for_reboot() __attribute__((weak));
 
     uint32_t tusb_time_millis_api(void) { return daisy::System::GetNow(); }
 }
@@ -86,4 +89,82 @@ void UsbPortInit()
     // Audio (SAI DMA, libDaisy's priority 0) must be able to preempt USB.
     NVIC_SetPriority(kIrq, 6);
 }
+
+namespace
+{
+volatile bool reboot_wanted = false; // 'B' arrived on the serial port
+bool          wanted_set    = false;
+
+// Long enough off the bus for a computer to notice the device left, as the
+// examples' disk mode found (examples/usb_storage).
+constexpr uint32_t kOffBusMs = 300;
+// Unconfigured this long, the computer must have missed it: a computer
+// configures a device within a second of seeing it.
+constexpr uint32_t kRetryMs = 5000;
+} // namespace
+
+void UsbTask()
+{
+    tud_task();
+#if CFG_TUD_CDC
+    // TinyUSB clears it when it initialises the class, so set it once running
+    if(!wanted_set)
+    {
+        tud_cdc_set_wanted_char('B');
+        wanted_set = true;
+    }
+#endif
+    if(reboot_wanted)
+        RebootToBootloader();
+
+    // Reconnecting: off the bus for kOffBusMs after kRetryMs unconfigured
+    static uint32_t since   = daisy::System::GetNow();
+    static bool     off_bus = false;
+    uint32_t        now     = daisy::System::GetNow();
+    if(tud_mounted())
+        since = now;
+    else if(!off_bus && now - since >= kRetryMs)
+    {
+        tud_disconnect();
+        off_bus = true;
+        since   = now;
+    }
+    else if(off_bus && now - since >= kOffBusMs)
+    {
+        tud_connect();
+        off_bus = false;
+        since   = now;
+    }
+}
+
+void RebootToBootloader()
+{
+    if(rodeo_audio4x4_stop_for_reboot)
+        rodeo_audio4x4_stop_for_reboot();
+#if CFG_TUD_CDC
+    if(tud_cdc_connected())
+    {
+        tud_cdc_write_str("rebooting into the bootloader (DFU on the USB-C)\r\n");
+        tud_cdc_write_flush();
+    }
+#endif
+    // Let what's queued (that line, a host protocol reply) leave, then go
+    uint32_t start = daisy::System::GetNow();
+    while(daisy::System::GetNow() - start < 50)
+        tud_task();
+    tud_disconnect();
+    daisy::System::Delay(kOffBusMs);
+    ResetToDfu();
+    for(;;) {}
+}
 } // namespace rodeo
+
+#if CFG_TUD_CDC
+// 'B' alone on the serial port: the whole of what's waiting, so a 'B' inside a
+// firmware's own serial traffic isn't taken for it.
+extern "C" void tud_cdc_rx_wanted_cb(uint8_t itf, char wanted_char)
+{
+    if(itf == 0 && wanted_char == 'B' && tud_cdc_n_available(itf) == 1)
+        rodeo::reboot_wanted = true;
+}
+#endif

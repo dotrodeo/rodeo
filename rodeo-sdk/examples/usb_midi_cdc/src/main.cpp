@@ -112,7 +112,7 @@ int main(void)
     uint32_t blink = 0;
     for(;;)
     {
-        tud_task();
+        rodeo::UsbTask(); // TinyUSB, reconnecting, and 'B' to the bootloader
         MidiTask();
         CdcTask();
 

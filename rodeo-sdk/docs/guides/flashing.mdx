@@ -1,0 +1,85 @@
+---
+title: Flashing
+description: One way to flash any Rodeo firmware over the panel USB-C, with make flash, and what to do when the board won't answer.
+sidebar:
+  order: 9
+---
+
+Every firmware on the SDK flashes the same way, from its own folder:
+
+```sh
+make flash
+```
+
+It builds, asks the board to reboot into its bootloader, flashes over the panel
+USB-C, waits for the board to come back, and runs the firmware's own check if it
+has one (`FLASH_TEST` in its Makefile; rodeo-demo's runs its protocol test). Make
+variables carry through: `make flash AUDIO_BITS=24`. The same thing as a script,
+from anywhere: `rodeo-sdk/tools/flash.sh --dir path/to/firmware`.
+
+You need `dfu-util` and, to ask the board over MIDI, Python's `mido`
+(`pip install mido python-rtmidi`). See [Install](/sdk/install/).
+
+## How the board gets into the bootloader
+
+The Daisy bootloader takes DFU on the panel USB-C. `make flash` watches for up to a
+minute and uses whichever of these answers first:
+
+| Way in | When it works |
+|---|---|
+| **Already there** | Once asked, the bootloader waits for a flash for as long as it takes (the Seed LED fades in and out). |
+| **The host protocol's `dfu`, over MIDI** | Any firmware that uses `HostUsbTask` ([host protocol](/sdk/guides/host/)): it replies, then reboots. |
+| **`B` on the serial port**, sent on its own | Any firmware that calls `rodeo::UsbTask()` and has a serial port. |
+| **Power** | Always: the bootloader listens for about 2 s after power-on. Switch the board off and on, or replug the USB-C, while `make flash` is waiting. |
+
+The last one works whatever the firmware is doing: no USB at all (the template),
+hung, or not connecting. `make flash` says when it needs it.
+
+## What a firmware gets for nothing
+
+A firmware on the SDK's USB ([USB](/sdk/guides/usb/)) calls one function in its
+main loop, in place of TinyUSB's `tud_task()`:
+
+```cpp
+for(;;)
+{
+    rodeo::UsbTask(); // TinyUSB, reconnecting, and 'B' to the bootloader
+    // ...
+}
+```
+
+and gets, with no code of its own:
+
+- **`B` on the serial port** reboots it into the bootloader. It's caught as it
+  arrives, before the firmware reads the port, so a firmware's own serial commands
+  are untouched; a `B` inside other serial traffic isn't taken for it.
+- **The host protocol's `dfu`**, through `rodeo::HostUsbTask`, does the same.
+- **Reconnecting.** If no computer has set the device up five seconds after it
+  connects, it leaves the bus for 300 ms and comes back, and again every five
+  seconds until one does. A computer can miss a device arriving; without this, the
+  board would sit unconnected (the Seed LED at its slow blink) until a replug.
+- **A clean reboot.** `rodeo::RebootToBootloader()` stops the 4x4 audio if it's
+  running, says so on the serial port, and leaves the bus before resetting, so the
+  computer sees the firmware go and the bootloader arrive.
+
+## When it won't flash
+
+| What you see | What to do |
+|---|---|
+| "Can't see the board on USB", Seed LED blinking slowly (about 1 Hz) | It's running but not connected. Give it five seconds to reconnect; otherwise switch it off and on, or replug the USB-C. A front-panel port on a computer that's had a lot of plugging may miss it for a while: try another port. |
+| "It didn't reboot" | The firmware didn't answer. Switch it off and on while `make flash` waits. |
+| A `get_status` error after "Submitting leave request" | Normal: that's the board rebooting into the new firmware. |
+| "no bootloader after a minute" | Run `make flash` again and switch the board off and on straight away. |
+
+## Two USB ports
+
+The panel USB-C is the Seed's USB on pins 36/37 (the OTG_HS core on its internal
+full-speed PHY). The Daisy bootloader's `extdfu` build takes DFU there, which is
+what makes `make flash` work. The Seed's own micro-USB (OTG_FS) is where the
+STM32's ROM bootloader answers, and is only needed for two things:
+
+- **Installing the Daisy bootloader**, once per Seed: hold BOOT, tap RESET, then
+  `make program-boot` over the micro-USB. Then tap RESET (see the SDK README).
+- **`APP_TYPE=BOOT_NONE` builds**, which replace the bootloader in internal flash.
+  Their way back is the ROM: hold BOOT, tap RESET, `make program-dfu` over the
+  micro-USB.

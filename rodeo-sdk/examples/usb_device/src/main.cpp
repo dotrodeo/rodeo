@@ -32,7 +32,6 @@
 #include "usb_port.h"
 #include "ff.h"
 #include "ff_gen_drv.h"
-#include "dfu.h"
 
 using namespace daisy;
 
@@ -694,13 +693,6 @@ static void CdcTask()
                     CdcPrint(report);
                 }
                 break;
-            case 'B':
-                // Straight into the STM32's own DFU bootloader, for reflashing without
-                // the buttons (development only)
-                CdcPrint("rebooting into the DFU bootloader\r\n");
-                System::Delay(50);
-                ResetToDfu();
-                break;
             case 'c':
                 mic_source = MicSource::Codec;
                 CdcPrint("source: codec in\r\n");
@@ -742,7 +734,7 @@ int main(void)
     uint32_t blink = 0;
     for(;;)
     {
-        tud_task();
+        rodeo::UsbTask(); // TinyUSB, reconnecting, and 'B' to the bootloader
         CdcTask();
         MidiTask();
 

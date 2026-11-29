@@ -99,6 +99,14 @@ while(usb.Midi().Available()) HandleMidi(usb.Midi().Read());
 usb.EnterDiskMode(sd);
 ```
 
+## The main loop
+
+A firmware calls `rodeo::UsbTask()` in its main loop, in place of TinyUSB's
+`tud_task()`. On top of TinyUSB it reconnects when no computer has set the device up
+(five seconds unconfigured: off the bus for 300 ms, then back), and reboots into the
+bootloader on `B` alone on the serial port, so every firmware flashes the same way.
+See [Flashing](/sdk/guides/flashing/).
+
 ## Rules the example established
 
 - USB's interrupt priority sits below audio.

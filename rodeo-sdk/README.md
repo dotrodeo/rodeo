@@ -108,16 +108,19 @@ make deps                      # build libDaisy + DaisySP static libs (first tim
 
 cd examples/usb_device
 make                           # -> build/usb_device.{elf,bin,hex}
-make program-dfu               # flash over the USB-C, with the Seed in its bootloader
+make flash                     # build, into the bootloader, flash over the USB-C, check
 ```
 
 `make all` from `rodeo-sdk/` builds every example.
 
 Apps run from SRAM under the Daisy bootloader (`APP_TYPE=BOOT_SRAM`, set in
-`common/rodeo.mk`), and flash over the USB-C. To get into the bootloader, send `B` on
-any example's serial port: it reboots and waits there until a flash arrives. A tap on
-RESET also works, flashing within the bootloader's 2.5 s window (it pulses the LED).
-The `dfu-util` "get_status" error after "Submitting leave request" is normal.
+`common/rodeo.mk`), and flash over the USB-C. `make flash` (`tools/flash.sh`) gets the
+board into the bootloader over MIDI (the host protocol's `dfu`) or serial (`B`), which
+every firmware calling `rodeo::UsbTask()` answers, or by asking you to switch it off
+and on: the bootloader listens for about 2 s after power-on (it pulses the LED). Then
+it flashes, checks the board came back, and runs the firmware's `FLASH_TEST`. The
+`dfu-util` "get_status" error after "Submitting leave request" is normal. All of it:
+`docs/guides/flashing.mdx`.
 
 **Installing the bootloader**, once per Seed: hold BOOT, tap RESET, then
 `make program-boot` from any example, over the Seed's micro-USB. It writes libDaisy's

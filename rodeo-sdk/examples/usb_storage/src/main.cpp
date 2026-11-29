@@ -14,7 +14,7 @@
 //     file with its size and CRC-32 and the first line of each .TXT, so a file
 //     copied from the computer can be checked byte for byte (crc32 on a Mac:
 //     `crc32 file`, or `python3 -c "import zlib,sys;print(hex(zlib.crc32(open(sys.argv[1],'rb').read())))" file`).
-//   * 'r' lists the card again; 'B' reboots into the STM32's DFU bootloader.
+//   * 'r' lists the card again; 'B' reboots into the bootloader (rodeo::UsbTask).
 //
 //   make                 Rev B's USB-C, through the power board (OTG_HS, pins 36/37)
 //   make RODEO_USB=fs    the Seed's own micro-USB
@@ -30,7 +30,6 @@
 #include "diskio.h"
 #include "tusb.h"
 #include "usb_port.h"
-#include "dfu.h"
 
 using namespace daisy;
 
@@ -365,11 +364,6 @@ static void CdcTask()
                     CdcPrint(report);
                 }
                 break;
-            case 'B':
-                CdcPrint("rebooting into the DFU bootloader (on the Seed's micro-USB)\r\n");
-                System::Delay(50);
-                ResetToDfu();
-                break;
             default: break;
         }
     }
@@ -404,7 +398,7 @@ int main(void)
     uint32_t blink = 0;
     for(;;)
     {
-        tud_task();
+        rodeo::UsbTask(); // TinyUSB, reconnecting, and 'B' to the bootloader
         CdcTask();
         if(!usb_disk_mode)
             MidiTask();

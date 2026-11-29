@@ -52,18 +52,13 @@ make               # -> build/usb_device.{elf,bin,hex}
 
 ## Flashing
 
-Put the Daisy in DFU mode — **hold BOOT, tap RESET** — then:
+From a firmware's folder, with the board on the panel USB-C:
 
 ```sh
-make program-dfu
+make flash
 ```
 
-Today that is the Seed's own micro-USB, or SWD.
-
-:::note[Flashing through the panel USB-C]
-On the Rev B boards the panel USB-C carries USB data as well as power, and the
-plan is to flash through it with the Daisy bootloader's `extdfu` build, which
-takes DFU on the pins that reach the panel. The bootloader itself still goes in
-once over the Seed's micro-USB. None of this is in the build yet, and it is
-checked on the first board before this page says otherwise.
-:::
+It builds, reboots the board into the Daisy bootloader, flashes, and checks it came
+back. If the board doesn't answer, it tells you to switch it off and on. The
+bootloader goes in once per Seed over its own micro-USB. All of it:
+[Flashing](/sdk/guides/flashing/).

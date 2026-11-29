@@ -10,6 +10,7 @@ namespace rodeo
 namespace
 {
 GPIO codec2_reset;
+DaisySeed* running = nullptr; // while started, for the stop before a reboot
 AudioHandle::AudioCallback callback;
 
 Pin Seed(board::SeedPin p) { return board::ToDaisy(p); }
@@ -113,11 +114,21 @@ void StartAudio4x4(DaisySeed& hw, AudioHandle::AudioCallback cb)
     // rises; a millisecond is ~48 LRCK periods.
     System::Delay(1);
     codec2_reset.Write(true);
+    running = &hw;
 }
 
 void StopAudio4x4(DaisySeed& hw)
 {
     codec2_reset.Write(false);
     hw.StopAudio();
+    running = nullptr;
 }
 } // namespace rodeo
+
+// rodeo::RebootToBootloader() (usb_port.cpp) calls this, when this file is in the
+// build, so audio stops cleanly before every reboot without the firmware asking.
+extern "C" void rodeo_audio4x4_stop_for_reboot()
+{
+    if(rodeo::running)
+        rodeo::StopAudio4x4(*rodeo::running);
+}

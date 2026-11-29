@@ -37,7 +37,6 @@
 #include "tusb.h"
 #include "usb_uac1.h"
 #include "usb_port.h"
-#include "dfu.h"
 
 using namespace daisy;
 
@@ -404,12 +403,6 @@ static void CdcTask()
         switch(c)
         {
             case 's': PrintStats(); break;
-            case 'B':
-                CdcPrint("rebooting into the bootloader (DFU on the USB-C)\r\n");
-                System::Delay(50);
-                rodeo::StopAudio4x4(hw);
-                ResetToDfu();
-                break;
             case 'c':
                 mic_source = MicSource::Codec;
                 CdcPrint("source: inputs 1-4\r\n");
@@ -448,7 +441,7 @@ int main(void)
     uint32_t blink = 0;
     for(;;)
     {
-        tud_task();
+        rodeo::UsbTask(); // TinyUSB, reconnecting, and 'B' to the bootloader
         CdcTask();
         MidiTask();
 

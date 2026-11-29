@@ -41,11 +41,9 @@
 //       if(!host.Receive(pk, System::GetNow()))
 //           MyMidi(pk);                    // everything that isn't the protocol
 //   rodeo::HostUsbTask(host, System::GetNow(), cpu_percent);
-//   if(host.DfuRequested())
-//   {
-//       rodeo::HostUsbFinish();            // the reply leaves
-//       ResetToDfu();                      // dfu.h, after stopping the audio
-//   }
+//
+// HostUsbTask also takes the dfu command: it reboots into the bootloader once
+// the reply has gone (rodeo::RebootToBootloader, usb_port.h).
 //
 #include <stddef.h>
 #include <stdint.h>
@@ -201,7 +199,8 @@ class Host
     void Say(const char* s);
 
     /** True once, after the computer asked for the bootloader and the reply
-     *  has gone. The firmware stops what it must and calls ResetToDfu(). */
+     *  has gone. HostUsbTask (host_usb.h) checks it and reboots; a firmware
+     *  moving the packets itself would call rodeo::RebootToBootloader(). */
     bool DfuRequested();
 
     bool Streaming() const { return stream_ != 0; }

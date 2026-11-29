@@ -20,7 +20,6 @@
 #include "daisy_seed.h"
 #include "daisysp.h"
 #include "audio_4x4.h"
-#include "dfu.h"
 #include "host.h"
 #include "host_usb.h"
 #include "sat_chain.h"
@@ -200,20 +199,15 @@ int main(void)
     bool     led   = false;
     for(;;)
     {
-        tud_task();
+        rodeo::UsbTask(); // TinyUSB, reconnecting, and 'B' to the bootloader
         uint8_t pk[4];
         while(tud_midi_available() && tud_midi_packet_read(pk))
             if(!host.Receive(pk, System::GetNow()))
                 Midi(pk);
         chain_port.Process(chain);
         Pots();
+        // dfu from the computer reboots into the bootloader in here
         rodeo::HostUsbTask(host, System::GetNow(), (int)(cpu.GetAvgCpuLoad() * 100.f));
-        if(host.DfuRequested())
-        {
-            rodeo::HostUsbFinish(); // the reply leaves before the reboot
-            rodeo::StopAudio4x4(hw);
-            ResetToDfu();
-        }
 
         // Slow while no computer has configured USB, fast once one has
         uint32_t now = System::GetNow();

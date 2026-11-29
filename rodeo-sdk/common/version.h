@@ -115,6 +115,17 @@
 //     MIDI stops the build. usb_uac1.h is the 4x4 audio function, once.
 //     The examples and rodeo-demo moved onto it with their descriptors
 //     byte-for-byte unchanged.
+//   * One way to flash every firmware (2026-11-29, dotrodeo/rodeo#1):
+//     `make flash` (common/rodeo.mk, tools/flash.sh) builds, gets the board
+//     into the bootloader, flashes over the USB-C, checks it came back and
+//     runs the firmware's FLASH_TEST, and says when to power-cycle.
+//     rodeo::UsbTask() replaces tud_task(): it reconnects when no computer
+//     has configured the device for 5 s (a Mac sometimes missed the board
+//     arriving, bootloader and firmware alike), and takes 'B' alone on the
+//     serial port; HostUsbTask takes the host protocol's dfu. Both reboot
+//     through RebootToBootloader(), which stops the 4x4 audio and leaves the
+//     bus first. The TinyUSB examples and rodeo-demo dropped their own
+//     reboot code. docs/guides/flashing.mdx.
 
 #pragma once
 

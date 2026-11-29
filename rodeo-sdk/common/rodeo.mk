@@ -46,3 +46,12 @@ SYSTEM_FILES_DIR = $(LIBDAISY_DIR)/core
 APP_TYPE ?= BOOT_SRAM
 BOOT_BIN ?= $(SYSTEM_FILES_DIR)/dsy_bootloader_v6_4-extdfu-2000ms.bin
 include $(SYSTEM_FILES_DIR)/Makefile
+
+# make flash: build, get the board into the bootloader (MIDI dfu, serial 'B', or
+# a prompt to power-cycle it), flash, check it came back, then run FLASH_TEST
+# in the firmware's folder if the firmware sets one. tools/flash.sh does it;
+# make variables given here (AUDIO_BITS=24) reach its build and flash too.
+# docs/guides/flashing.mdx.
+.PHONY: flash
+flash: all
+	@$(RODEO_ROOT)/tools/flash.sh --no-build --dir "$(CURDIR)" $(if $(FLASH_TEST),--test '$(FLASH_TEST)')

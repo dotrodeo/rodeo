@@ -67,9 +67,11 @@ int main(void) {
 ```
 
 ```sh
-make && make program-dfu
+make flash
 ```
 
+The template has no USB of its own, so `make flash` asks you to switch the board off
+and on, and catches the bootloader as it starts ([Flashing](/sdk/guides/flashing/)).
 If the onboard LED blinks, the toolchain, the board and the flash path all work.
 
 ## Where instrument code goes

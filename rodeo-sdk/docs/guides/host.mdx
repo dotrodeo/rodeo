@@ -58,18 +58,13 @@ host.Init(cfg);
 
 for(;;)
 {
-    tud_task();
+    rodeo::UsbTask(); // TinyUSB, reconnecting, and 'B' to the bootloader
     uint8_t pk[4];
     while(tud_midi_packet_read(pk))
         if(!host.Receive(pk, System::GetNow()))
             MyMidi(pk);
     chain_port.Process(chain);
-    rodeo::HostUsbTask(host, System::GetNow(), cpu_percent);
-    if(host.DfuRequested())
-    {
-        rodeo::HostUsbFinish(); // let the reply leave
-        ResetToDfu();
-    }
+    rodeo::HostUsbTask(host, System::GetNow(), cpu_percent); // dfu reboots in here
 }
 ```
 
