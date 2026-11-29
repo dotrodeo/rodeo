@@ -146,6 +146,11 @@ struct Voice
         sub.Init(rate);
         sub.SetWaveform(Oscillator::WAVE_SIN);
         filter.Init(rate);
+        // DaisySP's default cubic drive diverges at a high cutoff with resonance
+        // and filter envelope: the voice's filter goes to NaN and stays dead (a
+        // host render blew up on 24 of 144 settings, cutoff 60 % and up). 0.5 is
+        // the SDK's fix (rodeo-sdk/common/tests/svf_stability_gtest.cpp).
+        filter.SetDrive(0.5f);
         amp.Init(rate);
         fenv.Init(rate);
         fenv.SetTime(ADSR_SEG_DECAY, 0.4f);
@@ -498,6 +503,12 @@ void Process(const Params& p, float* left, float* right, size_t frames)
     bool  ladder   = p.filter != Filter::Svf;
     float drive    = 1.f + 6.f * p.drive;      // into the state-variable filter
     float drive_out = 1.f / (1.f + 1.5f * p.drive);
+    // The ladder's drive (1 + 3 drive, below) pushed its input into the clip and
+    // came out up to 10 dB louder. Made up after it, so drive changes the tone and
+    // not the level: within a dB from none to full, both ladders (host render,
+    // 2026-11-29); 2.5 rather than 3 because the ladder's own clip already
+    // flattens the top.
+    float ladder_out = 1.f / (1.f + 2.5f * p.drive);
     float hp_a     = p.hpf > 0.f ? expf(-2.f * (float)M_PI * p.hpf / sr) : 0.f;
     float glide    = p.glide > 0.f ? expf(-block / p.glide) : 0.f;
     float body_idx = p.env_amount * 0.6f; // cycles of phase, at full velocity
@@ -611,7 +622,7 @@ void Process(const Params& p, float* left, float* right, size_t frames)
             }
             float lp;
             if(ladder)
-                lp = v.ladder.Process(mid);
+                lp = v.ladder.Process(mid) * ladder_out;
             else
             {
                 v.filter.Process(p.drive > 0.f ? SoftClip(mid * drive) * drive_out : mid);
@@ -637,12 +648,15 @@ void Process(const Params& p, float* left, float* right, size_t frames)
     // drum kit, the presets' filters, even a fully driven ladder, now stay out of
     // the clip but for rare peaks (before: up to 30% of samples above 0.9). Clean
     // patches sit near -17 dBFS RMS with peaks around -4 dBFS.
+    // A mono patch is one voice, with nothing to sum, so it keeps unity: at 0.35
+    // the presets' mono leads sat 10 dB under the poly ones.
     constexpr float kMasterGain = 0.35f;
+    float master = Mono(p) ? 1.f : kMasterGain;
     bool  use_chorus = p.fx != Fx::Reverb, use_reverb = p.fx != Fx::Chorus;
     float mix = p.fx_mix;
     for(size_t i = 0; i < frames; i++)
     {
-        float l = left[i] * kMasterGain, r = right[i] * kMasterGain;
+        float l = left[i] * master, r = right[i] * master;
         if(use_chorus)
         {
             chorus->Process(0.5f * (l + r));
