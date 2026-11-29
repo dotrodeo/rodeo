@@ -170,12 +170,4 @@ void Said(const char* s)
 {
     host.Say(s);
 }
-
-bool DfuRequested()
-{
-    if(!host.DfuRequested())
-        return false;
-    rodeo::HostUsbFinish(); // the reply leaves before the reboot
-    return true;
-}
 } // namespace remote

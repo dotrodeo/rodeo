@@ -12,7 +12,7 @@
 // USB drive in disk mode (disk.h): hold E1 and E4 for a second, or 'd' on the
 // serial port; eject the drive to come back. The serial port on the same USB
 // cable says what each control just did, 's' prints the state, and 'B' reboots
-// into the bootloader for `make program-dfu`.
+// into the bootloader for `make flash` (the SDK's, in rodeo::UsbTask).
 //
 // What runs where: the audio callback (1/3 ms blocks) makes the sound and moves USB
 // audio; the main loop services USB, MIDI, the chain, the panel and the sample
@@ -21,7 +21,6 @@
 #include "board.h"
 #include "board_daisy.h"
 #include "audio_4x4.h"
-#include "dfu.h"
 #include "sat_chain.h"
 #include "sat_chain_port.h"
 #include "tusb.h"
@@ -217,13 +216,6 @@ void SerialTask()
             disk_wanted = true;
         else if(c == 'n' && disk::Active())
             disk::Leave();
-        else if(c == 'B')
-        {
-            Print("rebooting into the bootloader (DFU on the USB-C)\r\n");
-            System::Delay(50);
-            rodeo::StopAudio4x4(hw);
-            ResetToDfu();
-        }
     }
 }
 } // namespace
@@ -261,15 +253,10 @@ int main(void)
     uint32_t blink   = 0;
     for(;;)
     {
-        tud_task();
+        rodeo::UsbTask(); // TinyUSB, reconnecting, and 'B' to the bootloader
         SerialTask();
         MidiTask();
         remote::Task((int)(cpu.GetAvgCpuLoad() * 100.f));
-        if(remote::DfuRequested()) // the computer's dfu, as 'B' on the serial port
-        {
-            rodeo::StopAudio4x4(hw);
-            ResetToDfu();
-        }
         chain_port.Process(chain);
         panel::Status status = disk::Active() ? panel::Status::Disk
                                : loading      ? panel::Status::Loading

@@ -9,11 +9,15 @@ The bring-up Seed runs the Daisy bootloader (extdfu, `APP_TYPE=BOOT_SRAM` by def
 in `rodeo.mk`). Flashing is: get it into the bootloader, `make program-dfu`, check.
 Derek has the board on his desk; ask him for a button press only where this says to.
 
-**rodeo-demo: one script does all of it.** `instruments/rodeo-demo/firmware/tools/flash.sh`
-builds, gets the board into the bootloader (already there, then MIDI, then serial
-`B`, then asks for RESET), flashes, waits for the MIDI port to come back and runs
-the protocol test. `--no-test` skips the test; make variables (`AUDIO_BITS=24`) go to
-the build. The steps below are what it does, and what to do for an SDK example.
+**Any firmware: `make flash` in its folder does all of it** (`rodeo-sdk/tools/flash.sh`,
+`rodeo-sdk/docs/guides/flashing.mdx`). It builds, gets the board into the bootloader
+(already there, the host protocol's dfu over MIDI, `B` alone on serial, or a prompt
+to switch the board off and on), flashes, waits for the board to come back, and runs
+the firmware's `FLASH_TEST` (rodeo-demo: the protocol test; `make flash FLASH_TEST=`
+skips it). Make variables (`AUDIO_BITS=24`) carry through. rodeo-demo's
+`tools/flash.sh` is the same thing. When it says it can't see the board on USB, the
+board isn't connected at all: it reconnects by itself within about 5 s (SDK
+firmware), or ask Derek to switch it off and on. The steps below are what it does.
 
 ## 1. Build
 

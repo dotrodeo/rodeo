@@ -72,7 +72,7 @@ make -C instruments/rodeo-demo/firmware/tests test   # rodeo-demo's synth on the
 make -C instruments/rodeo-phone/firmware/tests test  # rodeo-phone's arp, and its riff through the synth
 make -C rodeo-satellite/tests test           # satellite host tests
 make -C instruments/rodeo-demo/firmware      # build; flash with the flash-rodeo skill
-instruments/rodeo-demo/firmware/tools/flash.sh   # build, bootloader, flash, protocol test, in one
+make -C instruments/rodeo-demo/firmware flash    # any firmware: build, bootloader, flash, its test
 python3 instruments/rodeo-demo/firmware/tools/midi_protocol_test.py   # against a plugged-in Rodeo
 
 cd tools/rodeo-console && npx tsc --noEmit -p . && node --test test.ts

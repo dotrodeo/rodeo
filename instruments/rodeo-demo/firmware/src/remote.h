@@ -31,7 +31,4 @@ void Task(int cpu_percent);
 
 /** A description of what changed, to the computer while it's streaming. */
 void Said(const char* s);
-
-/** True once the computer has asked for the bootloader and been answered. */
-bool DfuRequested();
 } // namespace remote
