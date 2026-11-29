@@ -14,7 +14,8 @@
 #define RODEO_USB_VID          0x1209
 #define RODEO_USB_PID          0x0006
 #define RODEO_USB_MANUFACTURER "DOT RODEO"
-#define RODEO_USB_PRODUCT      "Rodeo Phone" // what the phone's audio settings show
+#define RODEO_USB_PRODUCT      "Rodeo Phone"
+#define RODEO_USB_NAME_AUDIO   "Rodeo Phone" // the audio interface: what macOS and iOS list
 
 #define CFG_TUSB_MCU OPT_MCU_STM32H7
 #define CFG_TUSB_OS  OPT_OS_NONE
