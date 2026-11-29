@@ -99,7 +99,8 @@ layout. **No SDK change:** `common/usb_uac1.h` is fixed at four channels, and ma
 it take two would have touched every 4×4 firmware's descriptor. Development IDs from
 pid.codes' test range, `1209:0006`: a product needs its own.
 
-The serial port: `s` state, `B` reboot into the bootloader for `make program-dfu`.
+The serial port: `s` state; `B` reboots into the bootloader for `make flash` (the SDK's
+`rodeo::UsbTask`, which also reconnects if a host misses the device at power-up).
 `usb-desc` gets a golden file for rodeo-phone, like every firmware.
 
 ## Latency
@@ -139,11 +140,12 @@ make                      # Rev B's USB-C; 24-bit USB audio
 make -C tests test        # the arp and a render through the synth, on the host
 ```
 
-Flash with the `flash-rodeo` skill's steps: with the Mac on the panel USB-C, `B` on
-the serial port of whatever firmware is running (or power up into the bootloader's
-2 s window), then `make program-dfu`. With the Mac still the host, the serial port
-says each control's change, and `s` prints the state: check it says 1 pot bank (or
-2) and the encoder bank, and that the arp runs (tap E2) before moving to the phone.
+`make flash` (the SDK's, `rodeo-sdk/docs/guides/flashing.mdx`) reboots the board into
+its bootloader by itself (over serial `B` from rodeo-phone, or the MIDI dfu from
+rodeo-demo), flashes, and waits for it to come back; if it can't reach the board it
+asks for the power switch. With the Mac still the host, the serial port says each
+control's change, and `s` prints the state: check it says 1 pot bank (or 2) and the
+encoder bank, and that the arp runs (tap E2) before moving to the phone.
 A quick check on the Mac first: Audio MIDI Setup lists "Rodeo Phone" with 2 in and
 2 out at 48 kHz, 24-bit.
 

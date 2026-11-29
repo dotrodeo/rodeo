@@ -3,9 +3,9 @@
 # See ../docs/RODEO_PHONE_CONCEPT.md and src/main.cpp.
 #
 #   make                  build for Rev B's USB-C (`make RODEO_USB=fs`: the Seed's micro-USB)
-#   make program-dfu      flash it, after 'B' on the serial port (or the bootloader's
-#                         2-second window at power-up)
-#   make AUDIO_BITS=16    16-bit USB audio (24-bit by default)
+#   make flash            build, reboot the board into its bootloader, flash, check it
+#                         came back (rodeo-sdk/docs/guides/flashing.mdx)
+#   make AUDIO_BITS=16    16-bit USB audio (24-bit by default); `make flash AUDIO_BITS=16`
 #   make -C tests test    the arpeggiator on the host (tests/arp_test.cpp)
 TARGET       = rodeo-phone
 CPP_SOURCES  = src/main.cpp src/synth.cpp src/arp.cpp src/panel.cpp src/usb_audio.cpp \

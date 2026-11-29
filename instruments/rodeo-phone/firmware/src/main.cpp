@@ -12,7 +12,8 @@
 // app on the phone, or a computer), or by the arpeggiator (arp.h), which plays a
 // riff of its own when no keys are held. The panel is panel.h. The serial port on
 // the same cable (when a computer is the host) says what each control did; 's'
-// prints the state, 'B' reboots into the bootloader for `make program-dfu`.
+// prints the state, and 'B' reboots into the bootloader for `make flash` (the
+// SDK's, in rodeo::UsbTask).
 //
 // What runs where: the audio callback (1/3 ms blocks) makes the sound and moves USB
 // audio; the main loop services USB, MIDI, the arp's clock, the chain and the panel.
@@ -21,7 +22,6 @@
 #include "board.h"
 #include "board_daisy.h"
 #include "audio_4x4.h"
-#include "dfu.h"
 #include "sat_chain.h"
 #include "sat_chain_port.h"
 #include "tusb.h"
@@ -268,7 +268,7 @@ void SerialTask()
     bool        connected     = tud_cdc_connected();
     if(connected && !was_connected)
     {
-        Print("\r\nrodeo-phone. s = state, B = reboot into the bootloader\r\n");
+        Print("\r\nrodeo-phone. s = state, B = reboot into the bootloader\r\n"); // B: rodeo::UsbTask
         PrintState();
     }
     was_connected = connected;
@@ -278,13 +278,6 @@ void SerialTask()
         char c = (char)tud_cdc_read_char();
         if(c == 's')
             PrintState();
-        else if(c == 'B')
-        {
-            Print("rebooting into the bootloader (DFU on the USB-C)\r\n");
-            System::Delay(50);
-            rodeo::StopAudio4x4(hw);
-            ResetToDfu();
-        }
     }
 }
 } // namespace
@@ -317,7 +310,7 @@ int main(void)
     uint32_t blink = 0;
     for(;;)
     {
-        tud_task();
+        rodeo::UsbTask(); // TinyUSB, reconnecting, and 'B' to the bootloader
         SerialTask();
         MidiTask();
         ArpTask();
