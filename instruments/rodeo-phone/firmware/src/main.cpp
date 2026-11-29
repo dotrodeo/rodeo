@@ -322,7 +322,9 @@ int main(void)
         MidiTask();
         ArpTask();
         chain_port.Process(chain);
-        if(const char* said = panel::Update(chain, params, arp_settings, mix, arpeggiator.Steps()))
+        usb_audio::Stats u       = usb_audio::GetStats();
+        int              streams = u.playing + u.recording;
+        if(const char* said = panel::Update(chain, params, arp_settings, mix, arpeggiator.Steps(), streams))
             Say(said);
 
         // The Seed's own LED: a heartbeat, quicker once the host has found us

@@ -17,8 +17,10 @@
 // A pot sets its parameter when it moves, so a MIDI CC (main.cpp) holds until the
 // pot is turned. A tap is a press let go without turning.
 //
-// LEDs: the pot banks light while notes sound; encoder bank 1 is steady with the
-// arp off, and flashes on each step with it on.
+// LEDs: the pot banks are bright while notes sound, and say what USB audio the
+// host has open: steady both ways, a slow blink one way only (on a phone, that's
+// playback to Rodeo with nothing recording it), a fast blink none. Encoder bank 1
+// is steady with the arp off, and flashes on each step with it on.
 #pragma once
 #include <stdint.h>
 #include "arp.h"
@@ -36,10 +38,11 @@ struct Mix
 };
 
 /** Read the controls, and set the LEDs. From the main loop; arp_steps is the
- *  arp's step count, for the LED. Returns a description of what changed, for the
- *  serial port, or null. */
+ *  arp's step count, for the LED, and streams how many USB audio streams the host
+ *  has open (0-2), for the pot banks' LED. Returns a description of what changed,
+ *  for the serial port, or null. */
 const char* Update(rodeo::SatChain& chain, synth::Params& p, arp::Settings& a, Mix& mix,
-                   uint32_t arp_steps);
+                   uint32_t arp_steps, int streams);
 
 /** A pot's 0..1 travel as a level: squared, so the middle is -12 dB. */
 inline float Level(float x)

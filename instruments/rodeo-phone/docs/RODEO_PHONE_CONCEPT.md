@@ -79,7 +79,9 @@ E4 turn  gate length                    tap  rate: 1/8, 1/16, 1/16 triplets
 * **MIDI CCs** (USB or TRS, any channel): 1 filter envelope, 7 master, 71 resonance,
   72 release, 73 attack, 74 cutoff, 91 Rodeo's own chorus and reverb, 64 sustain,
   120/123 all notes off. A CC holds until its pot moves.
-* **LEDs:** the pot banks light while notes sound; encoder bank 1 is steady with the
+* **LEDs:** the pot banks are bright while notes sound, and show the USB audio the
+  host has open: steady both ways, a slow blink one way only, a fast blink none (with
+  the phone as host there's no serial port to ask). Encoder bank 1 is steady with the
   arp off and flashes on each step with it on.
 * **Levels** (host render, `tests/render_test.cpp`): the arp through the synth sends
   the phone about −25 dBFS RMS with peaks near 0.3 in poly, and about −17 dBFS with
@@ -125,7 +127,7 @@ macOS measured 31 ms for the same loop on 2026-10-18, mostly the Mac's own buffe
 | Stereo UAC1 at 24-bit, this descriptor | usb_device, macOS, 2026-10-18 (bare Seed, micro-USB) | proven on macOS only |
 | The synth, eight voices | rodeo-demo, Rev B | proven |
 | Chain, TRS MIDI, both codecs | bring-up 02, 03, 05 | proven |
-| **2×2 24-bit on iOS** | | **to try first** |
+| **2×2 24-bit on iOS** | 2026-11-29, Rev B, phone-powered: enumerates 2 in / 2 out, no power warning; playback to Rodeo works (Spotify); **Rodeo → phone doesn't** (GarageBand, BIAS FX, AmpliTube see no input), though the same build records fine on macOS | **open: next, 16-bit with the stream LED** |
 | **iOS: an effects app holding the audio while a MIDI app plays Rodeo** | | to try; iOS may not keep both apps' audio and MIDI alive at once |
 | **Phone power with the arp and eight voices** | | to watch: iOS cuts accessories that draw too much |
 

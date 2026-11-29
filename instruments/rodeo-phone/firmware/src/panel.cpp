@@ -131,13 +131,15 @@ void Tap(int e, synth::Params& p, arp::Settings& a)
 } // namespace
 
 const char* Update(rodeo::SatChain& chain, synth::Params& p, arp::Settings& a, Mix& mix,
-                   uint32_t arp_steps)
+                   uint32_t arp_steps, int streams)
 {
     said[0] = 0;
     if(chain.Changed())
         Find(chain);
 
     uint8_t pot_level = synth::Active() > 0 ? 255 : 20;
+    uint8_t pot_mode  = streams >= 2 ? SAT_LED_STEADY : streams == 1 ? SAT_LED_SLOW_BLINK
+                                                                      : SAT_LED_FAST_BLINK;
     for(int b = 0; b < kPotBanks; b++)
     {
         if(pot_bank[b] < 0)
@@ -151,7 +153,7 @@ const char* Update(rodeo::SatChain& chain, synth::Params& p, arp::Settings& a, M
             last[k] = x;
             Pot(k, x, p, mix);
         }
-        chain.SetLed(pot_bank[b], pot_level, SAT_LED_STEADY);
+        chain.SetLed(pot_bank[b], pot_level, pot_mode);
     }
 
     if(enc_bank >= 0)
