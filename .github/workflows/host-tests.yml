@@ -4,8 +4,9 @@ name: host-tests
 # milliseconds, with no board: the SDK's headers (board.h checked against
 # libDaisy's pin table, sat_frame.h played from both ends of a simulated ring,
 # the DSP and UI helpers) and the satellite's logic (frame streaming, board
-# kind, encoders, the switch ladder). Until this job, those suites ran only on
-# whoever's laptop remembered to run them.
+# kind, encoders, the switch ladder), every firmware's USB descriptors, and
+# rodeo-demo's synth rendered through the real DaisySP. Until this job, those
+# suites ran only on whoever's laptop remembered to run them.
 
 on:
   pull_request:
@@ -15,6 +16,10 @@ on:
       - 'rodeo-sdk/examples/*/src/usb_descriptors.*'
       - 'rodeo-sdk/tinyusb'
       - 'instruments/rodeo-demo/firmware/src/tusb_config.h'
+      - 'instruments/rodeo-demo/firmware/src/synth.*'
+      - 'instruments/rodeo-demo/firmware/src/samples.h'
+      - 'instruments/rodeo-demo/firmware/tests/**'
+      - 'rodeo-sdk/DaisySP'
       - 'rodeo-satellite/src/**'
       - 'rodeo-satellite/tests/**'
       - '.github/workflows/host-tests.yml'
@@ -26,6 +31,10 @@ on:
       - 'rodeo-sdk/examples/*/src/usb_descriptors.*'
       - 'rodeo-sdk/tinyusb'
       - 'instruments/rodeo-demo/firmware/src/tusb_config.h'
+      - 'instruments/rodeo-demo/firmware/src/synth.*'
+      - 'instruments/rodeo-demo/firmware/src/samples.h'
+      - 'instruments/rodeo-demo/firmware/tests/**'
+      - 'rodeo-sdk/DaisySP'
       - 'rodeo-satellite/src/**'
       - 'rodeo-satellite/tests/**'
       - '.github/workflows/host-tests.yml'
@@ -71,6 +80,15 @@ jobs:
 
       - name: Satellite host tests
         run: make -C rodeo-satellite/tests test
+
+      # rodeo-demo's synth, rendered on the host with the real DaisySP: no
+      # filter goes to NaN, a dense sequence stays out of the soft clip, and the
+      # presets and drive keep their levels. The reverb is DaisySP-LGPL's.
+      - name: Check out DaisySP-LGPL
+        run: git -C rodeo-sdk/DaisySP submodule update --init --depth 1 DaisySP-LGPL
+
+      - name: rodeo-demo synth
+        run: make -C instruments/rodeo-demo/firmware/tests test
 
       # A skipped board check would pass silently; make sure it ran.
       - name: board.h was checked against libDaisy

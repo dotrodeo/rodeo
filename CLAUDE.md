@@ -66,6 +66,8 @@ extend it in the repo; don't write a one-off in a scratchpad.
 
 ```bash
 make -C rodeo-sdk/common/tests test          # SDK host tests (CI runs these)
+make -C rodeo-sdk/common/tests usb-desc      # every firmware's USB descriptors vs golden files
+make -C instruments/rodeo-demo/firmware/tests test   # rodeo-demo's synth on the host: headroom, NaN, levels
 make -C rodeo-satellite/tests test           # satellite host tests
 make -C instruments/rodeo-demo/firmware      # build; flash with the flash-rodeo skill
 python3 instruments/rodeo-demo/firmware/tools/midi_protocol_test.py   # against a plugged-in Rodeo
