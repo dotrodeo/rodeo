@@ -1,5 +1,5 @@
 // TinyUSB configuration for rodeo-phone: UAC1 audio (stereo out + stereo in, 48 kHz,
-// 24-bit, asynchronous with feedback) + MIDI + CDC serial, on the port the build chose
+// 16-bit (24 for computers), asynchronous with feedback) + MIDI + CDC serial, on the port the build chose
 // (Rev B's USB-C by default). rodeo-demo's, with usb_device's stereo descriptor
 // (usb_descriptors.c) and no disk mode. See common/usb_port.h and
 // planning/REV_B_PLAN.md, "USB".
@@ -39,10 +39,11 @@
 
 //------------- Audio -------------//
 // UAC1, as in usb_device: its full-speed feedback (10.14) is the one every OS takes.
-// Two channels each way, (48 + 1) frames a packet: 294 bytes at 24-bit, 46 % of the
-// full-speed periodic budget. `make AUDIO_BITS=16` for 196.
+// Two channels each way, (48 + 1) frames a packet: 196 bytes at 16-bit. 16-bit by
+// default: at 24-bit (294 bytes) an iPhone plays to Rodeo but no app sees Rodeo's
+// input, though macOS records it (2026-11-29). `make AUDIO_BITS=24` for computers.
 #ifndef AUDIO_BITS
-#define AUDIO_BITS 24
+#define AUDIO_BITS 16
 #endif
 #define AUDIO_SAMPLE_RATE      48000
 #define AUDIO_N_CHANNELS       2

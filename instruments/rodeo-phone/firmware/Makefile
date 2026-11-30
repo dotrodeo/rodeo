@@ -5,7 +5,8 @@
 #   make                  build for Rev B's USB-C (`make RODEO_USB=fs`: the Seed's micro-USB)
 #   make flash            build, reboot the board into its bootloader, flash, check it
 #                         came back (rodeo-sdk/docs/guides/flashing.mdx)
-#   make AUDIO_BITS=16    16-bit USB audio (24-bit by default); `make flash AUDIO_BITS=16`
+#   make AUDIO_BITS=24    24-bit USB audio, for computers: iOS doesn't take Rodeo's input
+#                         at 24-bit (2026-11-29), so 16-bit is the default
 #   make -C tests test    the arpeggiator on the host (tests/arp_test.cpp)
 TARGET       = rodeo-phone
 CPP_SOURCES  = src/main.cpp src/synth.cpp src/arp.cpp src/panel.cpp src/usb_audio.cpp \
@@ -19,7 +20,7 @@ TUSB_CLASSES = audio/audio_device.c cdc/cdc_device.c midi/midi_device.c
 # open source, so linking LGPL is fine.
 USE_DAISYSP_LGPL = 1
 
-AUDIO_BITS  ?= 24
+AUDIO_BITS  ?= 16
 
 include $(RODEO_ROOT)/common/tinyusb.mk
 

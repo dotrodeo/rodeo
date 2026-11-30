@@ -26,7 +26,7 @@ cable to a phone adds to the platform.
 | External input | **None in this iteration.** No guitar or line input: the Seed's inputs need ≈4 Vpp and the CS4272's present ≈7.5 kΩ, neither suits a pickup, and the CS4272's ADC has the SDOUT layout fault |
 | Synth | **rodeo-demo's synth, copied** without the sampler, presets and SD card. rodeo-demo isn't touched |
 | Played by | **TRS MIDI, USB-MIDI from an iOS app, and a built-in arpeggiator** that plays a pattern on its own |
-| USB audio | **UAC1 2×2, 48 kHz, 24-bit**, asynchronous with feedback: `usb_device`'s stereo descriptor (proven on macOS 2026-10-18), 294-byte packets |
+| USB audio | **UAC1 2×2, 48 kHz, 16-bit**, asynchronous with feedback: `usb_device`'s stereo descriptor (proven on macOS 2026-10-18), 196-byte packets. Planned as 24-bit; iOS didn't take Rodeo's input at 24-bit (2026-11-29), so 16-bit is the default and `AUDIO_BITS=24` is for computers |
 | Name | `instruments/rodeo-phone`, USB product "Rodeo Phone" |
 
 ## Signal path
@@ -128,7 +128,7 @@ macOS measured 31 ms for the same loop on 2026-10-18, mostly the Mac's own buffe
 | Stereo UAC1 at 24-bit, this descriptor | usb_device, macOS, 2026-10-18 (bare Seed, micro-USB) | proven on macOS only |
 | The synth, eight voices | rodeo-demo, Rev B | proven |
 | Chain, TRS MIDI, both codecs | bring-up 02, 03, 05 | proven |
-| **2×2 24-bit on iOS** | 2026-11-29, Rev B, phone-powered: enumerates 2 in / 2 out, no power warning; playback to Rodeo works (Spotify); **Rodeo → phone doesn't** (GarageBand, BIAS FX, AmpliTube see no input), though the same build records fine on macOS | **open: next, 16-bit with the stream LED** |
+| **2×2 on iOS** | 2026-11-29, Rev B, phone-powered, no power warning. **24-bit:** enumerates and plays back to Rodeo (Spotify), but no app sees Rodeo's input (GarageBand, BIAS FX, AmpliTube), though the same build records on macOS. **16-bit: works both ways**: AmpliTube's input meter follows the riff and its delay comes back on OUT 1/2 | proven at 16-bit; 24-bit input on iOS fails (that build also lacked the SDK's USB task and the LED, so 16-bit is the likely but not the only difference) |
 | **iOS: an effects app holding the audio while a MIDI app plays Rodeo** | | to try; iOS may not keep both apps' audio and MIDI alive at once |
 | **Phone power with the arp and eight voices** | | to watch: iOS cuts accessories that draw too much |
 
@@ -136,7 +136,7 @@ macOS measured 31 ms for the same loop on 2026-10-18, mostly the Mac's own buffe
 
 ```sh
 cd instruments/rodeo-phone/firmware
-make                      # Rev B's USB-C; 24-bit USB audio
+make                      # Rev B's USB-C; 16-bit USB audio
 make -C tests test        # the arp and a render through the synth, on the host
 ```
 
@@ -147,7 +147,7 @@ asks for the power switch. With the Mac still the host, the serial port says eac
 control's change, and `s` prints the state: check it says 1 pot bank (or 2) and the
 encoder bank, and that the arp runs (tap E2) before moving to the phone.
 A quick check on the Mac first: Audio MIDI Setup lists "Rodeo Phone" with 2 in and
-2 out at 48 kHz, 24-bit.
+2 out at 48 kHz, 16-bit.
 
 ## Testing on the iPhone
 
