@@ -16,7 +16,7 @@
   once for MIDI; it connects to the first port named "Rodeo".
 
   Keys: space plays and stops, 1-4 select a track, Tab the next page, R
-  record. With a Rodeo they go to it (the transport command, and the track and
+  record, V the piano roll (on the Rodeo: hold E4 and turn). With a Rodeo they go to it (the transport command, and the track and
   page parameters); without one they drive the demo.
 -->
 <html lang="en">
@@ -73,6 +73,8 @@ const model = {
   // each track's playing pattern: len, and 16 steps of [note, vel, gate, flags] or [0]
   steps: [0, 1, 2, 3].map(() => ({ len: 16, s: Array.from({ length: STEPS }, () => [0]) })),
   page4: null,           // the page's four sliders: { title, items: [{ name, norm, text }] }
+  view: 0,               // the sequencer: 0 steps, 1 a piano roll of the selected track
+  chord: 1,              // the chord track's shape (firmware/src/seq.cpp's kChordIntervals)
 };
 
 const energy = [0, 0, 0, 0];
@@ -226,6 +228,7 @@ const demo = (() => {
       if(e.code === 'Space') { model.playing = !model.playing; if(!model.playing) model.step = -1; }
       else if(e.key >= '1' && e.key <= '4') model.track = +e.key - 1;
       else if(e.code === 'Tab') model.page = (model.page + 1) % pagesOf(model.track).length;
+      else if(e.key === 'v' || e.key === 'V') model.view = model.view ? 0 : 1;
     },
   };
 })();
@@ -256,6 +259,8 @@ const rodeo = (() => {
       model.bpm = values.tempo ?? model.bpm;
       model.track = values.track ?? model.track;
       model.page = values.page ?? model.page;
+      model.view = values.view ?? model.view; // an older firmware has no view: keep the screen's own
+      model.chord = values['chords.chord'] ?? model.chord;
       model.rec = !!body.rec;
       model.cursor = body.cur ?? -1;
       model.lane = body.lane ?? 0;
@@ -320,7 +325,11 @@ const rodeo = (() => {
     tick() {
       if(!model.live) return;
       const now = performance.now();
-      if(now - lastStream > 2000) { send(0x03, [1]); lastStream = now; } // a stream lasts 5 s
+      if(now - lastStream > 2000) {                // a stream lasts 5 s
+        send(0x03, [1]);
+        if(!Object.keys(params).length) send(0x01); // the first hello went unanswered
+        lastStream = now;
+      }
       model.page4 = livePage();
       model.stepPhase = playing && lastPulseAt ? Math.min(1, ((pulses - 1) % 6 + (now - lastPulseAt) / 1000 / pulseGap) / 6) : 0;
     },
@@ -330,6 +339,7 @@ const rodeo = (() => {
       else if(e.key >= '1' && e.key <= '4') set('track', +e.key - 1);
       else if(e.code === 'Tab') set('page', (model.page + 1) % pagesOf(model.track).length);
       else if(e.key === 'r' || e.key === 'R') send(0x26, [model.rec ? 2 : 3]);
+      else if(e.key === 'v' || e.key === 'V') set('view', model.view ? 0 : 1);
     },
   };
 })();
@@ -525,6 +535,7 @@ const SEQ = { x: 40, y: 488, rowH: 50, stepX: 160, stepW: 36, gap: 7 };
 const stepX = i => SEQ.stepX + i * (SEQ.stepW + SEQ.gap) + Math.floor(i / 4) * 10;
 
 function drawSequencer(dt) {
+  if(model.view === 1) return drawRoll(dt);
   for(let t = 0; t < 4; t++) {
     const y = SEQ.y + t * SEQ.rowH;
     const sel = t === model.track, muted = model.mute & (1 << t);
@@ -575,6 +586,98 @@ function drawSequencer(dt) {
     ctx.beginPath(); ctx.rect(x - 3, y + 2, SEQ.stepW + 6, 38);
     stroke(INK, 1.5);
     if(model.track === 0) text(`LANE ${model.lane + 1}`, SEQ.x + 100, y + 46, 10, DIM, 'right', 600, 1);
+  }
+}
+
+
+// ------------------------------------------------------------------ the piano roll
+// The selected track's pattern with pitch up the side: each note a bar as long
+// as its gate (a tie runs into the next step); the drum track a row per lane.
+// The other three tracks shrink to strips underneath.
+
+const CHORDS = [[0, 4, 7], [0, 3, 7], [0, 2, 7], [0, 5, 7], [0, 4, 11], [0, 3, 10], [0, 4, 10], [0, 7, 12], [0, 12]];
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const ROLL = { y: 486, h: 152, strip: 14 };
+const stepW = SEQ.stepW + SEQ.gap;
+
+function notesOf(t, st) {
+  if(!st[0]) return [];
+  if(t === 0) { const out = []; for(let l = 0; l < 8; l++) if(st[0] & (1 << l)) out.push(l); return out; }
+  if(t === 3) return CHORDS[model.chord] ? CHORDS[model.chord].map(i => st[0] + i).filter(n => n <= 127) : [st[0]];
+  return [st[0]];
+}
+
+function drawRoll(dt) {
+  const t = model.track, p = model.steps[t], col = TRACKS[t].color;
+  const x0 = stepX(0), x1 = stepX(15) + SEQ.stepW, top = ROLL.y, bot = ROLL.y + ROLL.h;
+  const here = model.step >= 0 ? model.step % p.len : -1;
+
+  // the rows: eight lanes for drums, else the pattern's range of pitches, an octave at least
+  let lo, hi;
+  if(t === 0) { lo = 0; hi = 7; }
+  else {
+    const all = [];
+    for(let i = 0; i < p.len; i++) all.push(...notesOf(t, p.s[i] || [0]));
+    if(!all.length) all.push(t === 1 ? 36 : 60);
+    lo = Math.min(...all) - 2; hi = Math.max(...all) + 2;
+    while(hi - lo < 12) { lo--; if(hi - lo < 12) hi++; }
+    if(hi - lo > 30) { const mid = (hi + lo) >> 1; lo = mid - 15; hi = mid + 15; }
+  }
+  const rows = hi - lo + 1, rh = ROLL.h / rows;
+  const rowY = n => bot - (n - lo + 1) * rh;
+
+  text(TRACKS[t].name, SEQ.x, top + 14, 15, col, 'left', 700, 3);
+  ctx.fillStyle = col; ctx.fillRect(SEQ.x, top + 21, 22, 2);
+  text('ROLL', SEQ.x, top + 40, 11, DIM, 'left', 600, 2);
+
+  // the grid: a faint line a row, brighter at each C (or each lane), labelled
+  for(let n = lo; n <= hi; n++) {
+    const y = rowY(n), c = t === 0 || n % 12 === 0;
+    ctx.fillStyle = c ? FAINT : '#141318';
+    ctx.fillRect(x0, y + rh, x1 - x0, 1);
+    if(c && rh * (t === 0 ? 1 : 12) >= 10)
+      text(t === 0 ? `L${n + 1}` : `${NOTE_NAMES[n % 12]}${Math.floor(n / 12) - 1}`, x0 - 10, y + rh - 2, 10, t === 0 && n === model.lane && model.live ? INK : DIM, 'right', 600, 1);
+  }
+  for(let i = 0; i <= 16; i += 4) {           // the beats
+    const x = i < 16 ? stepX(i) - 5 : x1 + 4;
+    ctx.fillStyle = FAINT; ctx.fillRect(x, top, 1, ROLL.h);
+  }
+  if(p.len < 16) { ctx.fillStyle = '#000000b0'; ctx.fillRect(stepX(p.len) - 4, top, x1 - stepX(p.len) + 8, ROLL.h); }
+
+  // the cursor's column, and the playhead
+  if(model.live && model.cursor >= 0) { ctx.beginPath(); ctx.rect(stepX(model.cursor) - 3, top - 2, SEQ.stepW + 6, ROLL.h + 4); stroke(INK, 1.5); }
+  if(model.playing && here >= 0) { ctx.fillStyle = tint(t, 0.35); ctx.fillRect(stepX(here) + SEQ.stepW / 2 - 1, top, 2, ROLL.h); }
+
+  // the notes
+  for(let i = 0; i < p.len; i++) {
+    const st = p.s[i] || [0], f = flash[t][i];
+    const vel = (st[1] || 100) / 127, tie = (st[3] & 2) && t !== 0;
+    let w = t === 0 ? SEQ.stepW : Math.max(6, (st[2] || 4) / 8 * stepW - SEQ.gap);
+    if(tie) w = Math.max(w, stepW + 2);
+    for(const n of notesOf(t, st)) {
+      if(n < lo || n > hi) continue;
+      const x = stepX(i), y = rowY(n) + 1.5, h = Math.max(3, rh - 3);
+      ctx.fillStyle = tint(t, 0.25 + 0.6 * vel + 0.4 * f); ctx.fillRect(x, y, w, h);
+      ctx.beginPath(); ctx.rect(x, y, w, h); stroke(col, 1.5);
+      if(st[3] & 1) { ctx.fillStyle = INK; ctx.fillRect(x, y - 3, 6, 2); }
+    }
+    flash[t][i] *= Math.pow(0.03, dt);
+  }
+
+  // the other tracks, as strips
+  let k = 0;
+  for(let o = 0; o < 4; o++) {
+    if(o === t) continue;
+    const y = bot + 10 + k++ * ROLL.strip, q = model.steps[o], muted = model.mute & (1 << o);
+    const h2 = q.len ? model.step % q.len : -1;
+    text(TRACKS[o].name, SEQ.x, y + 10, 10, muted ? FAINT : DIM, 'left', 700, 2);
+    for(let i = 0; i < 16; i++) {
+      const on = i < q.len && (q.s[i] || [0])[0] > 0, ff = flash[o][i];
+      ctx.fillStyle = !on ? tint(o, i < q.len ? 0.08 : 0.03) : tint(o, (muted ? 0.3 : 0.75) + 0.25 * ff);
+      ctx.fillRect(stepX(i), y + 3, SEQ.stepW, 6);
+      if(model.playing && model.step >= 0 && i === h2) { ctx.fillStyle = INK; ctx.fillRect(stepX(i), y + 10, SEQ.stepW, 1.5); }
+      flash[o][i] *= Math.pow(0.03, dt);
+    }
   }
 }
 

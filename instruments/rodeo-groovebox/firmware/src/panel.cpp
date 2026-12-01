@@ -138,7 +138,12 @@ void Turn(int e, int steps, bool held, seq::Sequencer& s)
                      s.Playing() && s.Queued(t) >= 0 ? " at the next bar" : "");
             break;
         }
-        case 3: // page
+        case 3: // page; held, the screen's view
+            if(held)
+            {
+                SetParam(params::kView, Wrap(params::Get(params::kView) + steps, 2));
+                break;
+            }
             SetParam(params::kPage, Wrap(params::Get(params::kPage) + steps, params::Pages(t)));
             snprintf(said, sizeof said, "%s: %s", seq::TrackName(t),
                      params::PageName(t, params::Get(params::kPage)));

@@ -19,6 +19,7 @@ const char* const kFxNames[]     = {"chorus", "reverb", "both"};
 const char* const kTrackNames[]  = {"drums", "bass", "lead", "chords"};
 const char* const kSyncNames[]   = {"internal", "midi"};
 const char* const kOffOn[]       = {"off", "on"};
+const char* const kViewNames[]   = {"steps", "roll"};
 static_assert(sizeof kShapeNames / sizeof *kShapeNames == synth::kShapes, "every shape");
 static_assert(sizeof kChordNames / sizeof *kChordNames == seq::kChordShapes, "every chord");
 
@@ -90,6 +91,7 @@ const GlobalDef kGlobals[] = {
     {kPage, "page", 0, 2, 0, "", nullptr},
     {kSync, "sync", 0, 1, 0, "", kSyncNames},
     {kMirror, "mirror", 0, 1, 0, "", kOffOn},
+    {kView, "view", 0, 1, 0, "", kViewNames},
 };
 
 // Each track's sound to start with: a kick-and-hats kit, a driven bass, a square

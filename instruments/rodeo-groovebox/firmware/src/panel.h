@@ -9,12 +9,13 @@
 //   E1 turn  track          tap  play/stop   E5 turn  step; held, length  tap  step on/off
 //   E2 turn  tempo; held, swing  tap record  E6 turn  note (drums: lane); held, octave
 //   E3 turn  pattern (queued)    tap mute                                  tap  audition
-//   E4 turn  page           hold 1 s  save   E7 turn  velocity              tap  accent
+//   E4 turn  page; held, view  hold 1 s  save  E7 turn  velocity              tap  accent
 //                                            E8 turn  gate                  tap  tie
 //
 // The page's pots pick up: when the track or page changes, a pot does nothing
 // until it moves, then jumps in from where it is. A tap is a press let go
-// without turning.
+// without turning. E4 held and turned switches the screen between the steps and
+// a piano roll of the selected track (the `view` parameter).
 //
 // LEDs: encoder bank 1 flashes on each beat while playing; encoder bank 2 is
 // bright while recording; the pot banks are bright while notes sound.

@@ -13,7 +13,8 @@
 //   SHOT=out.png SECONDS=n        and save the last frame
 //   SIZE=1280x720                 a display mode other than the preferred one
 //
-// Keys: space plays and stops, 1-4 select a track, Tab the next page, R record
+// Keys: space plays and stops, 1-4 select a track, Tab the next page, R record,
+// V the piano roll
 // (with a Rodeo they go to it), Esc quits.
 #include <algorithm>
 #include <math.h>
@@ -282,6 +283,7 @@ struct Model
     int     bpm = 120, track = 1, page = 0;
     int     pat[4] = {}, next[4] = {-1, -1, -1, -1};
     int     mute = 0, cursor = -1, lane = 0, step = -1;
+    int     view = 0, chord = 1; // the sequencer: 0 steps, 1 the piano roll; the chord track's shape
     Pattern steps[4];
     std::string page_title, kit;
     Item        items[4];
@@ -658,8 +660,12 @@ void DrawTop()
 const float SEQ_X = 40, SEQ_Y = 488, ROW_H = 50, STEP_X = 160, STEP_W = 36, GAP = 7;
 float StepX(int i) { return STEP_X + i * (STEP_W + GAP) + (i / 4) * 10; }
 
+void DrawRoll(float dt);
+
 void DrawSequencer(float dt)
 {
+    if(model.view == 1)
+        return DrawRoll(dt);
     for(int t = 0; t < 4; t++)
     {
         float y = SEQ_Y + t * ROW_H;
@@ -710,6 +716,148 @@ void DrawSequencer(float dt)
         RectLines(StepX(model.cursor) - 3, y + 2, STEP_W + 6, 38, INK, 1.5f);
         if(model.track == 0)
             Text(("LANE " + std::to_string(model.lane + 1)).c_str(), SEQ_X + 100, y + 46, 10, DIM, 2, 1);
+    }
+}
+
+
+// ------------------------------------------------------------------ the piano roll
+// The selected track's pattern with pitch up the side: each note a bar as long
+// as its gate (a tie runs into the next step); the drum track a row per lane.
+// The other three tracks shrink to strips underneath. As screen-web's drawRoll().
+
+const int   kChordIv[9][3] = {{0, 4, 7}, {0, 3, 7}, {0, 2, 7}, {0, 5, 7}, {0, 4, 11},
+                              {0, 3, 10}, {0, 4, 10}, {0, 7, 12}, {0, 12, -1}};
+const char* kNoteNames[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+
+int NotesOf(int t, const Step& st, int* out)
+{
+    int n = 0;
+    if(!st.note)
+        return 0;
+    if(t == 0)
+    {
+        for(int l = 0; l < 8; l++)
+            if(st.note & (1 << l))
+                out[n++] = l;
+    }
+    else if(t == 3 && model.chord >= 0 && model.chord < 9)
+    {
+        for(int i = 0; i < 3; i++)
+            if(kChordIv[model.chord][i] >= 0 && st.note + kChordIv[model.chord][i] <= 127)
+                out[n++] = st.note + kChordIv[model.chord][i];
+    }
+    else
+        out[n++] = st.note;
+    return n;
+}
+
+void DrawRoll(float dt)
+{
+    const float ROLL_Y = 486, ROLL_H = 152, STRIP = 14, STEP_PITCH = STEP_W + GAP;
+    int         t = model.track;
+    const Pattern& p = model.steps[t];
+    Color col = Col(t);
+    float x0 = StepX(0), x1 = StepX(15) + STEP_W, top = ROLL_Y, bot = ROLL_Y + ROLL_H;
+    int   here = model.step >= 0 ? model.step % p.len : -1;
+    int   buf[8];
+
+    int lo = 0, hi = 7;
+    if(t != 0)
+    {
+        lo = 127, hi = 0;
+        for(int i = 0; i < p.len; i++)
+        {
+            int n = NotesOf(t, p.s[i], buf);
+            for(int k = 0; k < n; k++)
+                lo = std::min(lo, buf[k]), hi = std::max(hi, buf[k]);
+        }
+        if(lo > hi)
+            lo = hi = t == 1 ? 36 : 60;
+        lo -= 2, hi += 2;
+        while(hi - lo < 12)
+        {
+            lo--;
+            if(hi - lo < 12)
+                hi++;
+        }
+        if(hi - lo > 30)
+        {
+            int mid = (hi + lo) / 2;
+            lo = mid - 15, hi = mid + 15;
+        }
+    }
+    int   rows = hi - lo + 1;
+    float rh   = ROLL_H / rows;
+    auto  rowY = [&](int n) { return bot - (n - lo + 1) * rh; };
+
+    Text(kTrackName[t], SEQ_X, top + 14, 15, col, 0, 3);
+    Fill(SEQ_X, top + 21, 22, 2, col);
+    Text("ROLL", SEQ_X, top + 40, 11, DIM, 0, 2);
+
+    const Color ROW = Hex(0x141318);
+    for(int n = lo; n <= hi; n++)
+    {
+        float y = rowY(n);
+        bool  c = t == 0 || n % 12 == 0;
+        Fill(x0, y + rh, x1 - x0, 1, c ? FAINT : ROW);
+        if(c && rh * (t == 0 ? 1 : 12) >= 10)
+        {
+            std::string label = t == 0 ? "L" + std::to_string(n + 1)
+                                       : std::string(kNoteNames[n % 12]) + std::to_string(n / 12 - 1);
+            Text(label.c_str(), x0 - 10, y + rh - 2, 10, t == 0 && n == model.lane && model.live ? INK : DIM, 2, 1);
+        }
+    }
+    for(int i = 0; i <= 16; i += 4)
+        Fill(i < 16 ? StepX(i) - 5 : x1 + 4, top, 1, ROLL_H, FAINT);
+    if(p.len < 16)
+        Fill(StepX(p.len) - 4, top, x1 - StepX(p.len) + 8, ROLL_H, Color{0, 0, 0, 176});
+
+    if(model.live && model.cursor >= 0)
+        RectLines(StepX(model.cursor) - 3, top - 2, STEP_W + 6, ROLL_H + 4, INK, 1.5f);
+    if(model.playing && here >= 0)
+        Fill(StepX(here) + STEP_W / 2 - 1, top, 2, ROLL_H, Tint(t, 0.35f));
+
+    for(int i = 0; i < p.len; i++)
+    {
+        const Step& st = p.s[i];
+        float f = flash[t][i], vel = st.vel / 127.f;
+        bool  tie = (st.flags & 2) && t != 0;
+        float w   = t == 0 ? STEP_W : std::max(6.f, st.gate / 8.f * STEP_PITCH - GAP);
+        if(tie)
+            w = std::max(w, STEP_PITCH + 2);
+        int n = NotesOf(t, st, buf);
+        for(int k = 0; k < n; k++)
+        {
+            if(buf[k] < lo || buf[k] > hi)
+                continue;
+            float x = StepX(i), y = rowY(buf[k]) + 1.5f, h = std::max(3.f, rh - 3);
+            Fill(x, y, w, h, Tint(t, 0.25f + 0.6f * vel + 0.4f * f));
+            RectLines(x, y, w, h, col, 1.5f);
+            if(st.flags & 1)
+                Fill(x, y - 3, 6, 2, INK);
+        }
+        flash[t][i] *= powf(0.03f, dt);
+    }
+
+    int k = 0;
+    for(int o = 0; o < 4; o++)
+    {
+        if(o == t)
+            continue;
+        float y = bot + 10 + k++ * STRIP;
+        const Pattern& q = model.steps[o];
+        bool muted = model.mute & (1 << o);
+        int  h2 = model.step >= 0 ? model.step % q.len : -1;
+        Text(kTrackName[o], SEQ_X, y + 10, 10, muted ? FAINT : DIM, 0, 2);
+        for(int i = 0; i < 16; i++)
+        {
+            bool on = i < q.len && q.s[i].note > 0;
+            Fill(StepX(i), y + 3, STEP_W, 6,
+                 !on ? Tint(o, i < q.len ? 0.08f : 0.03f) : Tint(o, (muted ? 0.3f : 0.75f) + 0.25f * flash[o][i]));
+            if(model.playing && i == h2)
+                Fill(StepX(i), y + 10, STEP_W, 1.5f, INK);
+            flash[o][i] *= powf(0.03f, dt);
+        }
     }
 }
 
@@ -876,6 +1024,8 @@ int main()
                          0.5f + Rand() * 1.3f});
     InitBatch();
     demo.Start();
+    if(getenv("VIEW"))
+        model.view = atoi(getenv("VIEW")); // a bench check of the roll
     link_.OnLost = [] { demo.Start(); };
 
     const char* secs   = getenv("SECONDS");
@@ -892,7 +1042,7 @@ int main()
         clk += dt;
         if(model.live)
         {
-            for(int key : {KEY_SPACE, KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_TAB, KEY_R})
+            for(int key : {KEY_SPACE, KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_TAB, KEY_R, KEY_V})
                 if(IsKeyPressed(key))
                     link_.Key(key);
         }
@@ -909,6 +1059,8 @@ int main()
                     model.track = k;
             if(IsKeyPressed(KEY_TAB))
                 model.page = (model.page + 1) % Pages(model.track);
+            if(IsKeyPressed(KEY_V))
+                model.view = !model.view;
         }
         if(IsKeyPressed(KEY_F))
             report = !report;

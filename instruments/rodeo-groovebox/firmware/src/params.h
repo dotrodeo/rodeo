@@ -54,6 +54,7 @@ enum : uint8_t
     kPage   = kGlobal + 6, // and its page
     kSync   = kGlobal + 7, // 0 the internal tempo, 1 MIDI clock
     kMirror = kGlobal + 8, // 1: the sequencer's notes and clock go out of the TRS jack too
+    kView   = kGlobal + 9, // the screen's sequencer: 0 steps, 1 a piano roll of the selected track
 };
 
 inline int Id(int track, int offset)

@@ -280,6 +280,9 @@ struct Link
             model.bpm    = values.count("tempo") ? values["tempo"] : model.bpm;
             model.track  = values.count("track") ? values["track"] : model.track;
             model.page   = values.count("page") ? values["page"] : model.page;
+            if(values.count("view")) // an older firmware has no view: the screen keeps its own
+                model.view = values["view"];
+            model.chord  = values.count("chords.chord") ? values["chords.chord"] : model.chord;
             model.rec    = j["rec"].Int() != 0;
             model.cursor = j["cur"].Int(-1);
             model.lane   = j["lane"].Int();
@@ -510,5 +513,7 @@ struct Link
             SetParam("page", (model.page + 1) % (model.track == 0 ? 2 : 3));
         else if(key == KEY_R)
             Send(0x26, {model.rec ? 2 : 3});
+        else if(key == KEY_V)
+            SetParam("view", model.view ? 0 : 1);
     }
 } link_;

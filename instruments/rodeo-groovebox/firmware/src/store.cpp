@@ -90,8 +90,8 @@ bool Save(int slot, const seq::Sequencer& s)
     for(int i = 0; i < params::Count(); i++)
     {
         const rodeo::HostParam& p = params::Table()[i];
-        if(p.id == params::kTrack || p.id == params::kPage)
-            continue; // where the panel is isn't part of the song
+        if(p.id == params::kTrack || p.id == params::kPage || p.id == params::kView)
+            continue; // where the panel and the screen are isn't part of the song
         add("%s %d\n", p.key, params::Get(p.id));
     }
     for(int t = 0; t < seq::kTracks; t++)

@@ -49,7 +49,7 @@ Encoder bank 1: play                     Encoder bank 2: the step
 E1 turn  track          tap  play/stop   E5 turn  step; held, length  tap  step on/off
 E2 turn  tempo; held, swing  tap record  E6 turn  note (drums: lane); held, octave
 E3 turn  pattern (queued)    tap mute                                  tap  audition
-E4 turn  page           hold 1 s  save   E7 turn  velocity              tap  accent
+E4 turn  page; held, view  hold 1 s  save  E7 turn  velocity              tap  accent
                                          E8 turn  gate                  tap  tie
 ```
 
@@ -59,6 +59,11 @@ E4 turn  page           hold 1 s  save   E7 turn  velocity              tap  acc
 | bass, lead | ENVELOPE: attack, decay, sustain, release | FILTER: cutoff, resonance, envelope, drive | OSC: shape, detune, octave, glide |
 | chords | the same | the same | OSC: shape, detune, octave, chord |
 
+- **The piano roll:** hold E4 and turn to switch the screen between the steps and a
+  piano roll of the selected track: pitch up the side, each note as long as its gate,
+  ties running on, chords as their notes; the drum track a row per lane. The other
+  tracks shrink to strips. Same patterns, same editing (E5 to E8); V on the screen's
+  keyboard does the same.
 - **The page's pots pick up:** after the track or page changes, a pot does nothing
   until it's moved.
 - **A new step** takes the last note turned on that track (E6). Turning E6 on an empty
