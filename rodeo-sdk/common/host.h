@@ -134,8 +134,8 @@ class Host
     /** What every message starts with: F0, the SysEx manufacturer ID, then
      *  "RD". The one place the ID is set (host-js's HEADER is the other side).
      *  7D is the MIDI spec's non-commercial ID: for development, not for a
-     *  product released to the public. DOT RODEO registers its own before the
-     *  Kickstarter; swapping it in (one byte, or a three-byte 00 xx xx) changes
+     *  product released to the public. DOT RODEO registers its own before
+     *  launch; swapping it in (one byte, or a three-byte 00 xx xx) changes
      *  the wire format, so it comes with a protocol version bump. */
     static constexpr uint8_t kHeader[] = {0xF0, 0x7D, 0x52, 0x44};
     /** A reply's command is the request's plus this. */

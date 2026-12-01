@@ -23,16 +23,16 @@ const sdkGuidesPublished = existsSync(SDK_GUIDES) && readdirSync(SDK_GUIDES)
   .some((f) => !/^draft:\s*true\s*$/m.test(readFileSync(new URL(f, SDK_GUIDES), 'utf8')));
 const astroDev = process.argv.includes('dev');
 
-// `site` is load-bearing: canonical URLs, OG cards, the sitemap and (later)
-// the RSS feed Buttondown consumes all derive from it.
+// `site` is load-bearing: canonical URLs, OG cards and the sitemap all
+// derive from it.
 export default defineConfig({
   site: 'https://rodeooh.rodeo',
   output: 'static',
   trailingSlash: 'always',
   build: { format: 'directory' },
   integrations: [
-    // Starlight owns /sdk/ only. The marketing pages, the board catalogue and
-    // the build log keep their own layout; this is a docs section inside the
+    // Starlight owns /sdk/ only. The marketing pages and the board catalogue
+    // keep their own layout; this is a docs section inside the
     // site rather than a second site bolted on.
     starlight({
       title: 'Rodeo',
