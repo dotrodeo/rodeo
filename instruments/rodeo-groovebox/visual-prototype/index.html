@@ -1,0 +1,678 @@
+<!doctype html>
+<!--
+  rodeo-groovebox: visual prototype. The look of the Pi's HDMI screen, with fake
+  data in place of the Rodeo: a built-in 4-track sequence at 120 BPM, the hits it
+  plays, and a spectrum made up from them. Open it in a browser; it draws at
+  1280x720 (the Pi's resolution) scaled to the window.
+
+  Once the look is agreed it moves to raylib on the Pi, as flat 2D drawing: every
+  shape here is a rounded rectangle, a circle, a line or text, and every motion a
+  spring or an easing.
+
+  Keys: space plays and stops, 1-4 select a track, Tab shows the next sound page.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>rodeo-groovebox · visual prototype</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #2b2738; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; box-shadow: 0 10px 40px rgba(0,0,0,0.35); }
+</style>
+</head>
+<body>
+<canvas id="screen" width="1280" height="720"></canvas>
+<script>
+'use strict';
+
+// ------------------------------------------------------------------ palette
+
+const C = {
+  paper:  '#fff7ee', // the background
+  dots:   '#f6e6d8',
+  panel:  '#ffffff',
+  shadow: 'rgba(120, 90, 140, 0.13)',
+  ink:    '#5b5470', // text, outlines
+  soft:   '#a79fb8', // secondary text
+  grid:   '#efe6f2',
+  butter: '#ffe6a3',
+  pink:   '#ffc8dd',
+};
+// One colour each, and a darker one for edges and text on it
+const TRACKS = [
+  { name: 'drums',  color: '#ffb5a7', dark: '#f08a78', critter: 'drum'  },
+  { name: 'bass',   color: '#a8e0cc', dark: '#5fbf9f', critter: 'bass'  },
+  { name: 'lead',   color: '#cdb4db', dark: '#a583bf', critter: 'lead'  },
+  { name: 'chords', color: '#a7d3ff', dark: '#6aa8e8', critter: 'cloud' },
+];
+
+// ------------------------------------------------------------------ fake data
+
+const W = 1280, H = 720;
+const STEPS = 16;
+let bpm = 120;
+let playing = true;
+let selected = 0;      // the track whose sound page shows
+let page = 0;          // which sound page: 0 envelope, 1 filter, 2 oscillator
+let pattern = 0;       // A..H, cosmetic here
+
+// Drum lanes as one row: k kick, s snare, h hat, o open hat
+const DRUMS = 'k.h.s.hkk.h.s.ho';
+// Notes, or '.' for rest; velocities 0..1
+const BASS   = [36, 0, 36, 0, 43, 0, 36, 39, 0, 41, 0, 36, 43, 0, 46, 0];
+const LEAD   = [0, 0, 72, 0, 0, 75, 0, 79, 0, 0, 77, 0, 75, 0, 72, 0];
+const CHORDS = [60, 0, 0, 0, 0, 0, 0, 0, 58, 0, 0, 0, 0, 0, 63, 0];
+const VEL = [1, .5, .8, .5, .9, .5, .7, .6, 1, .5, .8, .5, .9, .6, .7, .8];
+
+function stepOn(track, i) {
+  if(track === 0) return DRUMS[i] !== '.';
+  return [null, BASS, LEAD, CHORDS][track][i] > 0;
+}
+
+// ------------------------------------------------------------------ springs
+
+// A damped spring toward a target: the motion behind every bounce and squash
+class Spring {
+  constructor(value = 0, stiffness = 260, damping = 14) {
+    this.v = value; this.target = value; this.vel = 0;
+    this.k = stiffness; this.d = damping;
+  }
+  kick(amount) { this.vel += amount; }
+  update(dt) {
+    const a = this.k * (this.target - this.v) - this.d * this.vel;
+    this.vel += a * dt;
+    this.v += this.vel * dt;
+    return this.v;
+  }
+}
+
+// ------------------------------------------------------------------ state
+
+const critters = TRACKS.map(() => ({
+  squash: new Spring(0, 320, 12),  // + flattens, - stretches
+  hop: new Spring(0, 180, 11),     // up from the floor
+  mouth: 0,                        // 0 closed .. 1 wide
+  blink: 2 + Math.random() * 3,    // seconds to the next blink
+  blinking: 0,
+  bubble: null,                    // { text, t }
+}));
+const pads = TRACKS.map(() => Array.from({ length: STEPS }, () => new Spring(1, 400, 13)));
+const energy = [0, 0, 0, 0];       // each track's level, decaying: drives the spectrum
+let particles = [];
+let confetti = [];
+let step = -1;                     // the step playing
+let stepPhase = 0;                 // 0..1 through the step
+let beatPulse = new Spring(0, 300, 16);
+let lastTime = performance.now();
+let clock = 0;                     // seconds since start, for idle motion
+let knobs = [0.62, 0.35, 0.8, 0.45]; // the selected page's four knobs, drifting
+let knobTargets = knobs.slice();
+let barCount = 0;
+
+const SILLY = {
+  drum:  ['boom!', 'tss', 'bap!', 'tsst'],
+  bass:  ['bwomp', 'dooo', 'bwah'],
+  lead:  ['la!', 'weee', 'doo~'],
+  cloud: ['mmmm', 'aaah~', 'ooh'],
+};
+
+// ------------------------------------------------------------------ sequencer (fake)
+
+function trigger(t, i) {
+  const v = VEL[i];
+  energy[t] = Math.min(1.2, energy[t] + 0.5 + 0.6 * v);
+  const c = critters[t];
+  c.squash.kick(6 + 8 * v);
+  if(v > 0.85) c.hop.kick(-260 * v);
+  c.mouth = 1;
+  pads[t][i].kick(-9 - 6 * v);
+  if(Math.random() < 0.09) {
+    const words = SILLY[TRACKS[t].critter];
+    c.bubble = { text: words[Math.floor(Math.random() * words.length)], t: 0 };
+  }
+  burst(padCenter(t, i), TRACKS[t], 6 + Math.round(8 * v));
+}
+
+function advance(dt) {
+  if(!playing) return;
+  const stepDur = 60 / bpm / 4;
+  stepPhase += dt / stepDur;
+  while(stepPhase >= 1 || step < 0) {
+    stepPhase = step < 0 ? 0 : stepPhase - 1;
+    step = (step + 1) % STEPS;
+    if(step % 4 === 0) beatPulse.kick(9);
+    if(step === 0) {
+      barCount++;
+      if(barCount % 4 === 1) confettiBurst();
+      if(barCount % 2 === 0) { selected = (selected + 1) % 4; page = (page + 1) % 3; newKnobs(); }
+      pattern = Math.floor(barCount / 4) % 8;
+    }
+    for(let t = 0; t < 4; t++) if(stepOn(t, step)) trigger(t, step);
+  }
+}
+
+function newKnobs() {
+  knobTargets = knobTargets.map(() => 0.15 + Math.random() * 0.75);
+}
+
+// ------------------------------------------------------------------ particles
+
+function burst(p, track, n) {
+  for(let k = 0; k < n; k++) {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+    const s = 120 + Math.random() * 260;
+    particles.push({
+      x: p.x, y: p.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+      r: 3 + Math.random() * 5, life: 0, max: 0.5 + Math.random() * 0.5,
+      color: Math.random() < 0.7 ? track.color : track.dark,
+      star: Math.random() < 0.3, spin: (Math.random() - 0.5) * 10,
+    });
+  }
+}
+
+function confettiBurst() {
+  const colors = TRACKS.map(t => t.color).concat([C.butter, C.pink]);
+  for(let k = 0; k < 90; k++) {
+    confetti.push({
+      x: Math.random() * W, y: -20 - Math.random() * 120,
+      vx: (Math.random() - 0.5) * 80, vy: 80 + Math.random() * 120,
+      w: 6 + Math.random() * 8, h: 4 + Math.random() * 6,
+      a: Math.random() * 6, va: (Math.random() - 0.5) * 9,
+      color: colors[k % colors.length], life: 0,
+    });
+  }
+}
+
+// ------------------------------------------------------------------ layout
+
+const GRID = { x: 210, y: 128, w: 700, rowH: 104, gap: 14 };
+const padW = (GRID.w - (STEPS - 1) * 6) / STEPS;
+
+function padRect(t, i) {
+  const x = GRID.x + i * (padW + 6);
+  const y = GRID.y + t * (GRID.rowH + GRID.gap) + 22;
+  return { x, y, w: padW, h: GRID.rowH - 34 };
+}
+function padCenter(t, i) {
+  const r = padRect(t, i);
+  return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+}
+
+// ------------------------------------------------------------------ drawing helpers
+
+const ctx = document.getElementById('screen').getContext('2d');
+
+function rr(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}
+function card(x, y, w, h, r = 22) {
+  ctx.fillStyle = C.shadow;
+  rr(x + 2, y + 6, w, h, r); ctx.fill();
+  ctx.fillStyle = C.panel;
+  rr(x, y, w, h, r); ctx.fill();
+}
+function text(s, x, y, size, color = C.ink, align = 'left', weight = 700) {
+  ctx.font = `${weight} ${size}px "Nunito", "Varela Round", ui-rounded, "SF Pro Rounded", system-ui, sans-serif`;
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(s, x, y);
+}
+function star(x, y, r, a) {
+  ctx.beginPath();
+  for(let k = 0; k < 10; k++) {
+    const rad = k % 2 ? r * 0.45 : r;
+    const ang = a + k * Math.PI / 5;
+    ctx.lineTo(x + Math.cos(ang) * rad, y + Math.sin(ang) * rad);
+  }
+  ctx.closePath();
+}
+const ease = t => 1 - Math.pow(1 - t, 3);
+
+// ------------------------------------------------------------------ the screen
+
+function drawBackground() {
+  ctx.fillStyle = C.paper;
+  ctx.fillRect(0, 0, W, H);
+  // a dot grid that breathes with the beat
+  const pulse = 1 + 0.25 * Math.max(0, beatPulse.v / 9);
+  ctx.fillStyle = C.dots;
+  for(let y = 18; y < H; y += 36)
+    for(let x = 18 + ((y / 36) % 2) * 18; x < W; x += 36) {
+      ctx.beginPath(); ctx.arc(x, y, 2.2 * pulse, 0, Math.PI * 2); ctx.fill();
+    }
+}
+
+function drawHeader() {
+  // the name, each letter hopping with the beat in turn
+  const name = 'rodeo groovebox';
+  let x = 34;
+  ctx.font = `800 30px "Nunito", ui-rounded, system-ui, sans-serif`;
+  for(let k = 0; k < name.length; k++) {
+    const ch = name[k];
+    const wave = Math.sin(clock * 6 - k * 0.5);
+    const hop = playing ? Math.max(0, wave) * 5 * (0.4 + 0.6 * Math.max(0, beatPulse.v / 9)) : 0;
+    const col = ch === ' ' ? C.ink : TRACKS[k % 4].dark;
+    text(ch, x, 52 - hop, 30, col, 'left', 800);
+    x += ctx.measureText(ch).width + (ch === ' ' ? 4 : 1);
+  }
+
+  // transport: play button, tempo, pattern
+  const px = 362;
+  card(px, 28, 64, 50, 25);
+  ctx.fillStyle = playing ? TRACKS[1].dark : C.soft;
+  if(playing) {
+    ctx.beginPath(); ctx.moveTo(px + 25, 41); ctx.lineTo(px + 44, 53); ctx.lineTo(px + 25, 65); ctx.closePath(); ctx.fill();
+  } else {
+    rr(px + 23, 42, 7, 22, 2); ctx.fill(); rr(px + 35, 42, 7, 22, 2); ctx.fill();
+  }
+
+  card(px + 80, 28, 150, 50, 25);
+  const tick = Math.max(0, beatPulse.v / 9);
+  ctx.fillStyle = TRACKS[0].color;
+  ctx.beginPath(); ctx.arc(px + 106, 53, 9 + 4 * tick, 0, Math.PI * 2); ctx.fill();
+  text(`${bpm}`, px + 126, 53, 26, C.ink, 'left', 800);
+  text('bpm', px + 132 + ctx.measureText(`${bpm}`).width, 55, 15, C.soft, 'left', 700);
+
+  // patterns A..H as pills, the playing one filled
+  const letters = 'ABCDEFGH';
+  for(let k = 0; k < 8; k++) {
+    const x0 = px + 252 + k * 41;
+    const on = k === pattern;
+    ctx.fillStyle = on ? C.butter : C.panel;
+    rr(x0, 34, 34, 38, 12); ctx.fill();
+    if(!on) { ctx.strokeStyle = C.grid; ctx.lineWidth = 2; ctx.stroke(); }
+    text(letters[k], x0 + 17, 54, 18, on ? C.ink : C.soft, 'center', 800);
+  }
+
+}
+
+function drawCritter(t, cx, cy, size) {
+  const tr = TRACKS[t], c = critters[t];
+  const sq = Math.max(-0.35, Math.min(0.45, c.squash.v * 0.03));
+  const idle = Math.sin(clock * 2.2 + t * 1.7) * 0.04;
+  const sx = 1 + sq + idle, sy = 1 - sq - idle;
+  const hop = Math.min(0, c.hop.v) * 0.12;
+  const base = cy + size * 0.5;
+
+  ctx.save();
+  ctx.translate(cx, base + hop);
+  ctx.scale(sx, sy);
+
+  // shadow on the floor stays put
+  ctx.save(); ctx.scale(1 / sx, 1 / sy);
+  ctx.fillStyle = 'rgba(91, 84, 112, 0.10)';
+  ctx.beginPath(); ctx.ellipse(0, -hop + 2, size * 0.45 * (1 + hop / 80), 6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = tr.color;
+  ctx.strokeStyle = tr.dark;
+  ctx.lineWidth = 3;
+  const s = size;
+  if(tr.critter === 'drum') {            // a round fellow with a headband
+    ctx.beginPath(); ctx.arc(0, -s * 0.45, s * 0.45, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = C.butter;
+    rr(-s * 0.42, -s * 0.78, s * 0.84, s * 0.14, 6); ctx.fill();
+  } else if(tr.critter === 'bass') {     // a chunky square
+    rr(-s * 0.46, -s * 0.86, s * 0.92, s * 0.86, s * 0.26); ctx.fill(); ctx.stroke();
+  } else if(tr.critter === 'lead') {     // tall, with an antenna that wobbles
+    rr(-s * 0.34, -s * 0.98, s * 0.68, s * 0.98, s * 0.34); ctx.fill(); ctx.stroke();
+    const wob = Math.sin(clock * 9) * 6 * (0.3 + c.mouth);
+    ctx.beginPath(); ctx.moveTo(0, -s * 0.98);
+    ctx.quadraticCurveTo(wob, -s * 1.18, wob * 1.4, -s * 1.28); ctx.stroke();
+    ctx.fillStyle = C.pink; ctx.beginPath(); ctx.arc(wob * 1.4, -s * 1.3, 7, 0, Math.PI * 2); ctx.fill();
+  } else {                               // a cloud
+    ctx.beginPath();
+    ctx.arc(-s * 0.24, -s * 0.38, s * 0.26, 0, Math.PI * 2);
+    ctx.arc(s * 0.2, -s * 0.42, s * 0.3, 0, Math.PI * 2);
+    ctx.arc(0, -s * 0.62, s * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(-s * 0.46, -s * 0.4, s * 0.92, s * 0.4);
+    ctx.beginPath(); ctx.arc(-s * 0.46, -s * 0.2, s * 0.2, 0, Math.PI * 2); ctx.arc(s * 0.46, -s * 0.2, s * 0.2, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // face: eyes look at the playhead, blink now and then; the mouth opens on hits
+  const eyeY = tr.critter === 'lead' ? -s * 0.68 : -s * 0.5;
+  const look = playing ? (step / STEPS - 0.3) * 4 : 0;
+  ctx.fillStyle = C.ink;
+  for(const ex of [-s * 0.15, s * 0.15]) {
+    if(c.blinking > 0) {
+      ctx.fillRect(ex - 6, eyeY, 12, 3);
+    } else {
+      ctx.beginPath(); ctx.ellipse(ex + look, eyeY, 5.5, 7, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(ex + look + 1.8, eyeY - 2.5, 1.8, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = C.ink;
+    }
+  }
+  // cheeks
+  ctx.fillStyle = 'rgba(255, 140, 170, 0.35)';
+  for(const ex of [-s * 0.27, s * 0.27]) { ctx.beginPath(); ctx.ellipse(ex, eyeY + 12, 7, 4, 0, 0, Math.PI * 2); ctx.fill(); }
+  // mouth
+  const m = c.mouth;
+  ctx.fillStyle = C.ink;
+  if(m > 0.08) {
+    ctx.beginPath(); ctx.ellipse(0, eyeY + 15, 5 + 4 * m, 2 + 8 * m, 0, 0, Math.PI * 2); ctx.fill();
+  } else {
+    ctx.strokeStyle = C.ink; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(0, eyeY + 10, 6, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+  }
+  ctx.restore();
+
+  // a speech bubble, now and then
+  if(c.bubble) {
+    const b = c.bubble, a = b.t < 0.15 ? ease(b.t / 0.15) : Math.max(0, 1 - (b.t - 0.9) / 0.3);
+    ctx.globalAlpha = a;
+    const bx = cx + 30, by = cy - size * 0.75 - 10 * ease(Math.min(1, b.t * 4));
+    ctx.font = `800 17px "Nunito", ui-rounded, system-ui, sans-serif`;
+    const bw = ctx.measureText(b.text).width + 22;
+    ctx.fillStyle = C.panel; rr(bx, by - 15, bw, 30, 15); ctx.fill();
+    ctx.strokeStyle = tr.dark; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bx + 10, by + 12); ctx.lineTo(bx + 2, by + 22); ctx.lineTo(bx + 20, by + 14); ctx.fillStyle = C.panel; ctx.fill();
+    text(b.text, bx + bw / 2, by, 17, tr.dark, 'center', 800);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawTracks() {
+  for(let t = 0; t < 4; t++) {
+    const tr = TRACKS[t];
+    const y = GRID.y + t * (GRID.rowH + GRID.gap);
+    const isSel = t === selected;
+
+    // the row's card, outlined in its colour when its sound page shows
+    card(30, y, 900, GRID.rowH, 26);
+    if(isSel) { ctx.strokeStyle = tr.color; ctx.lineWidth = 4; rr(30, y, 900, GRID.rowH, 26); ctx.stroke(); }
+    text(tr.name, 120, y + GRID.rowH - 13, 14, isSel ? tr.dark : C.soft, 'center', 800);
+
+    drawCritter(t, 120, y + 40, 52);
+
+    // every other beat gets a faint backing, so the bar reads in fours
+    for(let q = 1; q < 4; q += 2) {
+      const r = padRect(t, q * 4);
+      ctx.fillStyle = '#fbf6ee';
+      rr(r.x - 4, r.y - 5, (padW + 6) * 4 - 2, r.h + 10, 14); ctx.fill();
+    }
+
+    // the steps
+    for(let i = 0; i < STEPS; i++) {
+      const r = padRect(t, i);
+      const s = pads[t][i].v;
+      const on = stepOn(t, i);
+      const here = playing && i === step;
+      const sc = Math.max(0.6, s);
+      const w = r.w * (2 - sc) * 0.5 + r.w * sc * 0.5, h = r.h * sc;
+      const x = r.x + (r.w - w) / 2, yy = r.y + (r.h - h) / 2;
+      if(on) {
+        const v = VEL[i];
+        ctx.fillStyle = here ? tr.dark : tr.color;
+        rr(x, yy, w, h, 12); ctx.fill();
+        // velocity: a lighter cap, taller for louder
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+        rr(x + 5, yy + 5, w - 10, (h - 10) * (1 - v) + 4, 8); ctx.fill();
+        if(t === 0) {                      // which drum: a little mark
+          const kind = DRUMS[i];
+          ctx.fillStyle = 'rgba(255,255,255,0.9)';
+          const cx = x + w / 2, cy = yy + h * 0.66;
+          if(kind === 'k') { ctx.beginPath(); ctx.arc(cx, cy, 8, 0, Math.PI * 2); ctx.fill(); }
+          else if(kind === 's') { star(cx, cy, 9, clock); ctx.fill(); }
+          else if(kind === 'o') { ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.beginPath(); ctx.arc(cx, cy, 6, 0, Math.PI * 2); ctx.stroke(); }
+          else { ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill(); }
+        } else {                           // the note's pitch, as a dot's height
+          const notes = [null, BASS, LEAD, CHORDS][t];
+          const lo = t === 1 ? 34 : t === 2 ? 70 : 56, span = 14;
+          const f = Math.min(1, Math.max(0, (notes[i] - lo) / span));
+          ctx.fillStyle = 'rgba(255,255,255,0.95)';
+          ctx.beginPath(); ctx.arc(x + w / 2, yy + h - 10 - f * (h - 22), 5, 0, Math.PI * 2); ctx.fill();
+        }
+      } else {
+        ctx.fillStyle = here ? C.grid : '#f8f3fa';
+        rr(x, yy, w, h, 12); ctx.fill();
+      }
+    }
+  }
+
+  // the playhead: a soft bar that glides through the step
+  if(playing && step >= 0) {
+    const r0 = padRect(0, step);
+    const x = r0.x + (padW + 6) * Math.min(1, stepPhase) * 0.15;
+    ctx.fillStyle = 'rgba(255, 230, 163, 0.35)';
+    rr(x - 4, GRID.y + 6, padW + 8, 4 * (GRID.rowH + GRID.gap) - GRID.gap - 12, 14); ctx.fill();
+    ctx.fillStyle = C.butter;
+    ctx.beginPath(); ctx.moveTo(x + padW / 2 - 9, GRID.y - 4); ctx.lineTo(x + padW / 2 + 9, GRID.y - 4); ctx.lineTo(x + padW / 2, GRID.y + 8); ctx.closePath(); ctx.fill();
+  }
+}
+
+// ------------------------------------------------------------------ the sound page: it draws what it does
+
+const PAGES = [
+  { title: 'envelope', knobs: ['attack', 'decay', 'sustain', 'release'] },
+  { title: 'filter',   knobs: ['cutoff', 'resonance', 'env amt', 'drive'] },
+  { title: 'wave',     knobs: ['shape', 'detune', 'sub', 'octave'] },
+];
+
+function drawSoundPage() {
+  const x = 950, y = 112, w = 300, h = 474;
+  const tr = TRACKS[selected];
+  card(x, y, w, h, 26);
+  // a tab in the track's colour
+  ctx.fillStyle = tr.color; rr(x, y, w, 52, [26, 26, 0, 0]); ctx.fill();
+  text(tr.name, x + 24, y + 27, 20, C.ink, 'left', 800);
+  text(PAGES[page].title, x + w - 24, y + 27, 17, C.ink, 'right', 700);
+
+  const gx = x + 22, gy = y + 74, gw = w - 44, gh = 170;
+  ctx.fillStyle = '#fbf8fd'; rr(gx, gy, gw, gh, 16); ctx.fill();
+  ctx.save(); rr(gx, gy, gw, gh, 16); ctx.clip();
+
+  ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  if(page === 0) drawEnvelope(gx, gy, gw, gh, tr);
+  else if(page === 1) drawFilter(gx, gy, gw, gh, tr);
+  else drawWave(gx, gy, gw, gh, tr);
+  ctx.restore();
+
+  // the four knobs this page has, as they're set
+  for(let k = 0; k < 4; k++) {
+    const kx = x + 40 + (k % 2) * 130, ky = y + 300 + Math.floor(k / 2) * 92;
+    drawKnob(kx + 32, ky + 22, 26, knobs[k], tr);
+    text(PAGES[page].knobs[k], kx + 32, ky + 64, 14, C.soft, 'center', 800);
+  }
+}
+
+function drawKnob(cx, cy, r, v, tr) {
+  const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25, a = a0 + (a1 - a0) * v;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = C.grid; ctx.lineWidth = 8;
+  ctx.beginPath(); ctx.arc(cx, cy, r, a0, a1); ctx.stroke();
+  ctx.strokeStyle = tr.dark;
+  ctx.beginPath(); ctx.arc(cx, cy, r, a0, a); ctx.stroke();
+  ctx.fillStyle = tr.color;
+  ctx.beginPath(); ctx.arc(cx, cy, r - 9, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = C.panel;
+  ctx.beginPath(); ctx.arc(cx + Math.cos(a) * (r - 15), cy + Math.sin(a) * (r - 15), 4, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawEnvelope(gx, gy, gw, gh, tr) {
+  const [atk, dec, sus, rel] = knobs;
+  const top = gy + 20, bot = gy + gh - 18;
+  const xA = gx + 14 + atk * 60, xD = xA + 16 + dec * 70, xS = xD + 50, xR = Math.min(gx + gw - 14, xS + 20 + rel * 80);
+  const ySus = bot - (bot - top) * sus;
+  ctx.fillStyle = tr.color + '66';
+  ctx.beginPath(); ctx.moveTo(gx + 14, bot);
+  ctx.quadraticCurveTo((gx + 14 + xA) / 2, top + 30, xA, top);
+  ctx.quadraticCurveTo(xA + (xD - xA) * 0.3, ySus, xD, ySus);
+  ctx.lineTo(xS, ySus);
+  ctx.quadraticCurveTo(xS + (xR - xS) * 0.25, bot, xR, bot);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = tr.dark; ctx.stroke();
+  // a dot riding the curve, retriggered with the track's notes
+  const e = Math.min(1, energy[selected]);
+  const px = gx + 14 + (xR - gx - 14) * ((clock * 0.8) % 1);
+  ctx.fillStyle = C.butter;
+  ctx.beginPath(); ctx.arc(px, bot - (bot - top) * (0.15 + 0.7 * e), 8 + 4 * e, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = tr.dark; ctx.lineWidth = 3; ctx.stroke();
+}
+
+function drawFilter(gx, gy, gw, gh, tr) {
+  const [cut, res] = knobs;
+  const wob = Math.sin(clock * 3) * 0.04 + energy[selected] * 0.08;
+  const fc = 0.15 + 0.7 * Math.min(1, cut + wob);
+  ctx.beginPath();
+  for(let i = 0; i <= 80; i++) {
+    const f = i / 80;
+    let g;
+    if(f < fc) g = 0.62 + res * 0.38 * Math.exp(-Math.pow((f - fc) / 0.05, 2));
+    else g = Math.max(0, 0.62 * (1 - (f - fc) / (1 - fc + 0.15) * 1.6)) + res * 0.38 * Math.exp(-Math.pow((f - fc) / 0.05, 2));
+    const px = gx + 10 + f * (gw - 20), py = gy + gh - 16 - g * (gh - 40);
+    if(i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+  }
+  ctx.lineTo(gx + gw - 10, gy + gh); ctx.lineTo(gx + 10, gy + gh); ctx.closePath();
+  ctx.fillStyle = tr.color + '66'; ctx.fill();
+  ctx.strokeStyle = tr.dark; ctx.stroke();
+  // the cutoff, as a little flag that bounces with hits
+  const fx = gx + 10 + fc * (gw - 20);
+  ctx.strokeStyle = C.soft; ctx.lineWidth = 2; ctx.setLineDash([4, 6]);
+  ctx.beginPath(); ctx.moveTo(fx, gy + 12); ctx.lineTo(fx, gy + gh - 10); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = C.butter; rr(fx - 2, gy + 12, 24, 16, 5); ctx.fill();
+}
+
+function drawWave(gx, gy, gw, gh, tr) {
+  const [shape, detune] = knobs;
+  const mid = gy + gh / 2;
+  for(const [off, col, alpha] of [[detune * 0.4, tr.color, 1], [0, tr.dark, 1]]) {
+    ctx.beginPath();
+    for(let i = 0; i <= 120; i++) {
+      const p = (i / 120) * 2 + clock * 0.4 + off;
+      const ph = p - Math.floor(p);
+      const saw = 1 - 2 * ph, sq = ph < 0.5 ? 1 : -1, sine = Math.sin(ph * Math.PI * 2);
+      const v = shape < 0.5 ? sine + (saw - sine) * (shape * 2) : saw + (sq - saw) * ((shape - 0.5) * 2);
+      const amp = (gh / 2 - 22) * (0.7 + 0.3 * Math.min(1, energy[selected]));
+      const px = gx + 10 + (i / 120) * (gw - 20), py = mid - v * amp;
+      if(i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+    }
+    ctx.strokeStyle = col; ctx.globalAlpha = alpha; ctx.stroke(); ctx.globalAlpha = 1;
+  }
+}
+
+// ------------------------------------------------------------------ the spectrum: pastel hills
+
+const BANDS = 40;
+const band = new Float32Array(BANDS);
+const peak = new Float32Array(BANDS);
+
+function drawSpectrum() {
+  const x = 30, y = 606, w = 1220, h = 92;
+  card(x, y, w, h, 24);
+  // made up from the tracks' levels: drums low and high, bass low, lead high, chords mid
+  for(let b = 0; b < BANDS; b++) {
+    const f = b / (BANDS - 1);
+    let v = energy[0] * (Math.exp(-f * 9) * 0.9 + Math.exp(-Math.pow((f - 0.85) / 0.12, 2)) * 0.5)
+          + energy[1] * Math.exp(-Math.pow((f - 0.12) / 0.08, 2))
+          + energy[2] * Math.exp(-Math.pow((f - 0.6) / 0.12, 2)) * 0.8
+          + energy[3] * Math.exp(-Math.pow((f - 0.38) / 0.15, 2)) * 0.7;
+    v = Math.min(1, v * (0.85 + 0.3 * Math.random()));
+    band[b] += (v - band[b]) * 0.35;
+    peak[b] = Math.max(peak[b] - 0.012, band[b]);
+  }
+  const bw = (w - 40) / BANDS;
+  for(let b = 0; b < BANDS; b++) {
+    const bh = 8 + band[b] * (h - 28);
+    const bx = x + 20 + b * bw, by = y + h - 12 - bh;
+    ctx.fillStyle = TRACKS[Math.floor(b / BANDS * 4)].color;
+    rr(bx + 2, by, bw - 4, bh, (bw - 4) / 2); ctx.fill();
+    ctx.fillStyle = TRACKS[Math.floor(b / BANDS * 4)].dark;
+    ctx.beginPath(); ctx.arc(bx + bw / 2, y + h - 18 - peak[b] * (h - 28), 3, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+// the mix: four levels as jelly bars beside the sound page
+function drawLevels() {
+  const x = 950, y = 28, w = 300, h = 66;
+  card(x, y, w, h, 24);
+  for(let t = 0; t < 4; t++) {
+    const lx = x + 24 + t * 68, lw = 52;
+    const v = Math.min(1, energy[t]);
+    ctx.fillStyle = '#f8f3fa'; rr(lx, y + 14, lw, h - 28, 10); ctx.fill();
+    ctx.fillStyle = TRACKS[t].color; rr(lx, y + 14, Math.max(14, lw * v), h - 28, 10); ctx.fill();
+    text(TRACKS[t].name[0].toUpperCase(), lx + 14, y + h / 2 + 1, 15, TRACKS[t].dark, 'center', 800);
+  }
+}
+
+// ------------------------------------------------------------------ particles and confetti
+
+function drawParticles(dt) {
+  particles = particles.filter(p => (p.life += dt) < p.max);
+  for(const p of particles) {
+    p.vy += 600 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    const a = 1 - p.life / p.max;
+    ctx.globalAlpha = a;
+    ctx.fillStyle = p.color;
+    if(p.star) { star(p.x, p.y, p.r * 1.6, p.life * p.spin); ctx.fill(); }
+    else { ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (0.5 + 0.5 * a), 0, Math.PI * 2); ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+
+  confetti = confetti.filter(c => (c.life += dt) < 6 && c.y < H + 30);
+  for(const c of confetti) {
+    c.vy = Math.min(c.vy + 30 * dt, 160); c.x += (c.vx + Math.sin(c.life * 3 + c.a) * 40) * dt; c.y += c.vy * dt; c.a += c.va * dt;
+    ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.a); ctx.scale(1, Math.cos(c.life * 6));
+    ctx.fillStyle = c.color; rr(-c.w / 2, -c.h / 2, c.w, c.h, 2); ctx.fill();
+    ctx.restore();
+  }
+}
+
+// ------------------------------------------------------------------ the loop
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  clock += dt;
+
+  advance(dt);
+  beatPulse.update(dt);
+  for(let t = 0; t < 4; t++) {
+    energy[t] *= Math.pow(0.04, dt);
+    const c = critters[t];
+    c.squash.update(dt); c.hop.update(dt);
+    c.mouth = Math.max(0, c.mouth - dt * 4);
+    c.blink -= dt;
+    if(c.blink < 0) { c.blinking = 0.12; c.blink = 2 + Math.random() * 4; }
+    c.blinking = Math.max(0, c.blinking - dt);
+    if(c.bubble && (c.bubble.t += dt) > 1.2) c.bubble = null;
+    for(const s of pads[t]) s.update(dt);
+  }
+  for(let k = 0; k < 4; k++) knobs[k] += (knobTargets[k] - knobs[k]) * Math.min(1, dt * 3);
+
+  drawBackground();
+  drawHeader();
+  drawTracks();
+  drawLevels();
+  drawSoundPage();
+  drawSpectrum();
+  drawParticles(dt);
+
+  requestAnimationFrame(frame);
+}
+
+// fit the window, keeping 16:9
+function fit() {
+  const s = Math.min(window.innerWidth / W, window.innerHeight / H);
+  const c = document.getElementById('screen');
+  c.style.width = `${Math.floor(W * s)}px`;
+  c.style.height = `${Math.floor(H * s)}px`;
+}
+window.addEventListener('resize', fit);
+fit();
+
+window.addEventListener('keydown', e => {
+  if(e.code === 'Space') { playing = !playing; e.preventDefault(); }
+  else if(e.key >= '1' && e.key <= '4') selected = +e.key - 1;
+  else if(e.code === 'Tab') { page = (page + 1) % 3; newKnobs(); e.preventDefault(); }
+});
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
