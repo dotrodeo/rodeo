@@ -60,7 +60,7 @@
   --sl-nav-pad-x: 0rem;
 }
 
-/* Prose in docs reads like the build log: the serif for body, Barlow Black for
+/* Prose in docs reads like the site's long-form pages: the serif for body, Barlow Black for
    headings, mono for anything that names a pin, register or file. */
 .sl-markdown-content p,
 .sl-markdown-content li {

@@ -5,7 +5,7 @@ import CtaBand from '../components/CtaBand.astro';
 
 // Short on purpose. An about page on a pre-campaign site has two jobs: say who
 // is accountable for the thing, and say exactly how it is licensed. Everything
-// else the visitor wanted is on /ecosystem/ or /log/.
+// else the visitor wanted is on /ecosystem/ or /docs/.
 //
 // Licence wording here is load-bearing and must match LICENSE. See
 // WEB_CLAIMS_AUDIT.md, "Saying it accurately — the licences" — in particular
@@ -52,16 +52,13 @@ const licences = [
       <h2 class="display m-0 max-w-[22ch] text-[clamp(26px,4vw,38px)]">A one-person company</h2>
       <p class="prose-body m-0 max-w-[62ch] text-[16.5px]">
         Rodeo is built by <strong>DOT RODEO LLC</strong>, a one-person company in
-        Maine. Every board here was designed and routed by the same
-        person writing the build log — which is the reason that log exists, and
-        the reason this site is careful to say what has been measured on hardware
+        Maine. Every board here was designed and routed by one
+        person, which is the reason this site is careful to say what has been measured on hardware
         and what has only been drawn.
       </p>
       <p class="prose-body m-0 max-w-[62ch] text-[16.5px]">
         It also sets expectations honestly. A one-person hardware project moves
-        at the pace of one person. The
-        <a href="/log/" class="text-yellow">build log</a> is where that pace is
-        visible, including the parts that went wrong.
+        at the pace of one person.
       </p>
     </section>
 
@@ -126,6 +123,6 @@ const licences = [
   <CtaBand
     source="about"
     heading="Follow it?"
-    body="Rodeo goes to Kickstarter in January 2027. The waitlist hears first, and the build log arrives as it is written."
+    body="Rodeo launches in 2027. The waitlist hears first."
   />
 </BaseLayout>

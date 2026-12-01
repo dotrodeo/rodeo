@@ -5,3 +5,9 @@
 # somewhere new if the repository ever moves; never remove it.
 /source   https://github.com/dotrodeo/rodeo  302
 /source/  https://github.com/dotrodeo/rodeo  302
+
+# The build log was taken down on 2026-12-01. Its posts and feed were public,
+# so old links land on the home page rather than a 404.
+/log      /  302
+/log/*    /  302
+/rss.xml  /  302

@@ -106,7 +106,7 @@
 //   * The host protocol's SysEx header is one constant each side
 //     (2026-11-12): Host::kHeader and host-js's HEADER; nothing assumes the
 //     manufacturer ID is one byte. Still 7D, the non-commercial ID, until
-//     DOT RODEO registers its own before the Kickstarter.
+//     DOT RODEO registers its own before launch.
 //   * usb_desc.h / usb_desc.c: every firmware's USB descriptors (2026-11-12).
 //     A firmware's tusb_config.h names a layout (MIDI; CDC + MIDI; 4x4 audio
 //     + CDC + MIDI; or its own) and its identity (vendor and product IDs,

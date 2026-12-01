@@ -23,7 +23,8 @@ log post): <https://claude.ai/artifact/Sc1twbmgcvB1wFd1vCeQis>
 
 Rodeo's product is the **platform** — `rodeo-motherboard` plus the `rodeo-*` satellite
 boards. `rodeo-001` is a reference build, not the thing being sold. The site is
-**devlog-first**, aimed at builders, ahead of a Kickstarter. It's an Astro 5 + Tailwind v4
+aimed at builders, ahead of a launch in 2027. (The build log was taken down on
+2026-12-01; it is in git history, and `public/_redirects` sends its old URLs home.) It's an Astro 5 + Tailwind v4
 static site on Cloudflare Pages, deployed from GitHub Actions. The whole ecosystem is open
 source, hardware included. The visual identity is sampled from the board itself: black
 soldermask `#141416`, silkscreen white `#FEFEFE`, plated-hole gold `#F0D81E`, set in Barlow
@@ -94,8 +95,8 @@ npm run build
 ## What exists so far
 
 Phase 1 and the board catalogue: design tokens, layout shell, `/`, `/ecosystem/`,
-a page per board, `/style-guide` and `/404`. Not yet built: the build log, `/docs/`,
-`/prototype/`, the subscribe function and the deploy workflow — see
+a page per board, `/style-guide` and `/404`. Since built: `/docs/`, `/prototype/`, the subscribe function and the deploy
+workflow. See
 [WEB_ROADMAP.md](https://github.com/dotrodeo/rodeo-internal/blob/main/web/docs/WEB_ROADMAP.md) in `rodeo-internal`.
 
 ### Imagery

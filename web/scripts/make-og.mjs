@@ -37,11 +37,6 @@ const cards = [
     kicker: 'Boards, pinouts and published sources',
   },
   {
-    name: 'log',
-    lines: ['Building it', 'in the open'],
-    kicker: 'The Rodeo build log',
-  },
-  {
     // Covers /docs/ and /sdk/ both — Starlight takes one card for the whole
     // instance, and "documentation" is honest for either.
     name: 'docs',
