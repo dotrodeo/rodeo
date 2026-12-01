@@ -1,0 +1,17 @@
+# rodeo-groovebox's screen, started at boot on the Pi. Install (from ~/screen):
+#   sudo cp groovebox-screen.service /etc/systemd/system/
+#   sudo systemctl enable --now groovebox-screen
+# It draws to the display directly, so nothing else may hold it (no desktop).
+[Unit]
+Description=rodeo-groovebox screen
+After=systemd-user-sessions.service sound.target
+
+[Service]
+User=synthtv
+WorkingDirectory=/home/synthtv/screen
+ExecStart=/home/synthtv/screen/groovebox-screen
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

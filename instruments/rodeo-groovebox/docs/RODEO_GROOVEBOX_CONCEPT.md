@@ -21,7 +21,7 @@ page is what the firmware does now, and how to try it.
 | Panel, TRS MIDI, clock in and out, the host protocol, save and load | Built (181 KB); on Derek's Rev B 2026-12-01 the starter patterns played, the pots, E1-E3 and, with the browser screen, the step editing tested well |
 | `tools/protocol_test.py` | Written; needs a Rodeo |
 | The screen, in a browser (`screen-web/`) | Built 2026-12-01: the approved look drawn from the Rodeo over Web MIDI; checked in headless Chrome against a fake Rodeo |
-| The Pi's screen (`screen/`) | raylib, the demo sequence only: 60 fps at 1024×600 on a Pi Zero W (2026-12-01). The link to the Rodeo is next |
+| The Pi's screen (`screen/`) | raylib, live from the Rodeo over ALSA MIDI (the demo when none is plugged in): 60 fps at 1024×600 on a Pi Zero W, started at boot by `screen/groovebox-screen.service` (2026-12-01). Not yet: the USB audio feed, and the keyboard pass-through |
 
 ## The tracks
 
