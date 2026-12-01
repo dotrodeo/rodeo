@@ -1,0 +1,935 @@
+// rodeo-groovebox: the screen, on raylib. The browser version
+// (../screen-web/index.html) ported line for line: the same model, the same
+// world, the same layout. On the Pi it draws straight to HDMI (raylib's DRM
+// platform, OpenGL ES 2); on a Mac or Linux desktop it opens a window.
+//
+// This first version plays the built-in demo sequence only, to measure the
+// frame rate on the Pi (planning/RODEO_GROOVEBOX_PLAN.md, build step 2). The
+// link to the Rodeo (ALSA MIDI, the host protocol) comes next.
+//
+//   ./groovebox-screen            the demo
+//   MSAA=1 ./groovebox-screen     with 4x multisampling (20 fps on a Zero W)
+//   F, or SECONDS=n               print the frame rate every second; quit after n s
+//   SHOT=out.png SECONDS=n        and save the last frame
+//   SIZE=1280x720                 a display mode other than the preferred one
+//
+// Keys: space plays and stops, 1-4 select a track, Tab the next page, Esc quits.
+#include <algorithm>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <string>
+#include <vector>
+#include "raylib.h"
+#include "rlgl.h"
+
+namespace
+{
+constexpr int   W = 1280, H = 720, STEPS = 16;
+constexpr float PI2 = 6.283185307f;
+
+// ------------------------------------------------------------------ palette
+
+Color Hex(unsigned rgb, float a = 1.f)
+{
+    a = a < 0.f ? 0.f : a > 1.f ? 1.f : a;
+    return Color{(unsigned char)(rgb >> 16), (unsigned char)(rgb >> 8), (unsigned char)rgb,
+                 (unsigned char)lroundf(a * 255.f)};
+}
+const Color BG    = Hex(0x000000);
+const Color INK   = Hex(0xe9e6f2);
+const Color DIM   = Hex(0x5d5a6c);
+const Color FAINT = Hex(0x2a2833);
+const Color TICK  = Hex(0x34313f);
+const unsigned kTrackRgb[4] = {0xffb3a1, 0x9ee6c8, 0xd2b8ff, 0x9fd0ff};
+const char*    kTrackName[4] = {"DRUMS", "BASS", "LEAD", "CHORDS"};
+Color Tint(int t, float a) { return Hex(kTrackRgb[t], a); }
+Color Col(int t) { return Hex(kTrackRgb[t]); }
+
+float Rand() { return (float)rand() / (float)RAND_MAX; }
+float Clamp01(float x) { return x < 0.f ? 0.f : x > 1.f ? 1.f : x; }
+
+// ------------------------------------------------------------------ drawing helpers
+
+Font font;
+bool have_font = false;
+
+void Text(const char* s, float x, float y, float size, Color c, int align = 0, float spacing = 0.f)
+{
+    // y is the baseline, as on the canvas; raylib draws from the top
+    Vector2 m = MeasureTextEx(font, s, size, spacing);
+    float   left = align == 0 ? x : align == 1 ? x - m.x / 2 : x - m.x;
+    DrawTextEx(font, s, Vector2{left, y - size * 0.8f}, size, spacing, c);
+}
+
+// ------------------------------------------------------------------ one batch of triangles
+// Every shape is coloured triangles in one buffer, drawn with one call: raylib's
+// shape functions each cost about 20 us of setup on the Pi Zero W's one core,
+// which at a few hundred shapes a frame was most of the frame. Text stays
+// raylib's. Flush() draws the triangles, then raylib's batch, so text lands on top.
+
+struct Vert
+{
+    float         x, y;
+    unsigned char r, g, b, a;
+};
+constexpr int kMaxVerts = 60000;
+Vert          verts[kMaxVerts];
+int           nverts = 0;
+unsigned int  shader = 0, vbo = 0;
+int           mvp_loc = -1, pos_loc = -1, col_loc = -1;
+
+#ifdef PLATFORM_DRM_BUILD
+const char* kVs = "#version 100\nattribute vec2 pos; attribute vec4 col; uniform mat4 mvp; varying vec4 c;\n"
+                  "void main() { c = col; gl_Position = mvp * vec4(pos, 0.0, 1.0); }\n";
+const char* kFs = "#version 100\nprecision mediump float; varying vec4 c; void main() { gl_FragColor = c; }\n";
+#else
+const char* kVs = "#version 330\nin vec2 pos; in vec4 col; uniform mat4 mvp; out vec4 c;\n"
+                  "void main() { c = col; gl_Position = mvp * vec4(pos, 0.0, 1.0); }\n";
+const char* kFs = "#version 330\nin vec4 c; out vec4 o; void main() { o = c; }\n";
+#endif
+
+void InitBatch()
+{
+    shader  = rlLoadShaderCode(kVs, kFs);
+    mvp_loc = rlGetLocationUniform(shader, "mvp");
+    pos_loc = rlGetLocationAttrib(shader, "pos");
+    col_loc = rlGetLocationAttrib(shader, "col");
+    vbo     = rlLoadVertexBuffer(nullptr, sizeof verts, true);
+}
+
+void Flush()
+{
+    if(nverts > 0)
+    {
+        rlDrawRenderBatchActive(); // what raylib has queued goes first
+        unsigned int vao = rlLoadVertexArray();
+        rlEnableVertexArray(vao); // a no-op on GLES2
+        rlDisableBackfaceCulling(); // the shapes wind either way
+        rlEnableShader(shader);
+        rlSetUniformMatrix(mvp_loc, rlGetMatrixProjection());
+        rlEnableVertexBuffer(vbo);
+        rlUpdateVertexBuffer(vbo, verts, nverts * (int)sizeof(Vert), 0);
+        rlSetVertexAttribute(pos_loc, 2, RL_FLOAT, false, sizeof(Vert), 0);
+        rlEnableVertexAttribute(pos_loc);
+        rlSetVertexAttribute(col_loc, 4, RL_UNSIGNED_BYTE, true, sizeof(Vert), 8);
+        rlEnableVertexAttribute(col_loc);
+        rlDrawVertexArray(0, nverts);
+        rlDisableVertexAttribute(pos_loc);
+        rlDisableVertexAttribute(col_loc);
+        rlDisableVertexBuffer();
+        rlDisableShader();
+        rlDisableVertexArray();
+        rlUnloadVertexArray(vao);
+        rlEnableBackfaceCulling();
+        nverts = 0;
+    }
+    rlDrawRenderBatchActive(); // then raylib's text, on top
+}
+
+inline void V(float x, float y, Color c)
+{
+    if(nverts >= kMaxVerts)
+        Flush();
+    verts[nverts++] = Vert{x, y, c.r, c.g, c.b, c.a};
+}
+inline void Tri(float ax, float ay, float bx, float by, float cx, float cy, Color c)
+{
+    if(nverts + 3 > kMaxVerts)
+        Flush();
+    V(ax, ay, c), V(bx, by, c), V(cx, cy, c);
+}
+inline void Quad(float ax, float ay, float bx, float by, float cx, float cy, float dx, float dy, Color c)
+{
+    Tri(ax, ay, bx, by, cx, cy, c);
+    Tri(ax, ay, cx, cy, dx, dy, c);
+}
+
+void Fill(float x, float y, float w, float h, Color c) { Quad(x, y, x + w, y, x + w, y + h, x, y + h, c); }
+
+void RectLines(float x, float y, float w, float h, Color c, float width)
+{
+    float o = width / 2;
+    Fill(x - o, y - o, w + width, width, c);         // top
+    Fill(x - o, y + h - o, w + width, width, c);     // bottom
+    Fill(x - o, y + o, width, h - width, c);         // left
+    Fill(x + w - o, y + o, width, h - width, c);     // right
+}
+
+// A ring between two radii, from a0 to a1 (radians), in n pieces
+void Annulus(float cx, float cy, float r0, float r1, float a0, float a1, int n, Color c)
+{
+    float step = (a1 - a0) / n, ca = cosf(a0), sa = sinf(a0);
+    float cs = cosf(step), ss = sinf(step);
+    for(int k = 0; k < n; k++)
+    {
+        float cb = ca * cs - sa * ss, sb = sa * cs + ca * ss; // rotate by one step
+        Quad(cx + ca * r0, cy + sa * r0, cx + ca * r1, cy + sa * r1, cx + cb * r1, cy + sb * r1, cx + cb * r0,
+             cy + sb * r0, c);
+        ca = cb, sa = sb;
+    }
+}
+
+int Segments(float r) { return r < 12 ? 12 : r > 80 ? 40 : (int)(r / 2); }
+void Circle(float cx, float cy, float r, Color c, float width)
+{
+    Annulus(cx, cy, r - width / 2, r + width / 2, 0, PI2, Segments(r), c);
+}
+void RingArc(float cx, float cy, float r, float a0, float a1, Color c, float width)
+{
+    Annulus(cx, cy, r - width / 2, r + width / 2, a0, a1, Segments(r), c);
+}
+void Disc(float cx, float cy, float r, Color c)
+{
+    int   n = Segments(r) + 8;
+    float step = PI2 / n, px = cx + r, py = cy;
+    for(int k = 1; k <= n; k++)
+    {
+        float x = cx + cosf(k * step) * r, y = cy + sinf(k * step) * r;
+        Tri(cx, cy, px, py, x, y, c);
+        px = x, py = y;
+    }
+}
+
+// A polyline, joined: the canvas's stroke()
+Vector2 path[512];
+int     npath = 0;
+void Begin() { npath = 0; }
+void To(float x, float y)
+{
+    if(npath < 512)
+        path[npath++] = Vector2{x, y};
+}
+void Stroke(Color c, float width)
+{
+    // Each point offset along the average of its two segments' normals (a miter,
+    // limited so a sharp corner doesn't spike)
+    if(npath < 2)
+        return;
+    float h = width / 2, lx = 0, ly = 0, rx = 0, ry = 0;
+    for(int i = 0; i < npath; i++)
+    {
+        const Vector2& p = path[i];
+        float nx = 0, ny = 0;
+        auto add = [&](const Vector2& a, const Vector2& b) {
+            float dx = b.x - a.x, dy = b.y - a.y, len = sqrtf(dx * dx + dy * dy);
+            if(len > 1e-4f)
+                nx += -dy / len, ny += dx / len;
+        };
+        if(i > 0)
+            add(path[i - 1], p);
+        if(i < npath - 1)
+            add(p, path[i + 1]);
+        float len = sqrtf(nx * nx + ny * ny);
+        if(len < 1e-4f)
+            nx = 0, ny = 1, len = 1;
+        nx /= len, ny /= len;
+        // the miter's length: 1/cos of half the turn, at most 3
+        float scale = h;
+        if(i > 0 && i < npath - 1)
+        {
+            float dx = p.x - path[i - 1].x, dy = p.y - path[i - 1].y, l = sqrtf(dx * dx + dy * dy);
+            float d  = l > 1e-4f ? (-dy * nx + dx * ny) / l : 1.f;
+            scale    = h / fmaxf(d, 0.33f);
+        }
+        float ax = p.x + nx * scale, ay = p.y + ny * scale, bx = p.x - nx * scale, by = p.y - ny * scale;
+        if(i > 0)
+            Quad(lx, ly, ax, ay, bx, by, rx, ry, c);
+        lx = ax, ly = ay, rx = bx, ry = by;
+    }
+}
+void Line(float x0, float y0, float x1, float y1, float width, Color c)
+{
+    Begin();
+    To(x0, y0);
+    To(x1, y1);
+    Stroke(c, width);
+}
+void Poly(float cx, float cy, float r, int n, float a, Color c, float width)
+{
+    Begin();
+    for(int k = 0; k <= n + 1; k++) // one past the start, so the first corner joins
+        To(cx + cosf(a + k * PI2 / n) * r, cy + sinf(a + k * PI2 / n) * r);
+    Stroke(c, width);
+}
+
+// ------------------------------------------------------------------ the model
+
+struct Step
+{
+    int note = 0, vel = 100, gate = 4, flags = 0;
+};
+struct Pattern
+{
+    int  len = 16;
+    Step s[STEPS];
+};
+struct Item
+{
+    std::string name, text;
+    float       norm = 0.f;
+};
+struct Model
+{
+    bool    live = false, playing = true, rec = false;
+    int     bpm = 120, track = 1, page = 0;
+    int     pat[4] = {}, next[4] = {-1, -1, -1, -1};
+    int     mute = 0, cursor = -1, lane = 0, step = -1;
+    Pattern steps[4];
+    std::string page_title;
+    Item        items[4];
+} model;
+
+float energy[4];
+float flash[4][STEPS];
+
+const char* kDrumPages[2][5]  = {{"KIT", "KIT", "TUNE", "DECAY", "LEVEL"}, {"FILTER", "CUTOFF", "RES", "DRIVE", "SEND"}};
+const char* kSynthPages[3][5] = {{"ENVELOPE", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
+                                 {"FILTER", "CUTOFF", "RES", "ENV", "DRIVE"},
+                                 {"OSC", "SHAPE", "DETUNE", "OCTAVE", "GLIDE"}};
+int Pages(int t) { return t == 0 ? 2 : 3; }
+const char* const* PageNames(int t, int page) { return t == 0 ? kDrumPages[page] : kSynthPages[page]; }
+
+// ------------------------------------------------------------------ the world
+
+const Rectangle WORLD = {40, 96, 820, 360};
+
+// The layout is 1280x720; a screen of another size gets it scaled to fit, by the
+// projection (Layout()): not a render texture, so multisampling still applies,
+// and not a camera, whose matrix rlgl applies to every vertex on the CPU.
+Camera2D view = {{0, 0}, {0, 0}, 0, 1};
+struct Shape
+{
+    int   kind; // 0 circle, 1 square, 2 tri, 3 bars, 4 dot
+    float x, y, r, spin;
+};
+const Shape cluster[] = {{0, 190, 220, 58, 0}, {1, 300, 300, 34, 0.3f}, {2, 320, 168, 46, -0.2f},
+                         {3, 110, 330, 30, 0.1f}, {4, 250, 150, 14, 0}};
+struct Ring
+{
+    float x, y, r, v, life, max;
+    int   t, kind; // kind 0 circle, 1 tri
+    float a;
+};
+struct Spark
+{
+    float x, y, life, max, r;
+};
+struct Hill
+{
+    float x, h, w;
+};
+std::vector<Ring>  rings;
+std::vector<Spark> sparks;
+std::vector<Hill>  hills;
+float clusterPunch = 0, clusterTurn = 0, halo = 0, clk = 0;
+struct
+{
+    float x = 520, y = 220, tx = 520, ty = 220;
+    std::vector<Vector2> trail;
+} swim;
+struct Star
+{
+    float x, y, p, s;
+};
+std::vector<Star> stars;
+
+void Hit(int t, int note, float vel)
+{
+    energy[t] = fminf(1.3f, energy[t] + 0.45f + 0.6f * vel);
+    if(model.step >= 0)
+        flash[t][model.step % model.steps[t].len] = 1;
+    if(t == 0)
+    {
+        int lane = note - 36;
+        if(lane == 0)
+        {
+            rings.push_back({190, 220, 60, 260 + 160 * vel, 0, 1.1f, 0, 0, 0});
+            clusterPunch = 1;
+        }
+        else if(lane == 1)
+        {
+            rings.push_back({320, 168, 46, 80, 0, 0.6f, 0, 1, clusterTurn});
+            clusterTurn += 0.7f;
+        }
+        else
+            for(int n = 0; n < (lane == 3 ? 7 : 3); n++)
+                sparks.push_back({90 + Rand() * 300, 120 + Rand() * 250, 0, 0.35f + Rand() * 0.3f, 5 + Rand() * 9});
+    }
+    else if(t == 1)
+    {
+        float f = Clamp01((note - 28) / 24.f);
+        hills.push_back({WORLD.x + 80 + f * (WORLD.width - 160), 40 + 50 * vel, 70 + 40 * vel});
+    }
+    else if(t == 2)
+    {
+        float f  = Clamp01((note - 60) / 24.f);
+        swim.ty  = WORLD.y + WORLD.height * (0.78f - 0.6f * f);
+        rings.push_back({swim.x, swim.y, 6, 90, 0, 1.2f, 2, 0, 0});
+    }
+    else
+        halo = 1;
+}
+
+// ------------------------------------------------------------------ the demo
+
+struct Demo
+{
+    const char* drums  = "k.h.s.hkk.h.s.ho";
+    int         bass[16] = {36, 0, 36, 0, 43, 0, 36, 39, 0, 41, 0, 36, 43, 0, 46, 0};
+    int         lead[16] = {0, 0, 72, 0, 0, 75, 0, 79, 0, 0, 77, 0, 75, 0, 72, 0};
+    int         chords[16] = {60, 0, 0, 0, 0, 0, 0, 0, 58, 0, 0, 0, 0, 0, 63, 0};
+    float       vel[16] = {1, .5f, .8f, .5f, .9f, .5f, .7f, .6f, 1, .5f, .8f, .5f, .9f, .6f, .7f, .8f};
+    float       phase = 0, vals[4] = {0.3f, 0.45f, 0.7f, 0.4f}, targets[4] = {0.3f, 0.45f, 0.7f, 0.4f};
+    int         bars = 0;
+
+    void Start()
+    {
+        for(int i = 0; i < STEPS; i++)
+        {
+            int  v = (int)lroundf(vel[i] * 127);
+            char d = drums[i];
+            int  lane = d == 'k' ? 1 : d == 's' ? 2 : d == 'h' ? 4 : d == 'o' ? 8 : 0;
+            model.steps[0].s[i] = {lane, v, 4, 0};
+            model.steps[1].s[i] = {bass[i], v, 3, 0};
+            model.steps[2].s[i] = {lead[i], v, 6, 0};
+            model.steps[3].s[i] = {chords[i], v, 20, 0};
+        }
+    }
+
+    void Fire()
+    {
+        for(int t = 0; t < 4; t++)
+        {
+            const Step& st = model.steps[t].s[model.step % 16];
+            if(!st.note)
+                continue;
+            if(t == 0)
+            {
+                for(int l = 0; l < 8; l++)
+                    if(st.note & (1 << l))
+                        Hit(0, 36 + l, st.vel / 127.f);
+            }
+            else
+                Hit(t, st.note, st.vel / 127.f);
+        }
+    }
+
+    void Tick(float dt)
+    {
+        for(int k = 0; k < 4; k++)
+            vals[k] += (targets[k] - vals[k]) * fminf(1.f, dt * 3);
+        const char* const* names = PageNames(model.track, model.page);
+        model.page_title         = names[0];
+        for(int k = 0; k < 4; k++)
+        {
+            model.items[k].name = names[k + 1];
+            model.items[k].norm = vals[k];
+            model.items[k].text = std::to_string((int)lroundf(vals[k] * 100));
+        }
+        if(!model.playing)
+            return;
+        phase += dt / (60.f / model.bpm / 4.f);
+        while(phase >= 1 || model.step < 0)
+        {
+            phase = model.step < 0 ? 0 : phase - 1;
+            model.step++;
+            if(model.step % 16 == 0 && model.step > 0)
+            {
+                bars++;
+                if(bars % 2 == 0)
+                {
+                    model.track = (model.track + 1) % 4;
+                    model.page  = (model.page + 1) % Pages(model.track);
+                    for(auto& t : targets)
+                        t = 0.1f + Rand() * 0.8f;
+                }
+                for(auto& p : model.pat)
+                    p = (bars / 4) % 8;
+            }
+            Fire();
+        }
+    }
+} demo;
+
+// ------------------------------------------------------------------ world layers
+
+void DrawStars()
+{
+    for(const Star& s : stars)
+    {
+        float tw = 0.35f + 0.35f * sinf(clk * s.s + s.p) + 0.3f * fminf(1, energy[3]);
+        Fill(s.x, s.y, 2, 2, Tint(3, tw * 0.7f));
+    }
+}
+
+void DrawMoon()
+{
+    float cx = 700, cy = 236, r = 50, e = fminf(1, energy[3]);
+    for(int k = 0; k < 4; k++)
+    {
+        float rr = r + 16 + k * 13 + halo * 14 * (k + 1) * 0.5f;
+        float gap = 0.6f + k * 0.25f, turn = clk * 0.05f * (k % 2 ? -1 : 1);
+        RingArc(cx, cy, rr, -PI2 / 4 + gap + turn, PI2 * 0.75f - gap + turn, Tint(3, 0.55f - k * 0.11f + halo * 0.3f), 2);
+    }
+    Disc(cx, cy, r, Tint(3, 0.85f + 0.15f * e));
+    Disc(cx - 26 - 6 * sinf(clk * 0.3f), cy - 6, r * 0.92f, BG);
+}
+
+void DrawContours()
+{
+    // The ground's height at each x once; each contour is a step down from it
+    constexpr int kStep = 10, kN = 820 / kStep + 1;
+    static float height[kN];
+    float base = WORLD.y + WORLD.height - 8;
+    for(int i = 0; i < kN; i++)
+    {
+        float x = WORLD.x + i * kStep;
+        float h = 14 + 8 * sinf(x * 0.012f + clk * 0.4f) + 6 * sinf(x * 0.031f - clk * 0.25f);
+        for(const Hill& hl : hills)
+        {
+            float d = (x - hl.x) / hl.w;
+            if(d > -3 && d < 3)
+                h += hl.h * expf(-d * d);
+        }
+        height[i] = h;
+    }
+    for(int c = 5; c >= 0; c--)
+    {
+        Begin();
+        for(int i = 0; i < kN; i++)
+            To(WORLD.x + i * kStep, base - fmaxf(0, height[i] - c * 11) * (1 - c * 0.06f) - c * 3);
+        Stroke(Tint(1, 0.9f - c * 0.14f), c == 0 ? 3 : 2);
+    }
+}
+
+void DrawCluster(float dt)
+{
+    clusterPunch *= powf(0.02f, dt);
+    float e = fminf(1, energy[0]);
+    for(const Shape& s : cluster)
+    {
+        float sc = 1 + 0.12f * clusterPunch;
+        float a  = s.spin * clk + (s.kind == 2 ? clusterTurn * 0.4f : 0);
+        float r  = s.r * sc;
+        for(int pass = 0; pass < 2; pass++)
+        {
+            float off = pass ? 0 : 5, alpha = pass ? 0.9f : 0.25f, w = pass ? 2.5f : 1.5f;
+            Color c = Tint(0, alpha * (0.6f + 0.4f * e));
+            float x = s.x + off, y = s.y - off;
+            if(s.kind == 0 || s.kind == 4)
+                Circle(x, y, r, c, w);
+            else if(s.kind == 1)
+                Poly(x, y, r * 1.2f, 4, a + PI2 / 8, c, w);
+            else if(s.kind == 2)
+                Poly(x, y, r * 1.2f, 3, a - PI2 / 4, c, w);
+            else
+                for(int k = 0; k < 3; k++)
+                    RectLines(x - r, y - r * 0.7f + k * r * 0.6f, r * 2, r * 0.32f, c, w);
+        }
+    }
+    for(auto& sp : sparks)
+        sp.life += dt;
+    sparks.erase(std::remove_if(sparks.begin(), sparks.end(), [](const Spark& s) { return s.life >= s.max; }), sparks.end());
+    for(const Spark& sp : sparks)
+    {
+        float a = 1 - sp.life / sp.max, r = sp.r * (0.6f + 0.6f * sp.life / sp.max);
+        for(int k = 0; k < 4; k++)
+        {
+            float ang = k * PI2 / 8;
+            Line(sp.x - cosf(ang) * r, sp.y - sinf(ang) * r, sp.x + cosf(ang) * r, sp.y + sinf(ang) * r, 1.5f,
+                 Tint(0, a));
+        }
+    }
+}
+
+void DrawSwimmer(float dt)
+{
+    swim.tx = WORLD.x + WORLD.width * (0.45f + 0.2f * sinf(clk * 0.9f));
+    swim.x += (swim.tx - swim.x) * fminf(1, dt * 3);
+    swim.y += (swim.ty - swim.y) * fminf(1, dt * 4);
+    float wig = sinf(clk * 7) * 3;
+    swim.trail.insert(swim.trail.begin(), Vector2{swim.x, swim.y + wig});
+    if(swim.trail.size() > 40)
+        swim.trail.pop_back();
+    float e = fminf(1, energy[2]);
+    int   n = (int)swim.trail.size();
+    for(int k = n - 1; k >= 0; k -= 3)
+    {
+        float f = 1 - (float)k / n;
+        Circle(swim.trail[k].x, swim.trail[k].y, 2 + 11 * f * f, Tint(2, 0.15f + 0.75f * f), 2);
+    }
+    Disc(swim.trail[0].x, swim.trail[0].y, 5 + 3 * e, Tint(2, 0.9f));
+}
+
+void DrawRings(float dt)
+{
+    for(auto& r : rings)
+        r.life += dt;
+    rings.erase(std::remove_if(rings.begin(), rings.end(), [](const Ring& r) { return r.life >= r.max; }), rings.end());
+    for(const Ring& r : rings)
+    {
+        float f = r.life / r.max, a = (1 - f) * (1 - f), rad = r.r + r.v * r.life;
+        if(r.kind == 1)
+            Poly(r.x, r.y, rad * 1.2f, 3, r.a - PI2 / 4 + f * 1.2f, Tint(r.t, a * 0.9f), 2);
+        else
+            Circle(r.x, r.y, rad, Tint(r.t, a * 0.9f), 2);
+    }
+}
+
+double sect[8];
+#define T0 double _t = GetTime();
+#define T1(i) { double _n = GetTime(); sect[i] += (_n - _t) * 1000; _t = _n; }
+void DrawWorld(float dt)
+{
+    T0
+    BeginScissorMode((int)(view.offset.x + WORLD.x * view.zoom), (int)(view.offset.y + WORLD.y * view.zoom),
+                     (int)(WORLD.width * view.zoom), (int)(WORLD.height * view.zoom));
+    DrawStars(); T1(0)
+    DrawMoon(); T1(1)
+    DrawContours(); T1(2)
+    DrawCluster(dt); T1(3)
+    DrawRings(dt); T1(4)
+    DrawSwimmer(dt); T1(5)
+    Flush();
+    EndScissorMode();
+    for(auto& hl : hills)
+        hl.h *= powf(0.35f, dt);
+    hills.erase(std::remove_if(hills.begin(), hills.end(), [](const Hill& h) { return h.h <= 1; }), hills.end());
+    halo *= powf(0.15f, dt);
+}
+
+// ------------------------------------------------------------------ top bar
+
+void DrawTop()
+{
+    Text("RODEO", 40, 58, 22, INK, 0, 6);
+    Text("GROOVEBOX", 152, 58, 22, DIM, 0, 6);
+    float x = 420;
+    if(model.playing)
+    {
+        Begin();
+        To(x, 40); To(x + 16, 50); To(x, 60); To(x, 40); To(x + 16, 50);
+        Stroke(INK, 2);
+    }
+    else
+    {
+        RectLines(x, 41, 5, 18, INK, 2);
+        RectLines(x + 10, 41, 5, 18, INK, 2);
+    }
+    Text(std::to_string(model.bpm).c_str(), x + 34, 58, 26, INK);
+    Text("BPM", x + 88, 58, 14, DIM, 0, 2);
+    const char* letters = "ABCDEFGH";
+    int         t       = model.track;
+    for(int k = 0; k < 8; k++)
+    {
+        float px = x + 150 + k * 30;
+        bool  on = k == model.pat[t], queued = k == model.next[t];
+        if(on || queued)
+            RectLines(px - 10, 36, 22, 28, on ? Col(t) : INK, 2);
+        char s[2] = {letters[k], 0};
+        Text(s, px + 1, 57, 16, on ? Col(t) : DIM, 1);
+    }
+    int beat = model.step >= 0 ? (model.step % 16) / 4 : -1;
+    for(int b = 0; b < 4; b++)
+    {
+        bool on = model.playing && beat == b;
+        Fill(x + 410 + b * 18, on ? 40 : 46, 10, on ? 18 : 8, on ? INK : FAINT);
+    }
+    if(model.rec)
+    {
+        Disc(x + 506, 50, 7, INK);
+        Text("REC", x + 520, 56, 14, INK, 0, 2);
+    }
+    Text(model.live ? "LIVE" : "DEMO", W - 40, 56, 13, model.live ? INK : DIM, 2, 3);
+}
+
+// ------------------------------------------------------------------ the sequencer
+
+const float SEQ_X = 40, SEQ_Y = 488, ROW_H = 50, STEP_X = 160, STEP_W = 36, GAP = 7;
+float StepX(int i) { return STEP_X + i * (STEP_W + GAP) + (i / 4) * 10; }
+
+void DrawSequencer(float dt)
+{
+    for(int t = 0; t < 4; t++)
+    {
+        float y = SEQ_Y + t * ROW_H;
+        bool  sel = t == model.track, muted = model.mute & (1 << t);
+        const Pattern& p = model.steps[t];
+        Text(kTrackName[t], SEQ_X, y + 27, 15, muted ? FAINT : sel ? Col(t) : DIM, 0, 3);
+        if(sel)
+            Fill(SEQ_X, y + 34, 22, 2, Col(t));
+        Fill(SEQ_X + 100, y + 18, 3, 12 * fminf(1, energy[t]) + 1, Tint(t, 0.8f));
+        int here = model.step >= 0 ? model.step % p.len : -1;
+        for(int i = 0; i < STEPS; i++)
+        {
+            const Step& st = p.s[i];
+            bool  on = st.note > 0 && i < p.len;
+            float f = flash[t][i], size = STEP_W - 6 + 6 * f;
+            float cx = StepX(i) + STEP_W / 2, cy = y + 22;
+            float bx = cx - size / 2, by = cy - size / 2 + 4, bw = size, bh = size - 8;
+            float a = muted ? 0.35f : 1.f;
+            if(i >= p.len)
+                RectLines(bx, by, bw, bh, Tint(t, 0.06f), 1);
+            else if(on)
+            {
+                RectLines(bx, by, bw, bh, Tint(t, a), 2);
+                float vh = (bh - 8) * (0.3f + 0.7f * st.vel / 127.f);
+                Fill(bx + 4, by + bh - 4 - vh, bw - 8, vh, Tint(t, a));
+                if(f > 0.05f)
+                    Fill(bx, by, bw, bh, Tint(t, f * a));
+                if(st.flags & 1)
+                    Fill(bx + bw / 2 - 2, by - 6, 4, 3, INK);
+            }
+            else
+                RectLines(bx, by, bw, bh, model.playing && i == here ? Tint(t, 0.6f) : Tint(t, 0.18f), 1.5f);
+            flash[t][i] *= powf(0.03f, dt);
+        }
+        if(model.playing && here >= 0)
+            Fill(StepX(here) + 4, y + 42, STEP_W - 8, 2, Tint(t, 0.9f));
+    }
+}
+
+// ------------------------------------------------------------------ the track's page
+
+void DrawGraph(float x, float y, float w, float h, int t)
+{
+    float e = fminf(1, energy[t]);
+    auto  v = [](int k) { return model.items[k].norm; };
+    Line(x, y + h, x + w, y + h, 1.5f, FAINT);
+    Begin();
+    const std::string& title = model.page_title;
+    if(title == "ENVELOPE")
+    {
+        float xa = x + 10 + v(0) * 70, xd = xa + 20 + v(1) * 80, xs = xd + 60;
+        float xr = fminf(x + w - 8, xs + 20 + v(3) * 100), top = y + 10, sy = y + h - (h - 10) * v(2);
+        auto quad = [](Vector2 p0, Vector2 c, Vector2 p1) {
+            for(int i = 1; i <= 16; i++)
+            {
+                float u = i / 16.f, m = 1 - u;
+                To(m * m * p0.x + 2 * m * u * c.x + u * u * p1.x, m * m * p0.y + 2 * m * u * c.y + u * u * p1.y);
+            }
+        };
+        To(x, y + h);
+        quad({x, y + h}, {(x + xa) / 2, top + 20}, {xa, top});
+        quad({xa, top}, {xa + (xd - xa) * 0.3f, sy}, {xd, sy});
+        To(xs, sy);
+        quad({xs, sy}, {xs + (xr - xs) * 0.25f, y + h}, {xr, y + h});
+    }
+    else if(title == "FILTER")
+    {
+        float fc = 0.08f + 0.8f * fminf(1, v(0) + 0.08f * e), res = v(1);
+        for(int i = 0; i <= 90; i++)
+        {
+            float f = i / 90.f, bump = res * 0.45f * expf(-powf((f - fc) / 0.045f, 2));
+            float g = (f < fc ? 0.55f : fmaxf(0, 0.55f * (1 - (f - fc) / (1 - fc + 0.12f) * 1.7f))) + bump;
+            To(x + f * w, y + h - g * (h - 16));
+        }
+    }
+    else if(title == "KIT")
+    {
+        float dec = 0.1f + 0.9f * v(2), tune = v(1);
+        for(int i = 0; i <= 120; i++)
+        {
+            float f = i / 120.f, env = expf(-f / (0.08f + 0.5f * dec)) * fminf(1, f * 40);
+            To(x + f * w, y + h / 2 - env * sinf(f * (20 + 60 * tune) + clk * 2) * (h / 2 - 10) * (0.7f + 0.3f * e));
+        }
+    }
+    else
+    {
+        float shape = v(0);
+        for(int i = 0; i <= 120; i++)
+        {
+            float p = (i / 120.f) * 2 + clk * 0.3f, ph = p - floorf(p);
+            float saw = 1 - 2 * ph, sq = ph < 0.5f ? 1 : -1, sine = sinf(ph * PI2);
+            float val = shape < 0.5f ? sine + (saw - sine) * shape * 2 : saw + (sq - saw) * (shape - 0.5f) * 2;
+            To(x + (i / 120.f) * w, y + h / 2 - val * (h / 2 - 10) * (0.75f + 0.25f * e));
+        }
+    }
+    Stroke(Col(t), 2.5f);
+}
+
+float shown[4];
+
+void DrawPage(float dt)
+{
+    float x = 900, y = 96, w = 340;
+    int   t = model.track;
+    Text(kTrackName[t], x, y + 34, 40, Col(t), 0, 4);
+    Text(model.page_title.c_str(), x + w, y + 34, 15, DIM, 2, 3);
+    DrawGraph(x, y + 60, w, 130, t);
+    for(int k = 0; k < 4; k++)
+    {
+        const Item& it = model.items[k];
+        shown[k] += (it.norm - shown[k]) * fminf(1, dt * 10);
+        float sx = x + 30 + k * 88, top = y + 230, bot = y + 380;
+        for(int m = 0; m <= 8; m++)
+            Fill(sx - 7, bot - (bot - top) * m / 8 - 1, 14, 2, TICK);
+        float vy = bot - (bot - top) * shown[k];
+        Fill(sx - 2, vy, 4, bot - vy, Tint(t, 0.45f));
+        Fill(sx - 18, vy - 3, 36, 6, Col(t));
+        Text(it.text.c_str(), sx, bot + 44, it.text.size() > 4 ? 18 : 26, INK, 1);
+        Text(it.name.c_str(), sx, bot + 68, 13, DIM, 1, 2);
+    }
+}
+// The projection that maps the 1280x720 layout onto the screen, letterboxed
+void Layout()
+{
+    rlDrawRenderBatchActive();
+    float left = -view.offset.x / view.zoom, top = -view.offset.y / view.zoom;
+    float right = left + GetScreenWidth() / view.zoom, bottom = top + GetScreenHeight() / view.zoom;
+    rlMatrixMode(RL_PROJECTION);
+    rlLoadIdentity();
+    rlOrtho(left, right, bottom, top, 0.0, 1.0);
+    rlMatrixMode(RL_MODELVIEW);
+    rlLoadIdentity();
+}
+} // namespace
+
+int main()
+{
+    // Multisampling costs the Zero W two thirds of its frame rate (60 to 20 fps at
+    // 1024x600, 2026-12-01): off unless asked for
+    if(getenv("MSAA"))
+        SetConfigFlags(FLAG_MSAA_4X_HINT);
+    if(!getenv("NOVSYNC"))
+        SetConfigFlags(FLAG_VSYNC_HINT);
+    SetTraceLogLevel(LOG_WARNING);
+#ifdef PLATFORM_DRM_BUILD
+    // The display's preferred mode: the first its connector lists (raylib's own
+    // pick, given 0x0, was a small scaled mode). SIZE=WxH chooses another.
+    int mw = 0, mh = 0;
+    if(const char* size = getenv("SIZE"))
+        sscanf(size, "%dx%d", &mw, &mh);
+    for(int c = 0; c < 4 && !mw; c++)
+    {
+        char path[96], status[32] = {};
+        snprintf(path, sizeof path, "/sys/class/drm/card%d-HDMI-A-1/status", c);
+        FILE* f = fopen(path, "r");
+        if(!f)
+            continue;
+        bool connected = fgets(status, sizeof status, f) && !strncmp(status, "connected", 9);
+        fclose(f);
+        snprintf(path, sizeof path, "/sys/class/drm/card%d-HDMI-A-1/modes", c);
+        if(connected && (f = fopen(path, "r")))
+        {
+            if(fscanf(f, "%dx%d", &mw, &mh) != 2)
+                mw = mh = 0;
+            fclose(f);
+        }
+    }
+    InitWindow(mw, mh, "rodeo-groovebox");
+#else
+    InitWindow(W, H, "rodeo-groovebox");
+#endif
+    {
+        float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
+        view.zoom   = fminf(sw / W, sh / H);
+        view.offset = Vector2{(sw - W * view.zoom) / 2, (sh - H * view.zoom) / 2};
+        printf("screen %dx%d, layout scaled by %.3f\n", (int)sw, (int)sh, view.zoom);
+        fflush(stdout);
+    }
+    SetExitKey(KEY_ESCAPE);
+    HideCursor();
+
+    const char* fonts[] = {"assets/font.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+                           "/System/Library/Fonts/SFNSMono.ttf", "/Library/Fonts/Menlo.ttc"};
+    for(const char* f : fonts)
+        if(FileExists(f))
+        {
+            font      = LoadFontEx(f, 64, nullptr, 0); // large: it's drawn scaled down
+            have_font = font.texture.id != 0;
+            if(have_font)
+            {
+                SetTextureFilter(font.texture, TEXTURE_FILTER_BILINEAR);
+                break;
+            }
+        }
+    if(!have_font)
+        font = GetFontDefault();
+
+    for(int i = 0; i < 60; i++)
+        stars.push_back({WORLD.x + Rand() * WORLD.width, WORLD.y + Rand() * WORLD.height * 0.55f, Rand() * 6.28f,
+                         0.5f + Rand() * 1.3f});
+    InitBatch();
+    demo.Start();
+
+    const char* secs   = getenv("SECONDS");
+    double      quit   = secs ? atof(secs) : 0;
+    bool        report = secs != nullptr;
+    double      t0 = GetTime(), last_report = t0;
+    int         frames = 0, worst_ms = 0;
+    double      build_ms = 0; // drawing calls, before the flip
+    double      prev = t0;
+
+    while(!WindowShouldClose())
+    {
+        float dt = fminf(0.05f, GetFrameTime());
+        clk += dt;
+        if(IsKeyPressed(KEY_SPACE))
+        {
+            model.playing = !model.playing;
+            if(!model.playing)
+                model.step = -1;
+        }
+        for(int k = 0; k < 4; k++)
+            if(IsKeyPressed(KEY_ONE + k))
+                model.track = k;
+        if(IsKeyPressed(KEY_TAB))
+            model.page = (model.page + 1) % Pages(model.track);
+        if(IsKeyPressed(KEY_F))
+            report = !report;
+        demo.Tick(dt);
+        for(float& e : energy)
+            e *= powf(0.05f, dt);
+
+        double frame_start = GetTime();
+        BeginDrawing();
+        ClearBackground(BG);
+        Layout();
+        DrawTop();
+        Flush();
+        DrawWorld(dt);
+        Flush();
+        { T0 DrawSequencer(dt); T1(6) DrawPage(dt); T1(7) }
+        Flush();
+        double built = GetTime();
+        EndDrawing();
+        build_ms += (built - frame_start) * 1000;
+
+        double now = GetTime();
+        int    ms  = (int)((now - prev) * 1000);
+        prev       = now;
+        if(ms > worst_ms)
+            worst_ms = ms;
+        frames++;
+        if(now - last_report >= 1.0)
+        {
+            if(report)
+            {
+                printf("%.1f fps, worst frame %d ms, drawing calls %.1f ms a frame\n", frames / (now - last_report),
+                       worst_ms, build_ms / frames);
+                fflush(stdout);
+            }
+            if(report && getenv("PROFILE"))
+            {
+                printf("  stars %.1f moon %.1f contours %.1f cluster %.1f rings %.1f swimmer %.1f seq %.1f page %.1f\n",
+                       sect[0] / frames, sect[1] / frames, sect[2] / frames, sect[3] / frames, sect[4] / frames,
+                       sect[5] / frames, sect[6] / frames, sect[7] / frames);
+                fflush(stdout);
+            }
+            for(double& x : sect)
+                x = 0;
+            frames = 0, worst_ms = 0, build_ms = 0, last_report = now;
+        }
+        if(quit > 0 && now - t0 >= quit)
+        {
+            if(const char* shot = getenv("SHOT")) // the last frame, as a PNG
+                TakeScreenshot(shot);
+            break;
+        }
+    }
+    CloseWindow();
+    return 0;
+}

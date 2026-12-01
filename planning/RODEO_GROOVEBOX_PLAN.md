@@ -396,6 +396,27 @@ Riskiest first. Each step is usable, or at least answers its question, on its ow
 8. **The browser build.** The fake Rodeo first, then Web MIDI and audio. It can come
    as soon as step 2's port exists; it doesn't wait on the Pi.
 
+## Bench results
+
+**Step 1, the Pi as host (2026-12-01, the Rodeo plugged straight into the Pi Zero W's
+OTG port, no hub yet).** Raspberry Pi OS 13, 32-bit, on the Pi's own `dwc_otg` host
+driver (the Imager's settings had put the port in gadget mode with the `dwc2` overlay;
+with `dwc2` in host mode nothing enumerated either, so that overlay is off). The Rodeo
+enumerates as "Rodeo Groovebox", 4×4 audio at 48 kHz 16-bit and MIDI. `arecord`
+took its four channels for ten minutes with **0 overruns** and no USB errors while the
+sequencer played; the sequencer's notes on channels 1–4 and its clock arrive, and a
+transport command from the Pi starts it. A charge-only A-to-C cable cost an hour:
+check the cable first when nothing enumerates. Still to try: the same through a hub,
+with a USB keyboard.
+
+**Step 2, raylib on the Pi (2026-12-01).** `instruments/rodeo-groovebox/screen`,
+raylib 5.5 for DRM and OpenGL ES 2, drawing the demo at the display's own 1024×600:
+**60 fps** (a rare 32 ms frame); with 4× multisampling 20 fps; at 1280×720 30 fps. The
+limit was the CPU, not the GPU: raylib's shape calls cost about 20 µs each on the one
+ARMv6 core, 28 ms a frame. All shapes now go into one triangle buffer drawn with one
+call, and text stays raylib's: about 10 ms a frame in all. So: no multisampling, and
+the display's native mode.
+
 ## Answered (Derek, 2026-12-01)
 
 1. **Pi:** the Zero W on hand (see "On a Pi Zero W").
