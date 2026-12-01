@@ -34,8 +34,18 @@ inline void Load(seq::Sequencer& sequencer)
         if(lead[i])
             put(seq::kLead, i, lead[i], 90, 6);
     }
-    put(seq::kChords, 0, 60, 80, 28);
-    put(seq::kChords, 8, 58, 80, 20);
-    put(seq::kChords, 14, 63, 80, 8);
+    // chords: minor triads, each step's three notes its own
+    int chord       = sequencer.chord;
+    sequencer.chord = seq::kMinor;
+    const int roots[3][3] = {{0, 60, 28}, {8, 58, 20}, {14, 63, 8}}; // step, root, gate
+    for(const auto& r : roots)
+    {
+        sequencer.SetChord(0, r[0], r[1]);
+        seq::Step s = sequencer.Get(seq::kChords, 0).s[r[0]];
+        s.vel       = 80;
+        s.gate      = (uint8_t)r[2];
+        sequencer.SetStep(seq::kChords, 0, r[0], s);
+    }
+    sequencer.chord = chord;
 }
 } // namespace starter

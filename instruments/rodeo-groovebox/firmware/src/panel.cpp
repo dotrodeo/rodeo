@@ -3,6 +3,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include "daisy_seed.h"
 #include "params.h"
 
@@ -33,7 +34,22 @@ Encoder enc[4 * kBanks];
 constexpr uint32_t kLongMs = 1000;
 
 uint32_t audition_off = 0;
-int      audition_track = -1, audition_note = -1;
+int      audition_track = -1;
+int      audition[8], n_audition = 0;
+
+void Release()
+{
+    if(audition_track >= 0 && hooks.key_off)
+        for(int i = 0; i < n_audition; i++)
+            hooks.key_off(audition_track, audition[i]);
+    audition_track = -1;
+    n_audition     = 0;
+}
+
+bool Roll()
+{
+    return params::Get(params::kView) == 1;
+}
 
 int Wrap(int x, int n)
 {
@@ -92,6 +108,15 @@ void SayStep(const seq::Sequencer& s, int t)
                  st.flags & seq::kAccent ? ", accent" : "");
     else if(st.note == 0)
         snprintf(said, sizeof said, "step %d: off", cur.step + 1);
+    else if(t == seq::kChords)
+    {
+        int  notes[8], n = seq::StepNotes(t, st, notes);
+        char names[32] = "";
+        for(int i = 0; i < n; i++)
+            snprintf(names + strlen(names), sizeof names - strlen(names), "%s%s", i ? " " : "", NoteName(notes[i]));
+        snprintf(said, sizeof said, "step %d: %s, velocity %d, gate %d/8%s%s", cur.step + 1, names, st.vel,
+                 st.gate, st.flags & seq::kAccent ? ", accent" : "", st.flags & seq::kTie ? ", tie" : "");
+    }
     else
         snprintf(said, sizeof said, "step %d: %s, velocity %d, gate %d/8%s%s", cur.step + 1,
                  NoteName(st.note), st.vel, st.gate, st.flags & seq::kAccent ? ", accent" : "",
@@ -165,7 +190,7 @@ void Turn(int e, int steps, bool held, seq::Sequencer& s)
             }
             break;
         }
-        case 5: // note (drums: the lane); held, by octaves
+        case 5: // the steps: the note (drums: the lane); the roll: the cursor's row. Held, by octaves
         {
             if(t == seq::kDrums)
             {
@@ -173,12 +198,34 @@ void Turn(int e, int steps, bool held, seq::Sequencer& s)
                 SayStep(s, t);
                 break;
             }
+            int d = steps * (held ? 12 : 1);
+            if(Roll())
+            {
+                cur.note[t] = (uint8_t)Clamp(cur.note[t] + d, 12, 120);
+                snprintf(said, sizeof said, "row %s", NoteName(cur.note[t]));
+                break;
+            }
             seq::Step st = StepAt(s, t);
-            int       n  = st.note ? st.note : cur.note[t];
-            n            = Clamp(n + steps * (held ? 12 : 1), 12, 120);
-            cur.note[t]  = (uint8_t)n;
-            st.note      = (uint8_t)n; // turning the note on an empty step sets it
-            PutStep(s, t, st);
+            if(st.note == 0) // turning the note on an empty step sets it
+            {
+                cur.note[t] = (uint8_t)Clamp(cur.note[t] + d, 12, 120);
+                if(t == seq::kChords)
+                    s.SetChord(s.PatternOf(t), cur.step, cur.note[t]);
+                else
+                {
+                    st.note = cur.note[t];
+                    PutStep(s, t, st);
+                }
+            }
+            else // the note, or all of a chord's, moves
+            {
+                st.note = (uint8_t)Clamp(st.note + d, 12, 120);
+                for(uint8_t& m : st.more)
+                    if(m)
+                        m = (uint8_t)Clamp(m + d, 12, 120);
+                cur.note[t] = st.note;
+                PutStep(s, t, st);
+            }
             SayStep(s, t);
             break;
         }
@@ -225,33 +272,50 @@ void Tap(int e, seq::Sequencer& s)
             snprintf(said, sizeof said, "%s: %s", seq::TrackName(t), s.Muted(t) ? "muted" : "playing");
             break;
         case 3: break; // E4's tap does nothing; held, it saves
-        case 4:        // the step on or off
+        case 4: // the steps: the step on or off. The roll: the note at the cursor in or out
         {
+            if(Roll())
+            {
+                int r = s.Toggle(t, s.PatternOf(t), cur.step, t == seq::kDrums ? cur.lane : cur.note[t]);
+                if(r < 0)
+                    snprintf(said, sizeof said, "step %d has %d notes already", cur.step + 1, seq::kChordMax);
+                else
+                    SayStep(s, t);
+                break;
+            }
             seq::Step st = StepAt(s, t);
             if(t == seq::kDrums)
                 st.note ^= (uint8_t)(1 << cur.lane);
             else if(st.note)
-                st.note = 0;
+                st.note = 0; // and a chord's other notes with it
+            else if(t == seq::kChords)
+            {
+                s.SetChord(s.PatternOf(t), cur.step, cur.note[t]);
+                SayStep(s, t);
+                break;
+            }
             else
                 st.note = cur.note[t];
             PutStep(s, t, st);
             SayStep(s, t);
             break;
         }
-        case 5: // audition the step
+        case 5: // audition: the step (in the roll, the cursor's note)
         {
             seq::Step st = StepAt(s, t);
-            int       n  = t == seq::kDrums ? seq::kKitFirstNote + cur.lane
-                                            : st.note ? st.note : cur.note[t];
-            if(hooks.key_on)
-            {
-                if(audition_track >= 0 && hooks.key_off)
-                    hooks.key_off(audition_track, audition_note);
-                hooks.key_on(t, n, st.vel);
-                audition_track = t;
-                audition_note  = n;
-                audition_off   = daisy::System::GetNow() + 250;
-            }
+            if(!hooks.key_on)
+                break;
+            Release();
+            if(Roll() || t == seq::kDrums)
+                audition[n_audition++] = t == seq::kDrums ? seq::kKitFirstNote + cur.lane : cur.note[t];
+            else if(st.note)
+                n_audition = seq::StepNotes(t, st, audition);
+            else
+                audition[n_audition++] = cur.note[t];
+            for(int i = 0; i < n_audition; i++)
+                hooks.key_on(t, audition[i], st.note ? st.vel : 100);
+            audition_track = t;
+            audition_off   = daisy::System::GetNow() + 250;
             break;
         }
         case 6:
@@ -358,11 +422,7 @@ const char* Update(rodeo::SatChain& chain, seq::Sequencer& s, bool sounding)
     Encoders(chain, s, now);
 
     if(audition_track >= 0 && (int32_t)(now - audition_off) >= 0)
-    {
-        if(hooks.key_off)
-            hooks.key_off(audition_track, audition_note);
-        audition_track = -1;
-    }
+        Release();
 
     // LEDs: the beat on bank 1, recording on bank 2
     if(enc_bank[0] >= 0)

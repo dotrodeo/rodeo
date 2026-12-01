@@ -39,10 +39,6 @@ struct Out : seq::Output
     void Stop() override { remote::Queue(0xFC); }
 } out;
 
-int Chord(int note, int* notes)
-{
-    return seq::ChordNotes(params::Get(params::Id(seq::kChords, params::kChord)), note, notes);
-}
 } // namespace
 
 void Init(float sample_rate)
@@ -93,26 +89,12 @@ void Render(float* l, float* r, size_t frames)
 
 void KeyOn(int t, int note, int vel)
 {
-    if(t == seq::kChords)
-    {
-        int notes[3], n = Chord(note, notes);
-        for(int i = 0; i < n; i++)
-            engines[t].KeyOn(notes[i], vel);
-    }
-    else
-        engines[t].KeyOn(note, vel);
+    engines[t].KeyOn(note, vel);
 }
 
 void KeyOff(int t, int note)
 {
-    if(t == seq::kChords)
-    {
-        int notes[3], n = Chord(note, notes);
-        for(int i = 0; i < n; i++)
-            engines[t].KeyOff(notes[i]);
-    }
-    else
-        engines[t].KeyOff(note);
+    engines[t].KeyOff(note);
 }
 
 void AllOff()

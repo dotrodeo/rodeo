@@ -135,11 +135,13 @@ void Flush()
     rlDrawRenderBatchActive(); // then raylib's text, on top
 }
 
+// The world's squash in the roll: y about y_base, times y_scale (1 elsewhere)
+float y_base = 0, y_scale = 1;
 inline void V(float x, float y, Color c)
 {
     if(nverts >= kMaxVerts)
         Flush();
-    verts[nverts++] = Vert{x, y, c.r, c.g, c.b, c.a};
+    verts[nverts++] = Vert{x, y_base + (y - y_base) * y_scale, c.r, c.g, c.b, c.a};
 }
 inline void Tri(float ax, float ay, float bx, float by, float cx, float cy, Color c)
 {
@@ -266,6 +268,7 @@ void Poly(float cx, float cy, float r, int n, float a, Color c, float width)
 struct Step
 {
     int note = 0, vel = 100, gate = 4, flags = 0;
+    int more[2] = {0, 0}; // the chord track's other notes
 };
 struct Pattern
 {
@@ -284,6 +287,7 @@ struct Model
     int     pat[4] = {}, next[4] = {-1, -1, -1, -1};
     int     mute = 0, cursor = -1, lane = 0, step = -1;
     int     view = 0, chord = 1; // the sequencer: 0 steps, 1 the piano roll; the chord track's shape
+    int     pitch = 60;          // the panel's cursor row in the roll
     Pattern steps[4];
     std::string page_title, kit;
     Item        items[4];
@@ -404,7 +408,7 @@ struct Demo
             model.steps[0].s[i] = {lane, v, 4, 0};
             model.steps[1].s[i] = {bass[i], v, 3, 0};
             model.steps[2].s[i] = {lead[i], v, 6, 0};
-            model.steps[3].s[i] = {chords[i], v, 20, 0};
+            model.steps[3].s[i] = {chords[i], v, 20, 0, {chords[i] ? chords[i] + 3 : 0, chords[i] ? chords[i] + 7 : 0}};
         }
     }
 
@@ -591,11 +595,17 @@ void DrawRings(float dt)
 double sect[8];
 #define T0 double _t = GetTime();
 #define T1(i) { double _n = GetTime(); sect[i] += (_n - _t) * 1000; _t = _n; }
+constexpr float kRollSquash = 0.5f;
+float           squash      = 1;
+
 void DrawWorld(float dt)
 {
     T0
+    // in the roll the world gives up height: squashed, not cropped
+    squash += ((model.view == 1 ? kRollSquash : 1.f) - squash) * fminf(1, dt * 6);
+    y_base = WORLD.y, y_scale = squash;
     BeginScissorMode((int)(view.offset.x + WORLD.x * view.zoom), (int)(view.offset.y + WORLD.y * view.zoom),
-                     (int)(WORLD.width * view.zoom), (int)(WORLD.height * view.zoom));
+                     (int)(WORLD.width * view.zoom), (int)(WORLD.height * squash * view.zoom));
     DrawStars(); T1(0)
     DrawMoon(); T1(1)
     DrawContours(); T1(2)
@@ -603,6 +613,7 @@ void DrawWorld(float dt)
     DrawRings(dt); T1(4)
     DrawSwimmer(dt); T1(5)
     Flush();
+    y_scale = 1;
     EndScissorMode();
     for(auto& hl : hills)
         hl.h *= powf(0.35f, dt);
@@ -725,8 +736,6 @@ void DrawSequencer(float dt)
 // as its gate (a tie runs into the next step); the drum track a row per lane.
 // The other three tracks shrink to strips underneath. As screen-web's drawRoll().
 
-const int   kChordIv[9][3] = {{0, 4, 7}, {0, 3, 7}, {0, 2, 7}, {0, 5, 7}, {0, 4, 11},
-                              {0, 3, 10}, {0, 4, 10}, {0, 7, 12}, {0, 12, -1}};
 const char* kNoteNames[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 
 int NotesOf(int t, const Step& st, int* out)
@@ -740,20 +749,21 @@ int NotesOf(int t, const Step& st, int* out)
             if(st.note & (1 << l))
                 out[n++] = l;
     }
-    else if(t == 3 && model.chord >= 0 && model.chord < 9)
-    {
-        for(int i = 0; i < 3; i++)
-            if(kChordIv[model.chord][i] >= 0 && st.note + kChordIv[model.chord][i] <= 127)
-                out[n++] = st.note + kChordIv[model.chord][i];
-    }
     else
+    {
         out[n++] = st.note;
+        if(t == 3) // a chord step's own notes
+            for(int m : st.more)
+                if(m)
+                    out[n++] = m;
+    }
     return n;
 }
 
 void DrawRoll(float dt)
 {
-    const float ROLL_Y = 486, ROLL_H = 152, STRIP = 14, STEP_PITCH = STEP_W + GAP;
+    const float STRIP = 14, STEP_PITCH = STEP_W + GAP;
+    const float ROLL_Y = WORLD.y + WORLD.height * squash + 26, ROLL_H = H - 16 - 3 * STRIP - 10 - ROLL_Y;
     int         t = model.track;
     const Pattern& p = model.steps[t];
     Color col = Col(t);
@@ -773,6 +783,8 @@ void DrawRoll(float dt)
         }
         if(lo > hi)
             lo = hi = t == 1 ? 36 : 60;
+        if(model.live) // the cursor's row is always in view
+            lo = std::min(lo, model.pitch), hi = std::max(hi, model.pitch);
         lo -= 2, hi += 2;
         while(hi - lo < 12)
         {
@@ -782,7 +794,7 @@ void DrawRoll(float dt)
         }
         if(hi - lo > 30)
         {
-            int mid = (hi + lo) / 2;
+            int mid = model.live ? model.pitch : (hi + lo) / 2;
             lo = mid - 15, hi = mid + 15;
         }
     }
@@ -800,11 +812,12 @@ void DrawRoll(float dt)
         float y = rowY(n);
         bool  c = t == 0 || n % 12 == 0;
         Fill(x0, y + rh, x1 - x0, 1, c ? FAINT : ROW);
-        if(c && rh * (t == 0 ? 1 : 12) >= 10)
+        if((c && rh * (t == 0 ? 1 : 12) >= 10) || rh >= 18) // every row's name once there's room
         {
             std::string label = t == 0 ? "L" + std::to_string(n + 1)
                                        : std::string(kNoteNames[n % 12]) + std::to_string(n / 12 - 1);
-            Text(label.c_str(), x0 - 10, y + rh - 2, 10, t == 0 && n == model.lane && model.live ? INK : DIM, 2, 1);
+            Text(label.c_str(), x0 - 10, y + rh / 2 + 4, 10,
+                 (t == 0 && n == model.lane && model.live) ? INK : c ? DIM : FAINT, 2, 1);
         }
     }
     for(int i = 0; i <= 16; i += 4)
@@ -812,8 +825,14 @@ void DrawRoll(float dt)
     if(p.len < 16)
         Fill(StepX(p.len) - 4, top, x1 - StepX(p.len) + 8, ROLL_H, Color{0, 0, 0, 176});
 
-    if(model.live && model.cursor >= 0)
-        RectLines(StepX(model.cursor) - 3, top - 2, STEP_W + 6, ROLL_H + 4, INK, 1.5f);
+    float cur_x = 0, cur_y = 0;
+    bool  cursor = model.live && model.cursor >= 0;
+    if(cursor) // its row and column faint (its cell is outlined over the notes)
+    {
+        cur_y = rowY(t == 0 ? model.lane : model.pitch), cur_x = StepX(model.cursor);
+        Fill(x0, cur_y, x1 - x0, rh, Color{255, 255, 255, 13});
+        Fill(cur_x - 3, top, STEP_W + 6, ROLL_H, Color{255, 255, 255, 13});
+    }
     if(model.playing && here >= 0)
         Fill(StepX(here) + STEP_W / 2 - 1, top, 2, ROLL_H, Tint(t, 0.35f));
 
@@ -837,6 +856,16 @@ void DrawRoll(float dt)
                 Fill(x, y - 3, 6, 2, INK);
         }
         flash[t][i] *= powf(0.03f, dt);
+    }
+
+    if(cursor)
+    {
+        RectLines(cur_x - 3, cur_y - 1, STEP_W + 6, rh + 2, INK, 2);
+        if(t != 0)
+        {
+            std::string name = std::string(kNoteNames[model.pitch % 12]) + std::to_string(model.pitch / 12 - 1);
+            Text(name.c_str(), x1 + 8, cur_y + rh / 2 + 4, 11, INK, 0, 1);
+        }
     }
 
     int k = 0;
@@ -1115,6 +1144,8 @@ int main()
                 TakeScreenshot(shot);
             if(getenv("PLAYTEST") && model.live)
                 link_.Send(0x26, {0});
+            if(getenv("VIEW") && model.live)
+                link_.SetParam("view", 0);
             break;
         }
     }

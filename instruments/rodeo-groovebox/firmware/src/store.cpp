@@ -66,8 +66,18 @@ void ReadPattern(char* rest, seq::Sequencer& s)
         tok = strtok_r(nullptr, " ", &save);
         if(!tok)
             break;
-        int n = 0, v = 100, g = 4, f = 0;
-        sscanf(tok, "%d:%d:%d:%d", &n, &v, &g, &f);
+        int n = 0, v = 100, g = 4, f = 0, m0 = 0, m1 = 0;
+        int got = sscanf(tok, "%d:%d:%d:%d:%d:%d", &n, &v, &g, &f, &m0, &m1);
+        if(t == seq::kChords && n > 0 && got <= 4)
+        {
+            // Before 2026-12-01 a chord step was a root, played as the track's
+            // shape: it becomes the shape's notes
+            int notes[seq::kChordMax] = {};
+            int k = seq::ChordNotes(params::Get(params::Id(seq::kChords, params::kChord)), n, notes);
+            n = notes[0], m0 = k > 1 ? notes[1] : 0, m1 = k > 2 ? notes[2] : 0;
+        }
+        p.s[i].more[0] = (uint8_t)(t == seq::kChords && m0 > 0 && m0 < 128 ? m0 : 0);
+        p.s[i].more[1] = (uint8_t)(t == seq::kChords && m1 > 0 && m1 < 128 ? m1 : 0);
         p.s[i].note  = (uint8_t)(n < 0 ? 0 : n > 255 ? 255 : n);
         p.s[i].vel   = (uint8_t)(v < 1 ? 1 : v > 127 ? 127 : v);
         p.s[i].gate  = (uint8_t)(g < 1 ? 1 : g > seq::kGateMax ? seq::kGateMax : g);
@@ -103,6 +113,8 @@ bool Save(int slot, const seq::Sequencer& s)
             {
                 if(st.note == 0)
                     add(" 0");
+                else if(t == seq::kChords)
+                    add(" %d:%d:%d:%d:%d:%d", st.note, st.vel, st.gate, st.flags, st.more[0], st.more[1]);
                 else
                     add(" %d:%d:%d:%d", st.note, st.vel, st.gate, st.flags);
             }

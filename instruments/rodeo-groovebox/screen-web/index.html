@@ -75,7 +75,9 @@ const model = {
   page4: null,           // the page's four sliders: { title, items: [{ name, norm, text }] }
   view: 0,               // the sequencer: 0 steps, 1 a piano roll of the selected track
   chord: 1,              // the chord track's shape (firmware/src/seq.cpp's kChordIntervals)
+  pitch: 60,             // the panel's cursor row in the roll (the selected track's note)
 };
+let squash = 1;          // the world's height: 1 in the steps, less in the roll, eased
 
 const energy = [0, 0, 0, 0];
 const flash = Array.from({ length: 4 }, () => new Float32Array(STEPS));
@@ -190,7 +192,7 @@ const demo = (() => {
       model.steps[0].s[i] = DRUMS[i] === '.' ? [0] : [LANE[DRUMS[i]], v, 4, 0];
       model.steps[1].s[i] = BASS[i] ? [BASS[i], v, 3, 0] : [0];
       model.steps[2].s[i] = LEAD[i] ? [LEAD[i], v, 6, 0] : [0];
-      model.steps[3].s[i] = CHORDS[i] ? [CHORDS[i], v, 20, 0] : [0];
+      model.steps[3].s[i] = CHORDS[i] ? [CHORDS[i], v, 20, 0, CHORDS[i] + 3, CHORDS[i] + 7] : [0];
     }
     model.steps.forEach(p => p.len = 16);
   }
@@ -264,6 +266,7 @@ const rodeo = (() => {
       model.rec = !!body.rec;
       model.cursor = body.cur ?? -1;
       model.lane = body.lane ?? 0;
+      model.pitch = body.pitch ?? model.pitch;
       model.mute = body.mute ?? 0;
       model.kit = body.kit || '';
       if(body.pat) {
@@ -471,8 +474,11 @@ function drawRings(dt) {
 }
 
 function drawWorld(dt) {
+  // in the roll the world gives up height: squashed, not cropped
+  squash += ((model.view === 1 ? ROLL_SQUASH : 1) - squash) * Math.min(1, dt * 6);
   ctx.save();
-  ctx.beginPath(); ctx.rect(WORLD.x, WORLD.y, WORLD.w, WORLD.h); ctx.clip();
+  ctx.beginPath(); ctx.rect(WORLD.x, WORLD.y, WORLD.w, WORLD.h * squash); ctx.clip();
+  ctx.translate(0, WORLD.y); ctx.scale(1, squash); ctx.translate(0, -WORLD.y);
   drawStars();
   drawMoon();
   drawContours();
@@ -597,19 +603,22 @@ function drawSequencer(dt) {
 
 const CHORDS = [[0, 4, 7], [0, 3, 7], [0, 2, 7], [0, 5, 7], [0, 4, 11], [0, 3, 10], [0, 4, 10], [0, 7, 12], [0, 12]];
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-const ROLL = { y: 486, h: 152, strip: 14 };
+const ROLL_SQUASH = 0.5;
+const ROLL = { strip: 14 };
 const stepW = SEQ.stepW + SEQ.gap;
 
 function notesOf(t, st) {
   if(!st[0]) return [];
   if(t === 0) { const out = []; for(let l = 0; l < 8; l++) if(st[0] & (1 << l)) out.push(l); return out; }
-  if(t === 3) return CHORDS[model.chord] ? CHORDS[model.chord].map(i => st[0] + i).filter(n => n <= 127) : [st[0]];
+  if(t === 3) return [st[0], st[4] || 0, st[5] || 0].filter(n => n > 0); // a chord step's own notes
   return [st[0]];
 }
 
 function drawRoll(dt) {
   const t = model.track, p = model.steps[t], col = TRACKS[t].color;
-  const x0 = stepX(0), x1 = stepX(15) + SEQ.stepW, top = ROLL.y, bot = ROLL.y + ROLL.h;
+  const top = WORLD.y + WORLD.h * squash + 26, bot = H - 16 - 3 * ROLL.strip - 10;
+  ROLL.h = bot - top;
+  const x0 = stepX(0), x1 = stepX(15) + SEQ.stepW;
   const here = model.step >= 0 ? model.step % p.len : -1;
 
   // the rows: eight lanes for drums, else the pattern's range of pitches, an octave at least
@@ -619,9 +628,10 @@ function drawRoll(dt) {
     const all = [];
     for(let i = 0; i < p.len; i++) all.push(...notesOf(t, p.s[i] || [0]));
     if(!all.length) all.push(t === 1 ? 36 : 60);
+    if(model.live) all.push(model.pitch);      // the cursor's row is always in view
     lo = Math.min(...all) - 2; hi = Math.max(...all) + 2;
     while(hi - lo < 12) { lo--; if(hi - lo < 12) hi++; }
-    if(hi - lo > 30) { const mid = (hi + lo) >> 1; lo = mid - 15; hi = mid + 15; }
+    if(hi - lo > 30) { const mid = model.live ? model.pitch : (hi + lo) >> 1; lo = mid - 15; hi = mid + 15; }
   }
   const rows = hi - lo + 1, rh = ROLL.h / rows;
   const rowY = n => bot - (n - lo + 1) * rh;
@@ -635,8 +645,8 @@ function drawRoll(dt) {
     const y = rowY(n), c = t === 0 || n % 12 === 0;
     ctx.fillStyle = c ? FAINT : '#141318';
     ctx.fillRect(x0, y + rh, x1 - x0, 1);
-    if(c && rh * (t === 0 ? 1 : 12) >= 10)
-      text(t === 0 ? `L${n + 1}` : `${NOTE_NAMES[n % 12]}${Math.floor(n / 12) - 1}`, x0 - 10, y + rh - 2, 10, t === 0 && n === model.lane && model.live ? INK : DIM, 'right', 600, 1);
+    if((c && rh * (t === 0 ? 1 : 12) >= 10) || rh >= 18) // every row's name once there's room
+      text(t === 0 ? `L${n + 1}` : `${NOTE_NAMES[n % 12]}${Math.floor(n / 12) - 1}`, x0 - 10, y + rh / 2 + 4, 10, (t === 0 && n === model.lane && model.live) ? INK : c ? DIM : FAINT, 'right', 600, 1);
   }
   for(let i = 0; i <= 16; i += 4) {           // the beats
     const x = i < 16 ? stepX(i) - 5 : x1 + 4;
@@ -645,7 +655,15 @@ function drawRoll(dt) {
   if(p.len < 16) { ctx.fillStyle = '#000000b0'; ctx.fillRect(stepX(p.len) - 4, top, x1 - stepX(p.len) + 8, ROLL.h); }
 
   // the cursor's column, and the playhead
-  if(model.live && model.cursor >= 0) { ctx.beginPath(); ctx.rect(stepX(model.cursor) - 3, top - 2, SEQ.stepW + 6, ROLL.h + 4); stroke(INK, 1.5); }
+  // the cursor: its row and column faint, its cell outlined
+  if(model.live && model.cursor >= 0) {
+    const cy = rowY(t === 0 ? model.lane : model.pitch), cx = stepX(model.cursor);
+    ctx.fillStyle = '#ffffff0d';
+    ctx.fillRect(x0, cy, x1 - x0, rh);
+    ctx.fillRect(cx - 3, top, SEQ.stepW + 6, ROLL.h);
+    ctx.beginPath(); ctx.rect(cx - 3, cy - 1, SEQ.stepW + 6, rh + 2); stroke(INK, 2);
+    if(t !== 0) text(`${NOTE_NAMES[model.pitch % 12]}${Math.floor(model.pitch / 12) - 1}`, x1 + 8, cy + rh / 2 + 4, 11, INK, 'left', 700, 1);
+  }
   if(model.playing && here >= 0) { ctx.fillStyle = tint(t, 0.35); ctx.fillRect(stepX(here) + SEQ.stepW / 2 - 1, top, 2, ROLL.h); }
 
   // the notes

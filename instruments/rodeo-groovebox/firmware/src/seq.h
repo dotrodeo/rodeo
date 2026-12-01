@@ -43,15 +43,23 @@ enum Flags : uint8_t
 };
 
 /** One step. `note` 0 is an empty step. On the drum track `note` is a bitmask of
- *  the lanes that hit (bit 0 the kick, note 36); on the chord track it is the
- *  chord's root. `gate` is in eighths of a step, 1..32. */
+ *  the lanes that hit (bit 0 the kick, note 36). On the chord track a step holds
+ *  up to three notes of its own: `note` and `more[0..1]` (0 for none), each
+ *  edited on its own; ChordNotes() fills them from a shape. `gate` is in eighths
+ *  of a step, 1..32. */
+constexpr int kChordMax = 3;
 struct Step
 {
     uint8_t note  = 0;
     uint8_t vel   = 100;
     uint8_t gate  = 4;
     uint8_t flags = 0;
+    uint8_t more[kChordMax - 1] = {0, 0}; // the chord track's other notes
 };
+
+/** The notes a step plays on `track` (lanes as kit notes on the drum track) into
+ *  out (8 at most). Returns how many. */
+int StepNotes(int track, const Step& s, int* out);
 
 struct Pattern
 {
@@ -103,6 +111,13 @@ class Sequencer
     void           SetLength(int track, int pattern, int len);
     void           Clear(int track, int pattern);
     void           Copy(int track, int from, int to);
+    /** The cell at (step, value) in the piano roll: `value` a note, or on the drum
+     *  track a lane. Adds it if it's not there, removes it if it is; a mono
+     *  track's step has one note, so adding replaces it. Returns 1 added, 0
+     *  removed, -1 not added (a chord step has three notes already). */
+    int Toggle(int track, int pattern, int step, int value);
+    /** The chord track's step as the `chord` shape on `root`. */
+    void SetChord(int pattern, int step, int root);
     /** Rotate a pattern's steps (within its length) by one: +1 later, -1 earlier. */
     void           Shift(int track, int pattern, int dir);
     /** Replace a whole pattern (loading from the card). */
@@ -151,7 +166,8 @@ class Sequencer
 
     /** A key played into `track` now: written to the nearest step of the pattern
      *  playing (the next one, if the key came late in a step, and then that
-     *  step doesn't play it again). Returns the step written, or -1 if stopped. */
+     *  step doesn't play it again). On the chord track the key's note joins the
+     *  step's (three at most). Returns the step written, or -1 if stopped. */
     int Record(int track, int note, int velocity);
 
   private:

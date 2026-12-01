@@ -266,6 +266,8 @@ struct Link
                 printf("hello: %d bytes, %d parameters\n", (int)n, (int)params.size());
             if(getenv("PLAYTEST")) // a bench check: play now, stop at exit
                 Send(0x26, {1});
+            if(getenv("VIEW")) // a bench check of a view: set on the Rodeo, put back at exit
+                SetParam("view", atoi(getenv("VIEW")));
             Send(0x23);
             Send(0x03, {1});
             last_stream = GetTime();
@@ -286,6 +288,7 @@ struct Link
             model.rec    = j["rec"].Int() != 0;
             model.cursor = j["cur"].Int(-1);
             model.lane   = j["lane"].Int();
+            model.pitch  = j["pitch"].Int(model.pitch);
             model.mute   = j["mute"].Int();
             model.kit    = j["kit"].str;
             if(j.Has("pat"))
@@ -317,7 +320,7 @@ struct Link
                 for(int i = 0; i < STEPS; i++)
                 {
                     const Json& s = j["s"][i];
-                    pt.s[i]       = {s[(size_t)0].Int(), s[1].Int(100), s[2].Int(4), s[3].Int()};
+                    pt.s[i]       = {s[(size_t)0].Int(), s[1].Int(100), s[2].Int(4), s[3].Int(), {s[4].Int(), s[5].Int()}};
                 }
             }
         }

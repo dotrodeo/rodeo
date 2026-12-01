@@ -9,7 +9,8 @@
 //                                    a track's pattern (from 1), its length, then
 //                                    16 steps: note:velocity:gate:flags, or 0 for
 //                                    an empty one (on the drum track, the note is
-//                                    the lanes' bitmask)
+//                                    the lanes' bitmask; on the chord track two
+//                                    more notes follow, :n2:n3, 0 for none)
 //
 // Lines it can't read are skipped. From the main loop; the card must be mounted
 // (samples::Mount()).

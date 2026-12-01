@@ -230,9 +230,9 @@ void TestMuteDrumsChords()
 {
     Fresh(S);
     S.SetStep(seq::kDrums, 0, 0, St(0x01 | 0x04 | 0x80)); // kick, lane 2, lane 7
-    S.SetStep(seq::kChords, 0, 0, St(60));
-    S.SetStep(seq::kBass, 0, 0, St(36));
     S.chord = seq::kMinor;
+    S.SetChord(0, 0, 60);
+    S.SetStep(seq::kBass, 0, 0, St(36));
     S.SetMute(seq::kBass, true);
     S.Play();
     Run(S, 0.1);
@@ -241,8 +241,37 @@ void TestMuteDrumsChords()
           "drums: a step's lanes play kit notes 36 up");
     auto ch = Of(Ev::On, seq::kChords);
     Check(ch.size() == 3 && ch[0].note == 60 && ch[1].note == 63 && ch[2].note == 67,
-          "chords: the root and the shape's notes");
+          "chords: SetChord fills the step with the shape's notes");
     Check(Of(Ev::On, seq::kBass).empty(), "mute: a muted track plays nothing");
+}
+
+void TestToggle()
+{
+    Fresh(S);
+    using seq::kChords;
+    Check(S.Toggle(kChords, 0, 2, 60) == 1 && S.Toggle(kChords, 0, 2, 64) == 1 && S.Toggle(kChords, 0, 2, 67) == 1,
+          "toggle: three notes into a chord step");
+    Check(S.Toggle(kChords, 0, 2, 70) == -1, "toggle: not a fourth");
+    Check(S.Toggle(kChords, 0, 2, 64) == 0, "toggle: one note out of the chord");
+    int notes[8], n = seq::StepNotes(kChords, S.Get(kChords, 0).s[2], notes);
+    Check(n == 2 && notes[0] == 60 && notes[1] == 67, "toggle: the other two stay");
+    S.Toggle(kChords, 0, 2, 60);
+    S.Toggle(kChords, 0, 2, 67);
+    Check(S.Get(kChords, 0).s[2].note == 0, "toggle: the last note out empties the step");
+    Check(S.Toggle(seq::kBass, 0, 0, 40) == 1 && S.Toggle(seq::kBass, 0, 0, 43) == 1
+              && S.Get(seq::kBass, 0).s[0].note == 43,
+          "toggle: on a mono track a new note replaces the old");
+    Check(S.Toggle(seq::kBass, 0, 0, 43) == 0 && S.Get(seq::kBass, 0).s[0].note == 0, "toggle: and the same note deletes it");
+    Check(S.Toggle(seq::kDrums, 0, 1, 2) == 1 && S.Get(seq::kDrums, 0).s[1].note == 4, "toggle: a drum lane");
+    S.Toggle(kChords, 0, 4, 62);
+    S.Toggle(kChords, 0, 4, 65);
+    S.Play();
+    Run(S, 1.2);
+    auto ons = Of(Ev::On, kChords);
+    Check(ons.size() == 2 && ons[0].note == 62 && ons[1].note == 65, "toggle: a chord step plays its own notes");
+    S.Stop();
+    Run(S, 0.01);
+    Check(Balanced(), "toggle: every note ends");
 }
 
 void TestAccent()
@@ -315,9 +344,13 @@ void TestFuzz()
             {
                 for(int i = 0; i < seq::kSteps; i++)
                     if(rand() % 2)
-                        S.SetStep(t, p, i,
-                                  St(t == seq::kDrums ? 1 + rand() % 255 : 30 + rand() % 50,
-                                     1 + rand() % 127, 1 + rand() % 32, rand() % 4));
+                    {
+                        seq::Step st = St(t == seq::kDrums ? 1 + rand() % 255 : 30 + rand() % 50,
+                                          1 + rand() % 127, 1 + rand() % 32, rand() % 4);
+                        st.more[0] = rand() % 2 ? 30 + rand() % 50 : 0; // may repeat a note: still balanced
+                        st.more[1] = rand() % 2 ? 30 + rand() % 50 : 0;
+                        S.SetStep(t, p, i, st);
+                    }
                 S.SetLength(t, p, 1 + rand() % 16);
             }
         S.swing = (rand() % 8) / 10.f;
@@ -347,6 +380,7 @@ int main()
     TestLength();
     TestMuteDrumsChords();
     TestAccent();
+    TestToggle();
     TestRecord();
     TestExternal();
     TestFuzz();

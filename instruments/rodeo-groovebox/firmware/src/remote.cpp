@@ -60,6 +60,8 @@ void Pattern(rodeo::Host& h, uint8_t reply, int t, int n)
         const seq::Step& s = p.s[i];
         if(s.note == 0)
             w.Add("%s[0]", i ? "," : "");
+        else if(t == seq::kChords)
+            w.Add("%s[%d,%d,%d,%d,%d,%d]", i ? "," : "", s.note, s.vel, s.gate, s.flags, s.more[0], s.more[1]);
         else
             w.Add("%s[%d,%d,%d,%d]", i ? "," : "", s.note, s.vel, s.gate, s.flags);
     }
@@ -95,8 +97,9 @@ struct App : rodeo::HostApp
         const panel::Cursor& c = panel::GetCursor();
         // No playhead here: it would change every step and keep the stream busy
         // while the pattern plays. MIDI clock and Start carry it (remote.h).
-        w.Add(",\"play\":%d,\"rec\":%d,\"cur\":%d,\"lane\":%d", sq->Playing() ? 1 : 0,
-              c.rec ? 1 : 0, c.step, c.lane);
+        int track = params::Get(params::kTrack);
+        w.Add(",\"play\":%d,\"rec\":%d,\"cur\":%d,\"lane\":%d,\"pitch\":%d", sq->Playing() ? 1 : 0,
+              c.rec ? 1 : 0, c.step, c.lane, c.note[track]);
         w.Add(",\"pat\":[%d,%d,%d,%d],\"next\":[%d,%d,%d,%d]", sq->PatternOf(0), sq->PatternOf(1),
               sq->PatternOf(2), sq->PatternOf(3), sq->Queued(0), sq->Queued(1), sq->Queued(2),
               sq->Queued(3));
@@ -131,6 +134,8 @@ struct App : rodeo::HostApp
                     s.vel   = d[5];
                     s.gate  = d[6];
                     s.flags = d[7];
+                    if(len >= 10) // the chord track's other two notes
+                        s.more[0] = d[8], s.more[1] = d[9];
                     sq->SetStep(d[0], d[1], d[2], s);
                     Pattern(h, reply, d[0], d[1]);
                 }

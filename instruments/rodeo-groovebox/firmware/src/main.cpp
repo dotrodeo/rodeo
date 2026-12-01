@@ -117,6 +117,27 @@ void Say(const char* s)
 
 //------------- Keys, from the panel's audition and from MIDI -------------//
 
+// A key from MIDI: on the chord track it plays the track's shape on the key
+void KeyOn(int t, int note, int vel)
+{
+    int notes[3], n = 1;
+    notes[0] = note;
+    if(t == seq::kChords)
+        n = seq::ChordNotes(params::Get(params::Id(t, params::kChord)), note, notes);
+    for(int i = 0; i < n; i++)
+        sound::KeyOn(t, notes[i], vel);
+}
+
+void KeyOff(int t, int note)
+{
+    int notes[3], n = 1;
+    notes[0] = note;
+    if(t == seq::kChords)
+        n = seq::ChordNotes(params::Get(params::Id(t, params::kChord)), note, notes);
+    for(int i = 0; i < n; i++)
+        sound::KeyOff(t, notes[i]);
+}
+
 // Which track a key went to, so its release goes there too if the track changes
 int8_t key_track[128];
 
@@ -151,15 +172,23 @@ void Midi(uint8_t status, uint8_t d1, uint8_t d2)
             if(d2 > 0)
             {
                 key_track[d1] = (int8_t)t;
-                sound::KeyOn(t, d1, d2);
+                KeyOn(t, d1, d2);
                 if(panel::GetCursor().rec)
-                    sequencer.Record(t, d1, d2);
+                {
+                    // as heard: on the chord track, the shape's notes
+                    int notes[3], n = 1;
+                    notes[0] = d1;
+                    if(t == seq::kChords)
+                        n = seq::ChordNotes(params::Get(params::Id(t, params::kChord)), d1, notes);
+                    for(int i = 0; i < n; i++)
+                        sequencer.Record(t, notes[i], d2);
+                }
                 break;
             }
             [[fallthrough]];
         case 0x80:
             if(key_track[d1] >= 0)
-                sound::KeyOff(key_track[d1], d1);
+                KeyOff(key_track[d1], d1);
             key_track[d1] = -1;
             break;
         case 0xB0:

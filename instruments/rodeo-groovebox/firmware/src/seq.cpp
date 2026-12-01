@@ -1,6 +1,8 @@
 // The sequencer. See seq.h.
 #include "seq.h"
 
+#include <initializer_list>
+
 namespace seq
 {
 namespace
@@ -54,6 +56,26 @@ int ChordNotes(int chord, int root, int* out)
     return n;
 }
 
+int StepNotes(int track, const Step& s, int* out)
+{
+    int n = 0;
+    if(s.note == 0)
+        return 0;
+    if(track == kDrums)
+    {
+        for(int lane = 0; lane < kLanes; lane++)
+            if(s.note & (1 << lane))
+                out[n++] = kKitFirstNote + lane;
+        return n;
+    }
+    out[n++] = s.note;
+    if(track == kChords)
+        for(uint8_t m : s.more)
+            if(m)
+                out[n++] = m;
+    return n;
+}
+
 void Sequencer::Init(Output* out)
 {
     out_ = out;
@@ -91,6 +113,8 @@ void Sequencer::SetStep(int track, int pattern, int step, const Step& s)
     d.gate  = (uint8_t)Clamp(s.gate, 1, kGateMax);
     d.flags = s.flags & (kAccent | kTie);
     d.note  = track == kDrums ? s.note : (uint8_t)Clamp(s.note, 0, 127);
+    for(int i = 0; i < kChordMax - 1; i++)
+        d.more[i] = track == kChords && d.note ? (uint8_t)Clamp(s.more[i], 0, 127) : 0;
     Touch(track);
 }
 
@@ -118,6 +142,71 @@ void Sequencer::Copy(int track, int from, int to)
         return;
     pat_[track][to] = pat_[track][from];
     Touch(track);
+}
+
+int Sequencer::Toggle(int track, int pattern, int step, int value)
+{
+    if(track < 0 || track >= kTracks || pattern < 0 || pattern >= kPatterns || step < 0
+       || step >= kSteps)
+        return -1;
+    Step s      = pat_[track][pattern].s[step];
+    bool empty  = s.note == 0;
+    int  result = 1;
+    if(track == kDrums)
+    {
+        if(value < 0 || value >= kLanes)
+            return -1;
+        result = s.note & (1 << value) ? 0 : 1;
+        s.note ^= (uint8_t)(1 << value);
+    }
+    else if(track != kChords)
+    {
+        result = s.note == value ? 0 : 1;
+        s.note = result ? (uint8_t)Clamp(value, 1, 127) : 0;
+    }
+    else
+    {
+        int notes[kChordMax], n = 0, at = -1;
+        for(int x : {(int)s.note, (int)s.more[0], (int)s.more[1]})
+            if(x)
+            {
+                if(x == value)
+                    at = n;
+                notes[n++] = x;
+            }
+        if(at >= 0) // there: take it out
+        {
+            for(int i = at; i < n - 1; i++)
+                notes[i] = notes[i + 1];
+            n--, result = 0;
+        }
+        else if(n == kChordMax)
+            return -1;
+        else
+            notes[n++] = Clamp(value, 1, 127);
+        s.note    = n > 0 ? (uint8_t)notes[0] : 0;
+        s.more[0] = n > 1 ? (uint8_t)notes[1] : 0;
+        s.more[1] = n > 2 ? (uint8_t)notes[2] : 0;
+    }
+    if(empty && s.note) // a new step: the defaults, not whatever was left there
+        s.vel = 100, s.gate = 4, s.flags = 0;
+    SetStep(track, pattern, step, s);
+    return result;
+}
+
+void Sequencer::SetChord(int pattern, int step, int root)
+{
+    if(pattern < 0 || pattern >= kPatterns || step < 0 || step >= kSteps)
+        return;
+    Step s = pat_[kChords][pattern].s[step];
+    int  notes[kChordMax] = {};
+    int  n = ChordNotes(chord, root, notes);
+    if(s.note == 0)
+        s.vel = 100, s.gate = 4, s.flags = 0;
+    s.note    = n > 0 ? (uint8_t)notes[0] : 0;
+    s.more[0] = n > 1 ? (uint8_t)notes[1] : 0;
+    s.more[1] = n > 2 ? (uint8_t)notes[2] : 0;
+    SetStep(kChords, pattern, step, s);
 }
 
 void Sequencer::Shift(int track, int pattern, int dir)
@@ -320,8 +409,8 @@ void Sequencer::FireStep()
         }
         else if(t == kChords)
         {
-            int notes[3];
-            int n = ChordNotes(chord, s.note, notes);
+            int notes[kChordMax + 5];
+            int n = StepNotes(t, s, notes);
             for(int i = 0; i < n; i++)
                 NoteOn(t, notes[i], vel, off, tie);
         }
@@ -393,6 +482,19 @@ int Sequencer::Record(int track, int note, int velocity)
         s.note |= (uint8_t)(1 << lane);
         if(late)
             skip_lanes_[track] = (uint8_t)((skip_[track] == idx ? skip_lanes_[track] : 0) | (1 << lane));
+    }
+    else if(track == kChords)
+    {
+        if(s.note == 0)
+            s.gate = 4, s.flags = 0, s.note = (uint8_t)note, s.more[0] = s.more[1] = 0;
+        else if(s.note != note && s.more[0] != note && s.more[1] != note)
+        {
+            if(!s.more[0])
+                s.more[0] = (uint8_t)note;
+            else if(!s.more[1])
+                s.more[1] = (uint8_t)note;
+            // three already: the key is heard but not kept
+        }
     }
     else
     {

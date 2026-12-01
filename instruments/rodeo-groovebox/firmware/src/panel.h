@@ -15,7 +15,10 @@
 // The page's pots pick up: when the track or page changes, a pot does nothing
 // until it moves, then jumps in from where it is. A tap is a press let go
 // without turning. E4 held and turned switches the screen between the steps and
-// a piano roll of the selected track (the `view` parameter).
+// a piano roll of the selected track (the `view` parameter). In the roll the
+// encoders are a cursor: E5 the step (X), E6 the note or drum lane (Y), and E5's
+// tap puts a note in that cell or takes it out; a chord step holds three. E6's
+// tap plays the cell; E7 and E8 set the step's velocity and gate as before.
 //
 // LEDs: encoder bank 1 flashes on each beat while playing; encoder bank 2 is
 // bright while recording; the pot banks are bright while notes sound.

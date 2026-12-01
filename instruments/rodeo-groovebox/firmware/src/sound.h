@@ -22,8 +22,7 @@ seq::Output* SeqOutput();
 /** One block of the mix. From the audio callback, after the sequencer's Advance(). */
 void Render(float* left, float* right, size_t frames);
 
-/** A key played live on a track, from the main loop: the chord track plays its
- *  chord on the key. */
+/** A note played live on a track, from the main loop. */
 void KeyOn(int track, int note, int velocity);
 void KeyOff(int track, int note);
 void AllOff();

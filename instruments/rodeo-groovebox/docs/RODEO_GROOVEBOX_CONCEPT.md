@@ -30,7 +30,7 @@ page is what the firmware does now, and how to try it.
 | 1 drums | A kit from the SD card: `/kits/<name>/`, its first eight files by name are lanes 1–8 (notes 36–43) | 3 | 1 |
 | 2 bass | The synth, mono with glide; a ladder filter | 1 | 2 |
 | 3 lead | The synth, mono with glide | 1 | 3 |
-| 4 chords | The synth; each step's note is the root of the track's chord shape | 3 | 4 |
+| 4 chords | The synth; each step holds up to three notes of its own | 3 | 4 |
 
 With no saved slot on the card, the starter patterns play: the visual prototype's
 sequence. They assume the kit's first four files are kick, snare, closed hat and open
@@ -61,9 +61,15 @@ E4 turn  page; held, view  hold 1 s  save  E7 turn  velocity              tap  a
 
 - **The piano roll:** hold E4 and turn to switch the screen between the steps and a
   piano roll of the selected track: pitch up the side, each note as long as its gate,
-  ties running on, chords as their notes; the drum track a row per lane. The other
-  tracks shrink to strips. Same patterns, same editing (E5 to E8); V on the screen's
-  keyboard does the same.
+  ties running on; the drum track a row per lane. The world squashes up to give the
+  roll the height, and the other tracks shrink to strips. In the roll the encoders are
+  an X/Y cursor: **E5 the step, E6 the row** (a note, or a drum lane), **E5's tap puts
+  a note in that cell or takes it out**, E6's tap plays it, E7 and E8 set the step's
+  velocity and gate. V on the screen's keyboard switches the view too.
+- **Chord steps hold their own notes,** three at most, each added or removed in the
+  roll. The chord shape (OSC page) is the quick way in: tapping an empty chord step in
+  the steps view, or recording a key, fills in the shape's notes; E6 in the steps view
+  moves all of a step's notes together.
 - **The page's pots pick up:** after the track or page changes, a pot does nothing
   until it's moved.
 - **A new step** takes the last note turned on that track (E6). Turning E6 on an empty
