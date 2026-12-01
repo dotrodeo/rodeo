@@ -1,0 +1,514 @@
+// The link to the Rodeo, on Linux: its USB MIDI port through ALSA's raw MIDI,
+// speaking what the browser screen speaks (../screen-web/index.html):
+//
+//   - the host protocol: hello (the parameters), the state stream (tempo, track,
+//     page, patterns, mutes, the step cursor, pattern revisions, the kit) and the
+//     pattern command (20) whenever a track's revision moves;
+//   - MIDI clock, Start and Stop: the playhead;
+//   - a note per step, channel = track: the hits that drive the world.
+//
+// Included by main.cpp, inside its namespace: it writes `model` and calls Hit().
+// Without ALSA (a Mac) it never connects, and the demo plays.
+#pragma once
+#include <map>
+#include <string>
+#include <vector>
+#ifdef __linux__
+#include <alsa/asoundlib.h>
+#endif
+
+// ------------------------------------------------------------------ a small JSON reader
+// Enough for the Rodeo's replies: objects, arrays, numbers, strings, no escapes
+// but \" and \\ (the firmware's strings have none).
+
+struct Json
+{
+    enum Kind
+    {
+        Null,
+        Num,
+        Str,
+        Arr,
+        Obj,
+    } kind = Null;
+    double                      num = 0;
+    std::string                 str;
+    std::vector<Json>           arr;
+    std::map<std::string, Json> obj;
+
+    const Json& operator[](const char* k) const
+    {
+        static const Json none;
+        auto it = obj.find(k);
+        return it == obj.end() ? none : it->second;
+    }
+    const Json& operator[](size_t i) const
+    {
+        static const Json none;
+        return i < arr.size() ? arr[i] : none;
+    }
+    int  Int(int def = 0) const { return kind == Num ? (int)num : def; }
+    bool Has(const char* k) const { return obj.count(k) > 0; }
+
+    static Json Parse(const char*& p)
+    {
+        Json j;
+        while(*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')
+            p++;
+        if(*p == '{')
+        {
+            j.kind = Obj;
+            p++;
+            while(*p && *p != '}')
+            {
+                Json key = Parse(p);
+                while(*p == ' ' || *p == ':')
+                    p++;
+                j.obj[key.str] = Parse(p);
+                while(*p == ' ' || *p == ',')
+                    p++;
+            }
+            if(*p)
+                p++;
+        }
+        else if(*p == '[')
+        {
+            j.kind = Arr;
+            p++;
+            while(*p && *p != ']')
+            {
+                j.arr.push_back(Parse(p));
+                while(*p == ' ' || *p == ',')
+                    p++;
+            }
+            if(*p)
+                p++;
+        }
+        else if(*p == '"')
+        {
+            j.kind = Str;
+            p++;
+            while(*p && *p != '"')
+            {
+                if(*p == '\\' && p[1])
+                    p++;
+                j.str += *p++;
+            }
+            if(*p)
+                p++;
+        }
+        else if(*p == '-' || (*p >= '0' && *p <= '9'))
+        {
+            j.kind = Num;
+            char* end;
+            j.num = strtod(p, &end);
+            p     = end;
+        }
+        else if(*p) // true, false, null
+        {
+            j.kind = !strncmp(p, "true", 4) ? Num : Null;
+            j.num  = j.kind == Num ? 1 : 0;
+            while(*p && *p != ',' && *p != '}' && *p != ']')
+                p++;
+        }
+        return j;
+    }
+};
+
+// ------------------------------------------------------------------ the parameters
+// Mirrors firmware/src/params.cpp: how a value shows on a page
+
+struct Param
+{
+    int                      id = 0, min = 0, max = 0;
+    std::string              unit;
+    std::vector<std::string> names;
+};
+
+struct Link
+{
+    std::map<std::string, Param> params;
+    std::map<std::string, int>   values;
+    std::vector<std::string>     kits;
+    int  rev[4] = {-1, -1, -1, -1};
+    bool playing = false;
+    int  pulses  = 0;
+    double last_stream = 0, retry = 0;
+    std::vector<unsigned char> sysex;
+    bool in_sysex = false;
+    unsigned char status = 0; // running status
+    unsigned char data[2];
+    int           ndata = 0;
+
+#ifdef __linux__
+    snd_rawmidi_t* in  = nullptr;
+    snd_rawmidi_t* out = nullptr;
+
+    // The first card whose name has "Groovebox" or "Rodeo" in it
+    bool Open()
+    {
+        int card = -1;
+        while(snd_card_next(&card) == 0 && card >= 0)
+        {
+            char* name = nullptr;
+            if(snd_card_get_name(card, &name) < 0)
+                continue;
+            bool rodeo = strstr(name, "Groovebox") || strstr(name, "Rodeo");
+            free(name);
+            if(!rodeo)
+                continue;
+            char dev[32];
+            snprintf(dev, sizeof dev, "hw:%d,0,0", card);
+            if(snd_rawmidi_open(&in, &out, dev, SND_RAWMIDI_NONBLOCK) == 0)
+            {
+                // The hello is about 5 KB and arrives within a frame: ALSA's
+                // default 4 KB input buffer overran and lost it
+                snd_rawmidi_params_t* params;
+                snd_rawmidi_params_alloca(&params);
+                snd_rawmidi_params_current(in, params);
+                snd_rawmidi_params_set_buffer_size(in, params, 64 * 1024);
+                snd_rawmidi_params(in, params);
+                return true;
+            }
+            in = out = nullptr;
+        }
+        return false;
+    }
+    void Close()
+    {
+        if(in)
+            snd_rawmidi_close(in);
+        if(out)
+            snd_rawmidi_close(out);
+        in = out = nullptr;
+    }
+    bool Write(const std::vector<unsigned char>& m)
+    {
+        return out && snd_rawmidi_write(out, m.data(), m.size()) == (ssize_t)m.size();
+    }
+    int Read(unsigned char* buf, int n)
+    {
+        if(!in)
+            return 0;
+        ssize_t got = snd_rawmidi_read(in, buf, n);
+        if(got == -EAGAIN)
+            return 0;
+        return got < 0 ? -1 : (int)got;
+    }
+#else
+    bool Open() { return false; }
+    void Close() {}
+    bool Write(const std::vector<unsigned char>&) { return false; }
+    int  Read(unsigned char*, int) { return 0; }
+#endif
+
+    void Send(int cmd, std::initializer_list<int> data = {})
+    {
+        std::vector<unsigned char> m = {0xF0, 0x7D, 0x52, 0x44, 0x02, (unsigned char)cmd};
+        for(int d : data)
+            m.push_back((unsigned char)(d & 0x7F));
+        m.push_back(0xF7);
+        if(!Write(m))
+            Lost();
+    }
+
+    void Lost()
+    {
+        if(!model.live)
+            return;
+        Close();
+        model.live    = false;
+        model.playing = true;
+        model.step    = -1;
+        playing       = false;
+        retry         = GetTime() + 2;
+        OnLost();
+    }
+    void (*OnLost)() = nullptr;
+
+    void SetParam(const char* key, int v)
+    {
+        auto it = params.find(key);
+        if(it == params.end())
+            return;
+        int x = v - it->second.min;
+        Send(0x04, {it->second.id, x & 0x7F, (x >> 7) & 0x7F});
+    }
+
+    // ---- what comes in
+
+    void Reply(const unsigned char* d, size_t n)
+    {
+        // d: from F0 to F7
+        if(n < 7 || d[1] != 0x7D || d[2] != 0x52 || d[3] != 0x44 || d[4] != 0x02)
+            return;
+        int         cmd = d[5];
+        if(getenv("DEBUG"))
+            printf("reply %02x, %d bytes\n", cmd, (int)n);
+        std::string body((const char*)d + 6, n - 7);
+        const char* p = body.c_str();
+        Json        j = Json::Parse(p);
+        if(cmd == 0x41)
+        {
+            params.clear();
+            for(const Json& x : j["params"].arr)
+            {
+                Param pr;
+                pr.id   = x["id"].Int();
+                pr.min  = x["min"].Int();
+                pr.max  = x["max"].Int();
+                pr.unit = x["unit"].str;
+                for(const Json& n : x["names"].arr)
+                    pr.names.push_back(n.str);
+                params[x["key"].str] = pr;
+            }
+            if(getenv("DEBUG"))
+                printf("hello: %d bytes, %d parameters\n", (int)n, (int)params.size());
+            if(getenv("PLAYTEST")) // a bench check: play now, stop at exit
+                Send(0x26, {1});
+            Send(0x23);
+            Send(0x03, {1});
+            last_stream = GetTime();
+            Send(0x02);
+        }
+        else if(cmd == 0x42)
+        {
+            for(auto& kv : j["p"].obj)
+                values[kv.first] = kv.second.Int();
+            if(getenv("DEBUG"))
+                printf("state: %d bytes, %d values\n", (int)n, (int)values.size());
+            model.bpm    = values.count("tempo") ? values["tempo"] : model.bpm;
+            model.track  = values.count("track") ? values["track"] : model.track;
+            model.page   = values.count("page") ? values["page"] : model.page;
+            model.rec    = j["rec"].Int() != 0;
+            model.cursor = j["cur"].Int(-1);
+            model.lane   = j["lane"].Int();
+            model.mute   = j["mute"].Int();
+            model.kit    = j["kit"].str;
+            if(j.Has("pat"))
+                for(int t = 0; t < 4; t++)
+                {
+                    int pat = j["pat"][t].Int(), r = j["rev"][t].Int();
+                    if(pat != model.pat[t] || r != rev[t])
+                        Send(0x20, {t, pat});
+                    model.pat[t] = pat;
+                    rev[t]       = r;
+                }
+            if(j.Has("next"))
+                for(int t = 0; t < 4; t++)
+                    model.next[t] = j["next"][t].Int(-1);
+            if(!j["play"].Int() && playing)
+            {
+                playing       = false;
+                model.playing = false;
+                model.step    = -1;
+            }
+        }
+        else if(cmd == 0x60 || cmd == 0x61 || cmd == 0x62)
+        {
+            int t = j["t"].Int(), n = j["n"].Int();
+            if(t >= 0 && t < 4 && n == model.pat[t])
+            {
+                Pattern& pt = model.steps[t];
+                pt.len      = j["len"].Int(16);
+                for(int i = 0; i < STEPS; i++)
+                {
+                    const Json& s = j["s"][i];
+                    pt.s[i]       = {s[(size_t)0].Int(), s[1].Int(100), s[2].Int(4), s[3].Int()};
+                }
+            }
+        }
+        else if(cmd == 0x63)
+        {
+            kits.clear();
+            for(const Json& k : j["kits"].arr)
+                kits.push_back(k.str);
+        }
+    }
+
+    void Byte(unsigned char b)
+    {
+        if(b >= 0xF8) // real time, anywhere
+        {
+            if(b == 0xF8)
+            {
+                if(playing)
+                {
+                    if(pulses % 6 == 0)
+                        model.step = pulses / 6;
+                    pulses++;
+                }
+            }
+            else if(b == 0xFA || b == 0xFB)
+            {
+                playing = model.playing = true;
+                pulses     = 0;
+                model.step = -1;
+            }
+            else if(b == 0xFC)
+            {
+                playing = model.playing = false;
+                model.step = -1;
+            }
+            return;
+        }
+        if(b == 0xF0)
+        {
+            in_sysex = true;
+            sysex.assign(1, b);
+            return;
+        }
+        if(in_sysex)
+        {
+            sysex.push_back(b);
+            if(b == 0xF7)
+            {
+                in_sysex = false;
+                Reply(sysex.data(), sysex.size());
+            }
+            else if(b & 0x80) // a status byte cuts a broken message short
+                in_sysex = false;
+            else if(sysex.size() > 65536)
+                in_sysex = false;
+            if(!in_sysex && b != 0xF7 && getenv("DEBUG"))
+                printf("sysex cut short at %d bytes by %02x\n", (int)sysex.size(), b);
+            if(in_sysex || b == 0xF7 || !(b & 0x80))
+                return;
+        }
+        if(b & 0x80)
+        {
+            status = b;
+            ndata  = 0;
+            return;
+        }
+        if(!status)
+            return;
+        data[ndata++] = b;
+        int need = (status & 0xF0) == 0xC0 || (status & 0xF0) == 0xD0 ? 1 : 2;
+        if(ndata < need)
+            return;
+        ndata = 0;
+        int ch = status & 0x0F;
+        if((status & 0xF0) == 0x90 && data[1] > 0 && ch < 4)
+            Hit(ch, data[0], data[1] / 127.f);
+    }
+
+    // ---- once a frame
+
+    void Tick()
+    {
+        double now = GetTime();
+        if(!model.live)
+        {
+            if(now < retry)
+                return;
+            retry = now + 2;
+            if(!Open())
+                return;
+            model.live    = true;
+            model.playing = false;
+            model.step    = -1;
+            playing       = false;
+            for(int& r : rev)
+                r = -1;
+            Send(0x01);
+            return;
+        }
+        unsigned char buf[1024];
+        for(;;)
+        {
+            int n = Read(buf, sizeof buf);
+            if(n < 0)
+            {
+                Lost();
+                return;
+            }
+            if(n == 0)
+                break;
+            for(int i = 0; i < n; i++)
+                Byte(buf[i]);
+        }
+        if(now - last_stream > 2) // a stream lasts 5 s from the last ask
+        {
+            Send(0x03, {1});
+            if(params.empty())
+                Send(0x01); // the first hello went unanswered: ask again
+            last_stream = now;
+        }
+        Page();
+    }
+
+    // The selected track's page, from the values
+    void Page()
+    {
+        static const char* drums[2][5] = {{"KIT", "kit", "tune", "decay", "level"},
+                                          {"FILTER", "cutoff", "resonance", "drive", "send"}};
+        static const char* synth[3][5] = {{"ENVELOPE", "attack", "decay", "sustain", "release"},
+                                          {"FILTER", "cutoff", "resonance", "env", "drive"},
+                                          {"OSC", "shape", "detune", "octave", "glide"}};
+        static const char* names[4]    = {"drums", "bass", "lead", "chords"};
+        int t = model.track, pages = t == 0 ? 2 : 3, pg = model.page < pages ? model.page : pages - 1;
+        const char* const* row = t == 0 ? drums[pg] : synth[pg];
+        model.page_title       = row[0];
+        for(int k = 0; k < 4; k++)
+        {
+            std::string n = row[k + 1];
+            if(t == 3 && pg == 2 && k == 3)
+                n = "chord";
+            std::string key = std::string(names[t]) + "." + n;
+            int         v   = values.count(key) ? values[key] : 0;
+            Item&       it  = model.items[k];
+            it.name         = n == "resonance" ? "RES" : n;
+            for(char& c : it.name)
+                c = (char)toupper(c);
+            it.norm = Norm(key, n, v);
+            it.text = Show(key, v);
+        }
+    }
+
+    float Norm(const std::string& key, const std::string& name, int v)
+    {
+        auto it = params.find(key);
+        if(it == params.end())
+            return 0;
+        const Param& p = it->second;
+        if(name == "attack" || name == "decay" || name == "release" || name == "glide")
+        {
+            float lo = (float)std::max(1, p.min), hi = (float)std::max(p.min + 1, p.max);
+            return Clamp01(logf(std::max(lo, (float)v) / lo) / logf(hi / lo));
+        }
+        return p.max > p.min ? Clamp01((float)(v - p.min) / (p.max - p.min)) : 0;
+    }
+
+    std::string Show(const std::string& key, int v)
+    {
+        auto it = params.find(key);
+        if(it == params.end())
+            return "";
+        const Param& p = it->second;
+        std::string  s;
+        if(key == "drums.kit")
+            s = v >= 0 && v < (int)kits.size() ? kits[v] : model.kit;
+        else if(!p.names.empty())
+            s = v - p.min >= 0 && v - p.min < (int)p.names.size() ? p.names[v - p.min] : "";
+        else if(p.unit == "u2030") // per mille: the firmware's "\u2030", unescaped as above
+            return std::to_string((int)lroundf(v / 10.f));
+        else
+            return std::to_string(v);
+        for(char& c : s)
+            c = (char)toupper(c);
+        return s.substr(0, 6);
+    }
+
+    void Key(int key)
+    {
+        if(key == KEY_SPACE)
+            Send(0x26, {model.playing ? 0 : 1});
+        else if(key >= KEY_ONE && key <= KEY_FOUR)
+            SetParam("track", key - KEY_ONE);
+        else if(key == KEY_TAB)
+            SetParam("page", (model.page + 1) % (model.track == 0 ? 2 : 3));
+        else if(key == KEY_R)
+            Send(0x26, {model.rec ? 2 : 3});
+    }
+} link_;

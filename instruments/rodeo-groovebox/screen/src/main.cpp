@@ -3,9 +3,9 @@
 // world, the same layout. On the Pi it draws straight to HDMI (raylib's DRM
 // platform, OpenGL ES 2); on a Mac or Linux desktop it opens a window.
 //
-// This first version plays the built-in demo sequence only, to measure the
-// frame rate on the Pi (planning/RODEO_GROOVEBOX_PLAN.md, build step 2). The
-// link to the Rodeo (ALSA MIDI, the host protocol) comes next.
+// With a Rodeo on USB it draws the Rodeo (src/link.h: ALSA MIDI and the host
+// protocol, Linux only); without one, a built-in demo sequence. It looks for
+// the Rodeo every two seconds, so either can be plugged in first.
 //
 //   ./groovebox-screen            the demo
 //   MSAA=1 ./groovebox-screen     with 4x multisampling (20 fps on a Zero W)
@@ -13,14 +13,20 @@
 //   SHOT=out.png SECONDS=n        and save the last frame
 //   SIZE=1280x720                 a display mode other than the preferred one
 //
-// Keys: space plays and stops, 1-4 select a track, Tab the next page, Esc quits.
+// Keys: space plays and stops, 1-4 select a track, Tab the next page, R record
+// (with a Rodeo they go to it), Esc quits.
 #include <algorithm>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <initializer_list>
+#include <map>
 #include <string>
 #include <vector>
+#ifdef __linux__
+#include <alsa/asoundlib.h> // link.h, which is included inside the namespace below
+#endif
 #include "raylib.h"
 #include "rlgl.h"
 
@@ -277,7 +283,7 @@ struct Model
     int     pat[4] = {}, next[4] = {-1, -1, -1, -1};
     int     mute = 0, cursor = -1, lane = 0, step = -1;
     Pattern steps[4];
-    std::string page_title;
+    std::string page_title, kit;
     Item        items[4];
 } model;
 
@@ -371,6 +377,8 @@ void Hit(int t, int note, float vel)
     else
         halo = 1;
 }
+
+#include "link.h"
 
 // ------------------------------------------------------------------ the demo
 
@@ -680,7 +688,11 @@ void DrawSequencer(float dt)
                 if(f > 0.05f)
                     Fill(bx, by, bw, bh, Tint(t, f * a));
                 if(st.flags & 1)
-                    Fill(bx + bw / 2 - 2, by - 6, 4, 3, INK);
+                    Fill(bx + bw / 2 - 2, by - 6, 4, 3, INK); // accent
+                if((st.flags & 2) && t != 0)
+                    Fill(bx + bw, by + bh / 2 - 1, GAP + 4, 2, Tint(t, a)); // tie
+                if(t == 0 && sel && model.live && (st.note & (1 << model.lane)))
+                    Disc(cx, by + bh + 6, 2.5f, INK); // the cursor's drum lane
             }
             else
                 RectLines(bx, by, bw, bh, model.playing && i == here ? Tint(t, 0.6f) : Tint(t, 0.18f), 1.5f);
@@ -688,6 +700,16 @@ void DrawSequencer(float dt)
         }
         if(model.playing && here >= 0)
             Fill(StepX(here) + 4, y + 42, STEP_W - 8, 2, Tint(t, 0.9f));
+        if(muted)
+            Fill(SEQ_X, y + 22, 72, 1.5f, DIM);
+    }
+    // the panel's step cursor, on the selected track
+    if(model.live && model.cursor >= 0)
+    {
+        float y = SEQ_Y + model.track * ROW_H;
+        RectLines(StepX(model.cursor) - 3, y + 2, STEP_W + 6, 38, INK, 1.5f);
+        if(model.track == 0)
+            Text(("LANE " + std::to_string(model.lane + 1)).c_str(), SEQ_X + 100, y + 46, 10, DIM, 2, 1);
     }
 }
 
@@ -854,6 +876,7 @@ int main()
                          0.5f + Rand() * 1.3f});
     InitBatch();
     demo.Start();
+    link_.OnLost = [] { demo.Start(); };
 
     const char* secs   = getenv("SECONDS");
     double      quit   = secs ? atof(secs) : 0;
@@ -867,20 +890,31 @@ int main()
     {
         float dt = fminf(0.05f, GetFrameTime());
         clk += dt;
-        if(IsKeyPressed(KEY_SPACE))
+        if(model.live)
         {
-            model.playing = !model.playing;
-            if(!model.playing)
-                model.step = -1;
+            for(int key : {KEY_SPACE, KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_TAB, KEY_R})
+                if(IsKeyPressed(key))
+                    link_.Key(key);
         }
-        for(int k = 0; k < 4; k++)
-            if(IsKeyPressed(KEY_ONE + k))
-                model.track = k;
-        if(IsKeyPressed(KEY_TAB))
-            model.page = (model.page + 1) % Pages(model.track);
+        else
+        {
+            if(IsKeyPressed(KEY_SPACE))
+            {
+                model.playing = !model.playing;
+                if(!model.playing)
+                    model.step = -1;
+            }
+            for(int k = 0; k < 4; k++)
+                if(IsKeyPressed(KEY_ONE + k))
+                    model.track = k;
+            if(IsKeyPressed(KEY_TAB))
+                model.page = (model.page + 1) % Pages(model.track);
+        }
         if(IsKeyPressed(KEY_F))
             report = !report;
-        demo.Tick(dt);
+        link_.Tick();
+        if(!model.live)
+            demo.Tick(dt);
         for(float& e : energy)
             e *= powf(0.05f, dt);
 
@@ -927,6 +961,8 @@ int main()
         {
             if(const char* shot = getenv("SHOT")) // the last frame, as a PNG
                 TakeScreenshot(shot);
+            if(getenv("PLAYTEST") && model.live)
+                link_.Send(0x26, {0});
             break;
         }
     }

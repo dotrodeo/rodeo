@@ -15,9 +15,9 @@ all: CXXFLAGS += -DPLATFORM_DRM_BUILD
 .PHONY: all desktop raylib clean
 all: groovebox-screen
 
-groovebox-screen: src/main.cpp
+groovebox-screen: src/main.cpp src/link.h
 	$(CXX) $(CXXFLAGS) -I $(RAYLIB)/src $< -o $@ $(RAYLIB)/src/libraylib.a \
-	    -lGLESv2 -lEGL -lgbm -ldrm -lpthread -lrt -lm -ldl
+	    -lGLESv2 -lEGL -lgbm -ldrm -lasound -lpthread -lrt -lm -ldl
 
 desktop: src/main.cpp
 	$(CXX) $(CXXFLAGS) $< -o groovebox-screen $$(pkg-config --cflags --libs raylib)
