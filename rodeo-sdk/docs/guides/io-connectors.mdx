@@ -5,11 +5,12 @@ sidebar:
   order: 4
 ---
 
-:::note[Tested on a bare Seed]
-`examples/io_connectors` has run on a Daisy Seed 2, wired to itself: CV1's DAC
-read back on CV2's ADC within 0.1 % across its range, and a digital output read
-back as an input. Not yet run on a Rev B motherboard, whose connectors add a
-1 kΩ series resistor and the quiet 3V3_A supply.
+:::note[Running on a Rev B motherboard since 1 November 2026]
+`examples/io_connectors` passed on a Rev B board: CV1's DAC read back on CV2's
+ADC within 1/1000 from 0.1 to 0.9 of full scale, A2 drove D1 high and low, and
+CV1's cable moved across A1 and A3–A7, each following its steps within 1/1000.
+A2's analog input is still untried, because the test uses it as the digital
+output. Before the board arrived it ran on a bare Daisy Seed 2, wired to itself.
 :::
 
 Every Seed pin the motherboard doesn't need for something else is a 3-pin JST SH

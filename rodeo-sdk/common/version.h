@@ -126,6 +126,11 @@
 //     through RebootToBootloader(), which stops the 4x4 audio and leaves the
 //     bus first. The TinyUSB examples and rodeo-demo dropped their own
 //     reboot code. docs/guides/flashing.mdx.
+//   * Bring-up (2026-10-29 to 2026-11-02): the examples above that waited
+//     for the motherboard have since passed on Rev B. sd_card and usb_storage
+//     2026-10-29, audio_4x4 and usb_audio 2026-10-31 (16-bit by default),
+//     io_connectors 2026-11-01, sat_chain with satellites 2026-11-02.
+//     planning/REV_B_PLAN.md, Milestone 1, has each result.
 
 #pragma once
 
