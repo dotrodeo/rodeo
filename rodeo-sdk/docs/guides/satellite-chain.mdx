@@ -8,10 +8,12 @@ sidebar:
 :::note[Running on real satellites since 2 November 2026]
 A ring of a Rev B motherboard, a pot bank and an encoder bank ran about 24,600
 scans in two minutes with none bad, every control read and both LEDs driven
-from the Seed. The driver is also host-tested against a simulated ring —
-discovery, a live break found and repaired, a satellite added while running —
-and those paths have not all been reproduced on hardware: breaks within a ring
-and chains of three or more are still untried. API:
+from the Seed. On 9 November a ring of four satellites ran the host protocol
+example, every satellite listed with its kind and readings. The driver is also
+host-tested against a simulated ring — discovery, a live break found and
+repaired, a satellite added while running — and those paths have not all been
+reproduced on hardware: breaks within a ring and chains of five or more are
+still untried. API:
 [`sat_chain.h`](/sdk/reference/api/sat-chain/),
 [`sat_chain_port.h`](/sdk/reference/api/sat-chain-port/),
 [`sat_frame.h`](/sdk/reference/api/sat-frame/).
