@@ -1,0 +1,685 @@
+<!doctype html>
+<!--
+  rodeo-groovebox: the screen, in a browser. The visual prototype's look
+  (../visual-prototype/index.html), drawn from a real Rodeo over Web MIDI, or
+  from a built-in demo sequence when none is connected.
+
+  From the Rodeo (planning/RODEO_GROOVEBOX_PLAN.md, "The link"):
+    - the host protocol: hello (the parameters), the state stream (tempo,
+      track, page, patterns, mutes, the step cursor, pattern revisions), and
+      the pattern command (20) whenever a track's revision moves;
+    - MIDI clock, Start and Stop: the playhead;
+    - a note per step, channel = track: the hits that drive the world.
+
+  Run it on localhost:5174, where Chrome allows Web MIDI with SysEx
+  (rodeo's CLAUDE.md): ./serve.sh, then http://localhost:5174. Chrome asks
+  once for MIDI; it connects to the first port named "Rodeo".
+
+  Keys: space plays and stops, 1-4 select a track, Tab the next page, R
+  record. With a Rodeo they go to it (the transport command, and the track and
+  page parameters); without one they drive the demo.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>rodeo-groovebox · screen</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="screen" width="1280" height="720"></canvas>
+<script>
+'use strict';
+
+// ------------------------------------------------------------------ palette
+
+const BG = '#000000';
+const INK = '#e9e6f2';
+const DIM = '#5d5a6c';
+const FAINT = '#2a2833';
+const TRACKS = [
+  { name: 'DRUMS',  key: 'drums',  color: '#ffb3a1' },
+  { name: 'BASS',   key: 'bass',   color: '#9ee6c8' },
+  { name: 'LEAD',   key: 'lead',   color: '#d2b8ff' },
+  { name: 'CHORDS', key: 'chords', color: '#9fd0ff' },
+];
+const tint = (t, a) => TRACKS[t].color + Math.round(Math.max(0, Math.min(1, a)) * 255).toString(16).padStart(2, '0');
+
+const W = 1280, H = 720, STEPS = 16;
+
+// ------------------------------------------------------------------ the model
+// What the screen draws. The demo or the Rodeo writes it; drawing only reads.
+
+const model = {
+  live: false,           // a Rodeo is connected
+  name: 'DEMO',           // top right: DEMO, or LIVE with a Rodeo
+  playing: true,
+  rec: false,
+  bpm: 120,
+  track: 1,
+  page: 0,
+  pat: [0, 0, 0, 0],
+  next: [-1, -1, -1, -1],
+  mute: 0,
+  cursor: -1,            // the panel's step cursor (the Rodeo only)
+  lane: 0,
+  kit: '',
+  step: -1,              // the global step playing, from the clock
+  stepPhase: 0,          // 0..1 through it, for smooth motion
+  // each track's playing pattern: len, and 16 steps of [note, vel, gate, flags] or [0]
+  steps: [0, 1, 2, 3].map(() => ({ len: 16, s: Array.from({ length: STEPS }, () => [0]) })),
+  page4: null,           // the page's four sliders: { title, items: [{ name, norm, text }] }
+};
+
+const energy = [0, 0, 0, 0];
+const flash = Array.from({ length: 4 }, () => new Float32Array(STEPS));
+
+// ------------------------------------------------------------------ the parameters
+// Mirrors firmware/src/params.cpp: the pages, and how a value shows
+
+const PAGES = {
+  drums:  [['KIT', ['kit', 'tune', 'decay', 'level']], ['FILTER', ['cutoff', 'resonance', 'drive', 'send']]],
+  synth:  [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'glide']]],
+  chords: [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'chord']]],
+};
+const pagesOf = t => t === 0 ? PAGES.drums : t === 3 ? PAGES.chords : PAGES.synth;
+const EXP = new Set(['attack', 'decay', 'release', 'glide']);
+
+let params = {};   // key -> { id, min, max, unit, names }
+let values = {};   // key -> value
+let kits = [];
+
+function norm(key, v) {
+  const p = params[key];
+  if(!p) return 0;
+  const name = key.split('.')[1];
+  if(EXP.has(name)) {
+    const lo = Math.max(1, p.min), hi = Math.max(lo + 1, p.max);
+    return Math.max(0, Math.min(1, Math.log(Math.max(lo, v) / lo) / Math.log(hi / lo)));
+  }
+  return p.max > p.min ? (v - p.min) / (p.max - p.min) : 0;
+}
+
+function show(key, v) {
+  const p = params[key];
+  if(!p) return '';
+  if(key === 'drums.kit') return (kits[v] || model.kit || '-').toUpperCase().slice(0, 6);
+  if(p.names) return (p.names[v - p.min] || '').toUpperCase().slice(0, 6);
+  if(p.unit === '‰') return String(Math.round(v / 10));
+  return String(v);
+}
+
+function livePage() {
+  const t = model.track, pages = pagesOf(t), pg = pages[Math.min(model.page, pages.length - 1)];
+  return {
+    title: pg[0],
+    items: pg[1].map(n => {
+      const key = `${TRACKS[t].key}.${n}`, v = values[key] ?? 0;
+      return { name: n === 'resonance' ? 'RES' : n.toUpperCase(), norm: norm(key, v), text: show(key, v), key };
+    }),
+  };
+}
+
+// ------------------------------------------------------------------ the world
+
+const WORLD = { x: 40, y: 96, w: 820, h: 360 };
+const cluster = [
+  { kind: 'circle', x: 190, y: 220, r: 58, spin: 0 },
+  { kind: 'square', x: 300, y: 300, r: 34, spin: 0.3 },
+  { kind: 'tri',    x: 320, y: 168, r: 46, spin: -0.2 },
+  { kind: 'bars',   x: 110, y: 330, r: 30, spin: 0.1 },
+  { kind: 'dot',    x: 250, y: 150, r: 14, spin: 0 },
+];
+let rings = [], sparks = [], hills = [];
+let clusterPunch = 0, clusterTurn = 0, halo = 0, clock = 0;
+const swim = { x: 520, y: 220, tx: 520, ty: 220, trail: [] };
+const stars = Array.from({ length: 60 }, () => ({
+  x: WORLD.x + Math.random() * WORLD.w, y: WORLD.y + Math.random() * WORLD.h * 0.55,
+  p: Math.random() * 6.28, s: 0.5 + Math.random() * 1.3,
+}));
+
+// A note played on track t: the world's response. vel 0..1
+function hit(t, note, vel) {
+  energy[t] = Math.min(1.3, energy[t] + 0.45 + 0.6 * vel);
+  if(model.step >= 0) flash[t][model.step % model.steps[t].len] = 1;
+  if(t === 0) {
+    const lane = note - 36;
+    if(lane === 0) {
+      rings.push({ x: 190, y: 220, r: 60, v: 260 + 160 * vel, life: 0, max: 1.1, t: 0, kind: 'circle' });
+      clusterPunch = 1;
+    } else if(lane === 1) {
+      rings.push({ x: 320, y: 168, r: 46, v: 80, life: 0, max: 0.6, t: 0, kind: 'tri', a: clusterTurn });
+      clusterTurn += 0.7;
+    } else {
+      for(let n = 0; n < (lane === 3 ? 7 : 3); n++)
+        sparks.push({ x: 90 + Math.random() * 300, y: 120 + Math.random() * 250, life: 0, max: 0.35 + Math.random() * 0.3, r: 5 + Math.random() * 9 });
+    }
+  } else if(t === 1) {
+    const f = Math.max(0, Math.min(1, (note - 28) / 24));
+    hills.push({ x: WORLD.x + 80 + f * (WORLD.w - 160), h: 40 + 50 * vel, w: 70 + 40 * vel });
+  } else if(t === 2) {
+    const f = Math.max(0, Math.min(1, (note - 60) / 24));
+    swim.ty = WORLD.y + WORLD.h * (0.78 - 0.6 * f);
+    rings.push({ x: swim.x, y: swim.y, r: 6, v: 90, life: 0, max: 1.2, t: 2, kind: 'ripple' });
+  } else {
+    halo = 1;
+  }
+}
+
+// ------------------------------------------------------------------ the demo
+// The prototype's sequence, played here when no Rodeo is connected
+
+const demo = (() => {
+  const DRUMS = 'k.h.s.hkk.h.s.ho';
+  const BASS = [36, 0, 36, 0, 43, 0, 36, 39, 0, 41, 0, 36, 43, 0, 46, 0];
+  const LEAD = [0, 0, 72, 0, 0, 75, 0, 79, 0, 0, 77, 0, 75, 0, 72, 0];
+  const CHORDS = [60, 0, 0, 0, 0, 0, 0, 0, 58, 0, 0, 0, 0, 0, 63, 0];
+  const VEL = [1, .5, .8, .5, .9, .5, .7, .6, 1, .5, .8, .5, .9, .6, .7, .8];
+  const LANE = { k: 1, s: 2, h: 4, o: 8 };
+  let phase = 0, bars = 0, vals = [0.3, 0.45, 0.7, 0.4], targets = vals.slice();
+
+  function load() {
+    for(let i = 0; i < STEPS; i++) {
+      const v = Math.round(VEL[i] * 127);
+      model.steps[0].s[i] = DRUMS[i] === '.' ? [0] : [LANE[DRUMS[i]], v, 4, 0];
+      model.steps[1].s[i] = BASS[i] ? [BASS[i], v, 3, 0] : [0];
+      model.steps[2].s[i] = LEAD[i] ? [LEAD[i], v, 6, 0] : [0];
+      model.steps[3].s[i] = CHORDS[i] ? [CHORDS[i], v, 20, 0] : [0];
+    }
+    model.steps.forEach(p => p.len = 16);
+  }
+
+  function fire() {
+    for(let t = 0; t < 4; t++) {
+      const st = model.steps[t].s[model.step % 16];
+      if(!st[0]) continue;
+      if(t === 0) { for(let l = 0; l < 8; l++) if(st[0] & (1 << l)) hit(0, 36 + l, st[1] / 127); }
+      else hit(t, st[0], st[1] / 127);
+    }
+  }
+
+  return {
+    start() { model.live = false; model.name = 'DEMO'; model.cursor = -1; load(); },
+    tick(dt) {
+      for(let k = 0; k < 4; k++) vals[k] += (targets[k] - vals[k]) * Math.min(1, dt * 3);
+      const pages = pagesOf(model.track), pg = pages[Math.min(model.page, pages.length - 1)];
+      model.page4 = { title: pg[0], items: pg[1].map((n, k) => ({ name: n === 'resonance' ? 'RES' : n.toUpperCase(), norm: vals[k], text: String(Math.round(vals[k] * 100)) })) };
+      if(!model.playing) return;
+      phase += dt / (60 / model.bpm / 4);
+      while(phase >= 1 || model.step < 0) {
+        phase = model.step < 0 ? 0 : phase - 1;
+        model.step = model.step + 1;
+        if(model.step % 16 === 0 && model.step > 0) {
+          bars++;
+          if(bars % 2 === 0) { model.track = (model.track + 1) % 4; model.page = (model.page + 1) % pagesOf(model.track).length; targets = targets.map(() => 0.1 + Math.random() * 0.8); }
+          model.pat = model.pat.map(() => Math.floor(bars / 4) % 8);
+        }
+        fire();
+      }
+      model.stepPhase = phase;
+    },
+    key(e) {
+      if(e.code === 'Space') { model.playing = !model.playing; if(!model.playing) model.step = -1; }
+      else if(e.key >= '1' && e.key <= '4') model.track = +e.key - 1;
+      else if(e.code === 'Tab') model.page = (model.page + 1) % pagesOf(model.track).length;
+    },
+  };
+})();
+
+// ------------------------------------------------------------------ the Rodeo, over Web MIDI
+
+const rodeo = (() => {
+  const HEADER = [0xF0, 0x7D, 0x52, 0x44, 0x02];
+  let input = null, output = null, lastStream = 0, rev = [-1, -1, -1, -1], pulses = 0, playing = false, lastPulseAt = 0, pulseGap = 0.02;
+
+  const send = (cmd, data = []) => output && output.send([...HEADER, cmd, ...data, 0xF7]);
+
+  function sysex(d) {
+    for(let i = 0; i < 4; i++) if(d[i] !== HEADER[i]) return;
+    const cmd = d[5];
+    let body;
+    try { body = JSON.parse(String.fromCharCode(...d.slice(6, d.length - 1))); } catch(_) { return; }
+    if(cmd === 0x41) {                         // hello
+      params = {};
+      for(const p of body.params) params[p.key] = p;
+      model.name = 'LIVE';
+      send(0x23);                               // the kits
+      send(0x03, [1]);                          // the state, as it changes
+      lastStream = performance.now();
+      send(0x02);
+    } else if(cmd === 0x42) {                  // state
+      values = body.p;
+      model.bpm = values.tempo ?? model.bpm;
+      model.track = values.track ?? model.track;
+      model.page = values.page ?? model.page;
+      model.rec = !!body.rec;
+      model.cursor = body.cur ?? -1;
+      model.lane = body.lane ?? 0;
+      model.mute = body.mute ?? 0;
+      model.kit = body.kit || '';
+      if(body.pat) {
+        for(let t = 0; t < 4; t++)
+          if(body.pat[t] !== model.pat[t] || body.rev[t] !== rev[t]) send(0x20, [t, body.pat[t]]);
+        model.pat = body.pat;
+        rev = body.rev;
+      }
+      model.next = body.next || model.next;
+      if(!body.play && playing) { playing = false; model.playing = false; model.step = -1; }
+    } else if(cmd === 0x60 || cmd === 0x61 || cmd === 0x62) { // a pattern
+      if(body.n === model.pat[body.t]) model.steps[body.t] = { len: body.len, s: body.s };
+    } else if(cmd === 0x63) {
+      kits = body.kits;
+    }
+  }
+
+  function message(e) {
+    const d = e.data, s = d[0];
+    if(s === 0xF0) return sysex(d);
+    if(s === 0xF8) {                            // clock: 6 a step
+      const now = performance.now();
+      if(lastPulseAt) pulseGap = pulseGap * 0.9 + 0.1 * Math.min(0.2, (now - lastPulseAt) / 1000);
+      lastPulseAt = now;
+      if(!playing) return;
+      if(pulses % 6 === 0) model.step = pulses / 6;
+      pulses++;
+      return;
+    }
+    if(s === 0xFA || s === 0xFB) { playing = true; model.playing = true; pulses = 0; model.step = -1; return; }
+    if(s === 0xFC) { playing = false; model.playing = false; model.step = -1; return; }
+    const kind = s & 0xF0, ch = s & 0x0F;
+    if(kind === 0x90 && d[2] > 0 && ch < 4) hit(ch, d[1], d[2] / 127);
+  }
+
+  return {
+    async connect() {
+      if(!navigator.requestMIDIAccess) return false;
+      let access;
+      try { access = await navigator.requestMIDIAccess({ sysex: true }); } catch(_) { return false; }
+      const pick = ports => [...ports.values()].find(p => /groovebox/i.test(p.name)) || [...ports.values()].find(p => /rodeo/i.test(p.name));
+      const attach = () => {
+        const i = pick(access.inputs), o = pick(access.outputs);
+        if(i && o && (i !== input || o !== output)) {
+          if(input) input.onmidimessage = null;
+          input = i; output = o;
+          input.onmidimessage = message;
+          model.live = true;
+          model.playing = false; model.step = -1; playing = false;
+          send(0x01);
+        } else if(!i || !o) {
+          if(model.live) { model.live = false; input = output = null; demo.start(); }
+        }
+      };
+      access.onstatechange = attach;
+      attach();
+      return true;
+    },
+    tick() {
+      if(!model.live) return;
+      const now = performance.now();
+      if(now - lastStream > 2000) { send(0x03, [1]); lastStream = now; } // a stream lasts 5 s
+      model.page4 = livePage();
+      model.stepPhase = playing && lastPulseAt ? Math.min(1, ((pulses - 1) % 6 + (now - lastPulseAt) / 1000 / pulseGap) / 6) : 0;
+    },
+    key(e) {
+      const set = (key, v) => { const p = params[key]; if(p) send(0x04, [p.id, (v - p.min) & 0x7F, ((v - p.min) >> 7) & 0x7F]); };
+      if(e.code === 'Space') send(0x26, [model.playing ? 0 : 1]);
+      else if(e.key >= '1' && e.key <= '4') set('track', +e.key - 1);
+      else if(e.code === 'Tab') set('page', (model.page + 1) % pagesOf(model.track).length);
+      else if(e.key === 'r' || e.key === 'R') send(0x26, [model.rec ? 2 : 3]);
+    },
+  };
+})();
+
+// ------------------------------------------------------------------ drawing helpers
+
+const ctx = document.getElementById('screen').getContext('2d');
+const FONT = 'ui-monospace, "SF Mono", "JetBrains Mono", "DejaVu Sans Mono", monospace';
+
+function text(s, x, y, size, color, align = 'left', weight = 500, spacing = 0) {
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'alphabetic';
+  if('letterSpacing' in ctx) ctx.letterSpacing = `${spacing}px`;
+  ctx.fillText(s, x, y);
+  if('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+}
+function poly(cx, cy, r, n, a) {
+  ctx.beginPath();
+  for(let k = 0; k <= n; k++) {
+    const ang = a + k * Math.PI * 2 / n;
+    ctx.lineTo(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r);
+  }
+}
+function stroke(color, width = 2) { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(); }
+
+// ------------------------------------------------------------------ world layers
+
+function drawStars() {
+  for(const s of stars) {
+    const tw = 0.35 + 0.35 * Math.sin(clock * s.s + s.p) + 0.3 * Math.min(1, energy[3]);
+    ctx.fillStyle = tint(3, tw * 0.7);
+    ctx.fillRect(s.x, s.y, 2, 2);
+  }
+}
+
+function drawMoon() {
+  const cx = 700, cy = 236, r = 50;
+  const e = Math.min(1, energy[3]);
+  for(let k = 0; k < 4; k++) {
+    const rr = r + 16 + k * 13 + halo * 14 * (k + 1) * 0.5;
+    ctx.beginPath();
+    const gap = 0.6 + k * 0.25;
+    ctx.arc(cx, cy, rr, -Math.PI / 2 + gap + clock * 0.05 * (k % 2 ? -1 : 1), Math.PI * 1.5 - gap + clock * 0.05 * (k % 2 ? -1 : 1));
+    stroke(tint(3, 0.55 - k * 0.11 + halo * 0.3), 2);
+  }
+  ctx.fillStyle = tint(3, 0.85 + 0.15 * e);
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = BG;
+  ctx.beginPath(); ctx.arc(cx - 26 - 6 * Math.sin(clock * 0.3), cy - 6, r * 0.92, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawContours() {
+  const base = WORLD.y + WORLD.h - 8;
+  const N = 6;
+  for(let c = N - 1; c >= 0; c--) {
+    ctx.beginPath();
+    for(let x = WORLD.x; x <= WORLD.x + WORLD.w; x += 8) {
+      let h = 14 + 8 * Math.sin(x * 0.012 + clock * 0.4) + 6 * Math.sin(x * 0.031 - clock * 0.25);
+      for(const hl of hills) h += hl.h * Math.exp(-Math.pow((x - hl.x) / hl.w, 2));
+      const y = base - Math.max(0, h - c * 11) * (1 - c * 0.06) - c * 3;
+      if(x === WORLD.x) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    stroke(tint(1, 0.9 - c * 0.14), c === 0 ? 3 : 2);
+  }
+}
+
+function drawCluster(dt) {
+  clusterPunch *= Math.pow(0.02, dt);
+  const e = Math.min(1, energy[0]);
+  for(const s of cluster) {
+    const sc = 1 + 0.12 * clusterPunch;
+    const a = s.spin * clock + (s.kind === 'tri' ? clusterTurn * 0.4 : 0);
+    const r = s.r * sc;
+    for(const [off, alpha] of [[5, 0.25], [0, 0.9]]) {
+      const x = s.x + off, y = s.y - off;
+      if(s.kind === 'circle') { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); }
+      else if(s.kind === 'square') poly(x, y, r * 1.2, 4, a + Math.PI / 4);
+      else if(s.kind === 'tri') poly(x, y, r * 1.2, 3, a - Math.PI / 2);
+      else if(s.kind === 'dot') { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); }
+      else {
+        ctx.beginPath();
+        for(let k = 0; k < 3; k++) ctx.rect(x - r, y - r * 0.7 + k * r * 0.6, r * 2, r * 0.32);
+      }
+      stroke(tint(0, alpha * (0.6 + 0.4 * e)), off ? 1.5 : 2.5);
+    }
+  }
+  sparks = sparks.filter(sp => (sp.life += dt) < sp.max);
+  for(const sp of sparks) {
+    const a = 1 - sp.life / sp.max, r = sp.r * (0.6 + 0.6 * sp.life / sp.max);
+    ctx.beginPath();
+    for(let k = 0; k < 4; k++) {
+      const ang = k * Math.PI / 4;
+      ctx.moveTo(sp.x - Math.cos(ang) * r, sp.y - Math.sin(ang) * r);
+      ctx.lineTo(sp.x + Math.cos(ang) * r, sp.y + Math.sin(ang) * r);
+    }
+    stroke(tint(0, a), 1.5);
+  }
+}
+
+function drawSwimmer(dt) {
+  swim.tx = WORLD.x + WORLD.w * (0.45 + 0.2 * Math.sin(clock * 0.9));
+  swim.x += (swim.tx - swim.x) * Math.min(1, dt * 3);
+  swim.y += (swim.ty - swim.y) * Math.min(1, dt * 4);
+  const wig = Math.sin(clock * 7) * 3;
+  swim.trail.unshift({ x: swim.x, y: swim.y + wig });
+  if(swim.trail.length > 40) swim.trail.pop();
+  const e = Math.min(1, energy[2]);
+  for(let k = swim.trail.length - 1; k >= 0; k -= 3) {
+    const p = swim.trail[k], f = 1 - k / swim.trail.length;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 2 + 11 * f * f, 0, Math.PI * 2);
+    stroke(tint(2, 0.15 + 0.75 * f), 2);
+  }
+  const h = swim.trail[0];
+  ctx.fillStyle = tint(2, 0.9);
+  ctx.beginPath(); ctx.arc(h.x, h.y, 5 + 3 * e, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawRings(dt) {
+  rings = rings.filter(r => (r.life += dt) < r.max);
+  for(const r of rings) {
+    const f = r.life / r.max, a = (1 - f) * (1 - f);
+    const rad = r.r + r.v * r.life;
+    if(r.kind === 'tri') poly(r.x, r.y, rad * 1.2, 3, r.a - Math.PI / 2 + f * 1.2);
+    else { ctx.beginPath(); ctx.arc(r.x, r.y, rad, 0, Math.PI * 2); }
+    stroke(tint(r.t, a * 0.9), 2);
+  }
+}
+
+function drawWorld(dt) {
+  ctx.save();
+  ctx.beginPath(); ctx.rect(WORLD.x, WORLD.y, WORLD.w, WORLD.h); ctx.clip();
+  drawStars();
+  drawMoon();
+  drawContours();
+  drawCluster(dt);
+  drawRings(dt);
+  drawSwimmer(dt);
+  ctx.restore();
+  for(const hl of hills) hl.h *= Math.pow(0.35, dt);
+  hills = hills.filter(hl => hl.h > 1);
+  halo *= Math.pow(0.15, dt);
+}
+
+// ------------------------------------------------------------------ top bar
+
+function drawTop() {
+  text('RODEO', 40, 58, 22, INK, 'left', 700, 6);
+  text('GROOVEBOX', 152, 58, 22, DIM, 'left', 700, 6);
+
+  const x = 420;
+  ctx.beginPath();
+  if(model.playing) { ctx.moveTo(x, 40); ctx.lineTo(x + 16, 50); ctx.lineTo(x, 60); ctx.closePath(); }
+  else { ctx.rect(x, 41, 5, 18); ctx.rect(x + 10, 41, 5, 18); }
+  stroke(INK, 2);
+  text(String(model.bpm), x + 34, 58, 26, INK, 'left', 600);
+  text('BPM', x + 88, 58, 14, DIM, 'left', 600, 2);
+
+  // the selected track's patterns: playing outlined, queued dashed
+  const letters = 'ABCDEFGH', t = model.track;
+  for(let k = 0; k < 8; k++) {
+    const px = x + 150 + k * 30, on = k === model.pat[t], queued = k === model.next[t];
+    if(on || queued) {
+      ctx.beginPath(); ctx.rect(px - 10, 36, 22, 28);
+      if(queued) ctx.setLineDash([3, 3]);
+      stroke(on ? TRACKS[t].color : INK, 2);
+      ctx.setLineDash([]);
+    }
+    text(letters[k], px + 1, 57, 16, on ? TRACKS[t].color : DIM, 'center', 600);
+  }
+
+  // beats
+  const beat = model.step >= 0 ? Math.floor((model.step % 16) / 4) : -1;
+  for(let b = 0; b < 4; b++) {
+    const on = model.playing && beat === b;
+    ctx.fillStyle = on ? INK : FAINT;
+    ctx.fillRect(x + 410 + b * 18, on ? 40 : 46, 10, on ? 18 : 8);
+  }
+
+  // record, and where the screen gets its data
+  if(model.rec) {
+    ctx.beginPath(); ctx.arc(x + 506, 50, 7, 0, Math.PI * 2);
+    ctx.fillStyle = INK; ctx.fill();
+    text('REC', x + 520, 56, 14, INK, 'left', 700, 2);
+  }
+  text(model.name, W - 40, 56, 13, model.live ? INK : DIM, 'right', 600, 3);
+}
+
+// ------------------------------------------------------------------ the sequencer
+
+const SEQ = { x: 40, y: 488, rowH: 50, stepX: 160, stepW: 36, gap: 7 };
+const stepX = i => SEQ.stepX + i * (SEQ.stepW + SEQ.gap) + Math.floor(i / 4) * 10;
+
+function drawSequencer(dt) {
+  for(let t = 0; t < 4; t++) {
+    const y = SEQ.y + t * SEQ.rowH;
+    const sel = t === model.track, muted = model.mute & (1 << t);
+    const p = model.steps[t];
+    text(TRACKS[t].name, SEQ.x, y + 27, 15, muted ? FAINT : sel ? TRACKS[t].color : DIM, 'left', 700, 3);
+    if(sel) { ctx.fillStyle = TRACKS[t].color; ctx.fillRect(SEQ.x, y + 34, 22, 2); }
+    if(muted) { ctx.fillStyle = DIM; ctx.fillRect(SEQ.x, y + 22, 72, 1.5); }
+    ctx.fillStyle = tint(t, 0.8);
+    ctx.fillRect(SEQ.x + 100, y + 18, 3, 12 * Math.min(1, energy[t]) + 1);
+
+    const here = model.step >= 0 ? model.step % p.len : -1;
+    for(let i = 0; i < STEPS; i++) {
+      const x = stepX(i), st = p.s[i] || [0], on = st[0] > 0 && i < p.len;
+      const f = flash[t][i];
+      const size = SEQ.stepW - 6 + 6 * f;
+      const cx = x + SEQ.stepW / 2, cy = y + 22;
+      const bx = cx - size / 2, by = cy - size / 2 + 4, bw = size, bh = size - 8;
+      const a = muted ? 0.35 : 1;
+      ctx.beginPath(); ctx.rect(bx, by, bw, bh);
+      if(i >= p.len) {
+        stroke(tint(t, 0.06), 1);
+      } else if(on) {
+        stroke(tint(t, a), 2);
+        const vh = (bh - 8) * (0.3 + 0.7 * (st[1] || 100) / 127);
+        ctx.fillStyle = tint(t, a);
+        ctx.fillRect(bx + 4, by + bh - 4 - vh, bw - 8, vh);
+        if(f > 0.05) { ctx.fillStyle = tint(t, f * a); ctx.fillRect(bx, by, bw, bh); }
+        if(st[3] & 1) { ctx.fillStyle = INK; ctx.fillRect(bx + bw / 2 - 2, by - 6, 4, 3); }  // accent
+        if((st[3] & 2) && t !== 0) { ctx.fillStyle = tint(t, a); ctx.fillRect(bx + bw, by + bh / 2 - 1, SEQ.gap + 4, 2); } // tie
+      } else {
+        stroke(model.playing && i === here ? tint(t, 0.6) : tint(t, 0.18), 1.5);
+      }
+      // the drum lane the cursor is on: a dot where it hits
+      if(t === 0 && sel && model.live && (st[0] & (1 << model.lane))) {
+        ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(cx, by + bh + 6, 2.5, 0, Math.PI * 2); ctx.fill();
+      }
+      flash[t][i] *= Math.pow(0.03, dt);
+    }
+    // the playhead: a line under the step playing
+    if(model.playing && here >= 0) {
+      ctx.fillStyle = tint(t, 0.9);
+      ctx.fillRect(stepX(here) + 4, y + 42, SEQ.stepW - 8, 2);
+    }
+  }
+  // the panel's step cursor, on the selected track
+  if(model.live && model.cursor >= 0) {
+    const y = SEQ.y + model.track * SEQ.rowH, x = stepX(model.cursor);
+    ctx.beginPath(); ctx.rect(x - 3, y + 2, SEQ.stepW + 6, 38);
+    stroke(INK, 1.5);
+    if(model.track === 0) text(`LANE ${model.lane + 1}`, SEQ.x + 100, y + 46, 10, DIM, 'right', 600, 1);
+  }
+}
+
+// ------------------------------------------------------------------ the track's page
+
+function drawGraph(x, y, w, h, t, title, items) {
+  const e = Math.min(1, energy[t]);
+  const v = k => items[k] ? items[k].norm : 0;
+  ctx.beginPath(); ctx.moveTo(x, y + h); ctx.lineTo(x + w, y + h); stroke(FAINT, 1.5);
+  ctx.beginPath();
+  if(title === 'ENVELOPE') {
+    const [a, d, s, r] = [v(0), v(1), v(2), v(3)];
+    const xa = x + 10 + a * 70, xd = xa + 20 + d * 80, xs = xd + 60, xr = Math.min(x + w - 8, xs + 20 + r * 100);
+    const top = y + 10, sy = y + h - (h - 10) * s;
+    ctx.moveTo(x, y + h); ctx.quadraticCurveTo((x + xa) / 2, top + 20, xa, top);
+    ctx.quadraticCurveTo(xa + (xd - xa) * 0.3, sy, xd, sy); ctx.lineTo(xs, sy);
+    ctx.quadraticCurveTo(xs + (xr - xs) * 0.25, y + h, xr, y + h);
+  } else if(title === 'FILTER') {
+    const fc = 0.08 + 0.8 * Math.min(1, v(0) + 0.08 * e), res = v(1);
+    for(let i = 0; i <= 90; i++) {
+      const f = i / 90, bump = res * 0.45 * Math.exp(-Math.pow((f - fc) / 0.045, 2));
+      const g = (f < fc ? 0.55 : Math.max(0, 0.55 * (1 - (f - fc) / (1 - fc + 0.12) * 1.7))) + bump;
+      const px = x + f * w, py = y + h - g * (h - 16);
+      if(i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+    }
+  } else if(title === 'KIT') {
+    // a hit: a fast rise and the decay the page sets, tuned by its wobble
+    const dec = 0.1 + 0.9 * v(2), tune = v(1);
+    for(let i = 0; i <= 120; i++) {
+      const f = i / 120, env = Math.exp(-f / (0.08 + 0.5 * dec)) * Math.min(1, f * 40);
+      const px = x + f * w, py = y + h / 2 - env * Math.sin(f * (20 + 60 * tune) + clock * 2) * (h / 2 - 10) * (0.7 + 0.3 * e);
+      if(i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+    }
+  } else {
+    const shape = v(0);
+    for(let i = 0; i <= 120; i++) {
+      const p = (i / 120) * 2 + clock * 0.3, ph = p - Math.floor(p);
+      const saw = 1 - 2 * ph, sq = ph < 0.5 ? 1 : -1, sine = Math.sin(ph * Math.PI * 2);
+      const val = shape < 0.5 ? sine + (saw - sine) * shape * 2 : saw + (sq - saw) * (shape - 0.5) * 2;
+      const px = x + (i / 120) * w, py = y + h / 2 - val * (h / 2 - 10) * (0.75 + 0.25 * e);
+      if(i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+    }
+  }
+  stroke(TRACKS[t].color, 2.5);
+}
+
+const shown = [0, 0, 0, 0];   // the sliders, easing to their values
+
+function drawPage(dt) {
+  const x = 900, y = 96, w = 340;
+  const t = model.track, col = TRACKS[t].color, pg = model.page4;
+  if(!pg) return;
+  text(TRACKS[t].name, x, y + 34, 40, col, 'left', 700, 4);
+  text(pg.title, x + w, y + 34, 15, DIM, 'right', 600, 3);
+  if(t === 0 && model.live && model.kit) text(model.kit.toUpperCase().slice(0, 18), x, y + 56, 12, DIM, 'left', 600, 2);
+  drawGraph(x, y + 60, w, 130, t, pg.title, pg.items);
+
+  for(let k = 0; k < 4; k++) {
+    const it = pg.items[k];
+    if(!it) continue;
+    shown[k] += (it.norm - shown[k]) * Math.min(1, dt * 10);
+    const sx = x + 30 + k * 88, top = y + 230, bot = y + 380;
+    for(let m = 0; m <= 8; m++) {
+      const my = bot - (bot - top) * m / 8;
+      ctx.fillStyle = '#34313f'; ctx.fillRect(sx - 7, my - 1, 14, 2);
+    }
+    const vy = bot - (bot - top) * shown[k];
+    ctx.fillStyle = tint(t, 0.45); ctx.fillRect(sx - 2, vy, 4, bot - vy);
+    ctx.fillStyle = col; ctx.fillRect(sx - 18, vy - 3, 36, 6);
+    text(it.text, sx, bot + 44, it.text.length > 4 ? 18 : 26, INK, 'center', 600);
+    text(it.name, sx, bot + 68, 13, DIM, 'center', 600, 2);
+  }
+}
+
+// ------------------------------------------------------------------ the loop
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now; clock += dt;
+  if(model.live) rodeo.tick(); else demo.tick(dt);
+  for(let t = 0; t < 4; t++) energy[t] *= Math.pow(0.05, dt);
+
+  ctx.fillStyle = BG; ctx.fillRect(0, 0, W, H);
+  drawTop();
+  drawWorld(dt);
+  drawSequencer(dt);
+  drawPage(dt);
+  requestAnimationFrame(frame);
+}
+
+function fit() {
+  const s = Math.min(window.innerWidth / W, window.innerHeight / H);
+  const c = document.getElementById('screen');
+  c.style.width = `${Math.floor(W * s)}px`; c.style.height = `${Math.floor(H * s)}px`;
+}
+window.addEventListener('resize', fit); fit();
+window.addEventListener('keydown', e => {
+  if(e.code === 'Space' || e.code === 'Tab') e.preventDefault();
+  (model.live ? rodeo : demo).key(e);
+});
+
+demo.start();
+rodeo.connect();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

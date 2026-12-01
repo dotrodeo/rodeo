@@ -20,6 +20,7 @@ page is what the firmware does now, and how to try it.
 | Sound: rodeo-demo's synth as four engines (`synth.*`, `sound.*`) | Built; the render test passes (`tests/render_test.cpp`): the mix at about −19 dBFS RMS, peaks near 0.75, every track sounding, no NaN under random settings |
 | Panel, TRS MIDI, clock in and out, the host protocol, save and load | Built, and compiles for Rev B (181 KB); **not yet run on a Rodeo** |
 | `tools/protocol_test.py` | Written; needs a Rodeo |
+| The screen, in a browser (`screen-web/`) | Built 2026-12-01: the approved look drawn from the Rodeo over Web MIDI; checked in headless Chrome against a fake Rodeo |
 | The Pi's screen | Not started (the plan's steps 2 and 6) |
 
 ## The tracks
@@ -107,6 +108,18 @@ make flash           # build, reboot the Rodeo into its bootloader, flash, then 
 6. **Save:** hold E4 for a second, power off and on: it comes back as it was.
 7. **MIDI out:** in a DAW (or `protocol_test.py --watch`), the Rodeo's MIDI port
    shows notes on channels 1–4 and clock at the tempo.
+
+## The screen in a browser
+
+```sh
+instruments/rodeo-groovebox/screen-web/serve.sh   # then http://localhost:5174 in Chrome
+```
+
+With the Rodeo plugged into the Mac, Chrome asks once for MIDI, then the top right says
+LIVE: the real patterns, the playhead from MIDI clock, the step cursor, the selected
+track's page and its four values, mutes, the queued pattern and REC. Without a Rodeo
+it plays the prototype's demo (DEMO). Keys: space plays and stops, 1–4 select a
+track, Tab the next page, R record.
 
 To watch for: CPU (the serial `s`; rodeo-demo's eight voices were about 70 %), and USB
 underruns while the card saves.
