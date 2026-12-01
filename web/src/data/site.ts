@@ -45,7 +45,7 @@ export type Rev = 'A' | 'B' | 'A+B';
  * not when Gerbers are uploaded: the Rev-B boards were uploaded on 2026-10-16 and
  * ordered on 2026-10-18, and only the order moved them to `at-fab`. It still is not
  * `shipped`: the line between "we have had this made" and "we have held this
- * and measured it" is the single most important thing a crowdfunding page has
+ * and measured it" is the single most important thing a pre-launch page has
  * to get right.
  *
  * `built` is that line. The first run arrived on 2026-10-28 and bring-up found

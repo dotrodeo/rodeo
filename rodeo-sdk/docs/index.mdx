@@ -45,18 +45,29 @@ hardware and what has not; the plan and its bring-up table are
   tested on a bare Seed wired to itself.
 - **[The Rev B pin map](/sdk/guides/board/).** `board.h` names every pin by what
   it is wired to, and host tests check it against libDaisy's own pin table.
-- **[Toolchain and template](/sdk/install/).** Building, flashing and starting an
-  app have not changed.
+- **[Talking to a computer](/sdk/guides/host/).** A firmware describes its
+  parameters in a table, and the host protocol shows them, its satellites and
+  every control's reading to a computer over USB-MIDI. `tools/rodeo-console`
+  builds its panel in the browser from that description, for a firmware it has
+  never seen. It has run on a Rev B board with four satellites.
+- **[Flashing](/sdk/guides/flashing/) over the panel USB-C.** `make flash` in any
+  firmware's folder builds, reboots the board into the Daisy bootloader, flashes,
+  and checks it came back. The USB-C reconnects by itself after the computer
+  sleeps.
+- **[Toolchain and template](/sdk/install/).** Building with the Arm toolchain,
+  and starting an app from the template, work as they always did.
 
 ## What is still being written
 
-USB as a library rather than an example, and the guide pages for the drivers
-that landed during bring-up. The battery gauge has a driver and host tests but
-has never answered with a real number: the cell on our board was plugged in
-backwards and took the gauge with it.
+The guide pages for audio, USB, the SD card and the battery, whose drivers
+landed during bring-up and are used by the examples, but are not yet written up
+for an app to follow. The battery gauge has a driver and host tests but has never
+answered with a real number: the cell on our board was plugged in backwards and
+took the gauge with it.
 
-Each of these gets its page here when its code lands. `rodeo-demo` is the first
-instrument being written against this SDK; rodeo-002 moves onto it after.
+Each of these gets its page here when it is ready. `rodeo-demo`, a synth, is the
+first instrument written on this SDK and runs on a Rev B board; rodeo-002 moves
+onto it after.
 
 ## How it is put together
 

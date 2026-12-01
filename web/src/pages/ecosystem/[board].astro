@@ -26,11 +26,51 @@ interface Props {
 
 const { board } = Astro.props;
 
+// Every board's files are in the public repository, in the same places: the
+// KiCad project in hardware/<slug>/, and JLC's fab files, made by
+// tools/kicad/jlc_fab.py, in its jlcpcb/production_files/.
+const REPO = 'https://github.com/dotrodeo/rodeo';
+const dir = `hardware/${board.slug}`;
+const kicad = board.kicad ?? board.slug;
+const fab = `${dir}/jlcpcb/production_files`;
 const files = [
-  { ext: '.kicad_pro', name: 'KiCad project', note: 'Schematic, layout, footprints.' },
-  { ext: '.zip', name: 'Gerbers', note: 'Fab-ready, plus drill maps.' },
-  { ext: '.csv', name: 'BOM + CPL', note: 'Parts and placements.' },
-  { ext: 'src', name: 'Firmware', note: 'Where the board has its own.' },
+  {
+    ext: '.kicad_pro',
+    name: 'KiCad project',
+    note: 'Schematic, layout and footprints.',
+    href: `${REPO}/tree/main/${dir}`,
+  },
+  {
+    ext: '.kicad_sch',
+    name: 'Schematic',
+    note: 'Open it in KiCad, or read it on GitHub.',
+    href: `${REPO}/blob/main/${dir}/${kicad}.kicad_sch`,
+  },
+  {
+    ext: '.zip',
+    name: 'Gerbers',
+    note: 'Fab-ready, with the drill files.',
+    href: `${REPO}/blob/main/${fab}/GERBER-${kicad}.zip`,
+  },
+  {
+    ext: '.csv',
+    name: 'BOM + CPL',
+    note: 'Parts with LCSC numbers, and placements.',
+    href: `${REPO}/tree/main/${fab}`,
+  },
+  board.firmware
+    ? {
+        ext: 'src',
+        name: 'Firmware',
+        note: board.kind === 'satellite' ? 'One image for every satellite.' : 'The SDK it runs.',
+        href: `${REPO}/tree/main/${board.firmware}`,
+      }
+    : {
+        ext: 'src',
+        name: 'Firmware',
+        note: 'None: this board has no microcontroller.',
+        href: undefined,
+      },
 ];
 
 const others = boards.filter((b) => b.slug !== board.slug);
@@ -46,9 +86,9 @@ const others = boards.filter((b) => b.slug !== board.slug);
 
     <section class="flex flex-col gap-10 pt-8 lg:flex-row lg:gap-14">
       {
-        /* Nothing here has been fabricated, so nothing has a photograph yet:
-           a board shows its CAD render, or failing that the placeholder draws
-           its real outline. */
+        /* No Rev-B board has been photographed yet, built or not: a board
+           shows its CAD render, or failing that the placeholder draws its
+           real outline. */
         board.shot ? (
           <div class="lg:w-[44%] lg:shrink-0">
             <BoardFigure
@@ -139,16 +179,22 @@ const others = boards.filter((b) => b.slug !== board.slug);
         Nothing here sits behind a sign-up. Fork a satellite, respin it, and the host still
         reads it.
       </p>
-      <ul class="m-0 grid list-none gap-5 p-0 sm:grid-cols-2 lg:grid-cols-4">
+      <ul class="m-0 grid list-none gap-5 p-0 sm:grid-cols-2 lg:grid-cols-5">
         {
           files.map((f) => (
             <li class="flex flex-col gap-1.5 border border-rule bg-field-raised p-5">
               <span class="font-mono text-[12px] text-cyan">{f.ext}</span>
               <span class="display text-[17px] normal-case">{f.name}</span>
               <span class="copy-tech text-[13.5px]">{f.note}</span>
-              <span class="mt-2 font-mono text-[11.5px] text-hardware">
-                link pending the public repo
-              </span>
+              {f.href && (
+                <a
+                  href={f.href}
+                  aria-label={`${board.name} ${f.name} on GitHub`}
+                  class="mt-2 font-mono text-[11.5px] text-yellow"
+                >
+                  on GitHub
+                </a>
+              )}
             </li>
           ))
         }

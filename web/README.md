@@ -1,7 +1,8 @@
 # web/ — the Rodeo website
 
-**The site is not built yet.** This directory currently holds the discovery and planning
-output only. No `package.json`, no dependencies, no deploy.
+The source of <https://rodeooh.rodeo>: an Astro site that deploys on every push to
+`main` that touches `web/`, so changes go through a pull request. The planning documents
+it was built from are below.
 
 ## What's here
 
@@ -35,7 +36,7 @@ Dark mode only.
 
 1. Read [`WEB_ROADMAP.md`](https://github.com/dotrodeo/rodeo-internal/blob/main/web/docs/WEB_ROADMAP.md) in `rodeo-internal` and clear phase 0.
 2. Read [`../planning/WEB_CLAIMS_AUDIT.md`](../planning/WEB_CLAIMS_AUDIT.md). Product copy is not
-   freehand: every spec statement renders from `src/data/specs.ts` and carries a status.
+   freehand: every spec statement renders from `src/data/boards.ts` and carries a status.
 3. Transcribe [`../planning/WEB_BRAND.md`](../planning/WEB_BRAND.md) into the token layer rather than
    re-deciding it.
 
@@ -108,8 +109,8 @@ dishonesty as an unlabelled board revision.
 
 Photographed so far, all Rev-A: `rodeo-motherboard` (front, back, two detail shots) and
 `rodeo-encoder-hub` (front, back). Renders: every Rev-B board (three views each, until
-they come back from the fab and can be photographed), and the Rev-A potentiometer,
-encoder and button.
+it is photographed; the built ones are back from the fab but not yet shot), and the
+Rev-A potentiometer.
 
 Importing new photos — re-encoding also strips any EXIF, which phone photos can carry:
 

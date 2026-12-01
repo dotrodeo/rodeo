@@ -35,15 +35,17 @@ motherboard.
   <LinkCard
     title="Mechanical"
     href="/docs/mechanical/"
-    description="Board outlines, the 25 mm panel grid, and how boards mount inside an enclosure."
+    description="Board outlines, the 25 mm panel grid, the rear panels, and two printable enclosures."
   />
 </CardGrid>
 
 ## What is not here yet
 
-The firmware side lives in [rodeo-sdk](/sdk/). Enclosure drawings and a panel
-template are still to be written. So is a bring-up guide, which no longer waits
-on hardware — it waits on someone writing down what the last fortnight taught.
+The firmware side lives in [rodeo-sdk](/sdk/). The rear panels and two printable
+enclosures are on the [mechanical](/docs/mechanical/) page; a general template for
+drilling a top panel is still to be written. So is a bring-up guide for a board
+you have built yourself. Until then, the bring-up table in
+`planning/REV_B_PLAN.md` is the record of what was tested and how.
 
 ## The sources
 
@@ -53,3 +55,5 @@ These pages summarise documents in the repository, which stay authoritative:
 |---|---|
 | `hardware/rodeo-motherboard/docs/rev-b.md` | The motherboard: every decision, with the reasoning and what still needs bench work |
 | `hardware/rodeo-motherboard/docs/RODEO_SATELLITE_CHAIN_CONTRACT.md` | The satellite chain, in full: framing, discovery, commands, fault codes, timing |
+| `hardware/mounting/README.md`, `hardware/panels/README.md` | The printed mounting parts and the rear panels |
+| `enclosures/*/README.md` | The two enclosures: printing, hardware, fit and assembly |
