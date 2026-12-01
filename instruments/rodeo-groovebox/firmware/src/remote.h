@@ -1,0 +1,49 @@
+// rodeo-groovebox over MIDI: its side of the SDK's host protocol (host.h), and
+// the MIDI the sequencer sends out.
+//
+// The protocol: the parameter table (params.h), the state's own fields, and the
+// firmware's commands for pattern data (planning/RODEO_GROOVEBOX_PLAN.md, "The
+// link"):
+//
+//   20 pattern     track, pattern                        -> 60 the pattern
+//   21 set step    track, pattern, step, note low 7 bits, note high bit,
+//                  velocity, gate, flags                 -> 61 the pattern
+//   22 pattern op  track, pattern, op, argument: 0 clear, 1 copy to the
+//                  argument, 2 shift earlier, 3 shift later, 4 length
+//                                                        -> 62 the pattern
+//   23 kits        none                                  -> 63 the kits on the card
+//   24 save        slot 1..8                             -> 64 {"ok":1} or an error
+//   25 load        slot 1..8                             -> 65 {"ok":1} or an error
+//   26 transport   0 stop, 1 play, 2 record off, 3 record on   (no reply: see the state)
+//
+// A pattern is {"t":1,"n":0,"rev":3,"len":16,"s":[[36,100,4,0],[0],...]}: each step
+// note, velocity, gate (eighths of a step), flags (1 accent, 2 tie), or [0] when
+// empty. The drum track's note is the bitmask of its eight lanes.
+//
+// The MIDI out: what the sequencer plays, as notes on channels 1-4 (a track
+// each), and MIDI clock, Start and Stop. Queued by the audio callback (Note*,
+// Clock, ...), sent by Task() over USB and, with the mirror setting on, the TRS
+// jack. Notes never go out in the middle of one of the protocol's SysEx
+// messages; clock may, as MIDI allows.
+#pragma once
+#include <stdint.h>
+#include "sat_chain.h"
+#include "seq.h"
+
+namespace remote
+{
+void Init(void (*say)(const char*), seq::Sequencer& s, const rodeo::SatChain& chain);
+
+/** A USB-MIDI packet: true if it was the protocol's (SysEx). */
+bool Packet(const uint8_t packet[4]);
+
+/** From the audio callback: one MIDI message to send (status, two data bytes). */
+void Queue(uint8_t status, uint8_t d1 = 0, uint8_t d2 = 0);
+
+/** From the main loop: the protocol, and the queued MIDI out. `trs` sends a
+ *  message on the TRS jack (when mirroring), or null. */
+void Task(int cpu, void (*trs)(const uint8_t* bytes, int n));
+
+/** What just changed, in words, to a computer that is streaming. */
+void Said(const char* s);
+} // namespace remote

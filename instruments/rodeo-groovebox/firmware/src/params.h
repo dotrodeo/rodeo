@@ -1,0 +1,104 @@
+// The parameters: every track's sound and mix, and the global settings, as whole
+// numbers by id. This is what the host protocol's table describes (host.h), what
+// the panel's pots and encoders set, and what a saved slot holds (store.h).
+//
+// Ids: each track has a block of 24 (track t's start at 24 t), the globals start
+// at 96. Within a block the offsets are the same for every track, though the drum
+// track has fewer of them (no envelope or oscillator: a kit's samples are its
+// sound).
+//
+// Threading: set from the main loop. The audio callback reads Synth() and Mix(),
+// plain values written whole.
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+#include "host.h"
+#include "synth.h"
+
+namespace params
+{
+constexpr int kBlock  = 24;
+constexpr int kGlobal = 96;
+
+// Offsets in a track's block
+enum : uint8_t
+{
+    kShape   = 0, // the synth's shape; on the drum track, the kit
+    kCutoff  = 1,
+    kRes     = 2,
+    kEnv     = 3,
+    kAttack  = 4,
+    kDecay   = 5,
+    kSustain = 6,
+    kRelease = 7,
+    kDrive   = 8,
+    kDetune  = 9, // cents; on the drum track, tune in semitones
+    kGlide   = 10,
+    kOctave  = 11,
+    kLevel   = 12,
+    kPan     = 13,
+    kSend    = 14,
+    kFilter  = 15,
+    kChord   = 16, // the chord track only
+};
+
+// The globals
+enum : uint8_t
+{
+    kTempo  = kGlobal + 0,
+    kSwing  = kGlobal + 1,
+    kFxType = kGlobal + 2,
+    kFxTime = kGlobal + 3,
+    kMaster = kGlobal + 4,
+    kTrack  = kGlobal + 5, // the track the panel edits
+    kPage   = kGlobal + 6, // and its page
+    kSync   = kGlobal + 7, // 0 the internal tempo, 1 MIDI clock
+    kMirror = kGlobal + 8, // 1: the sequencer's notes and clock go out of the TRS jack too
+};
+
+inline int Id(int track, int offset)
+{
+    return track * kBlock + offset;
+}
+
+void Init();
+
+int                     Count();
+const rodeo::HostParam* Table();
+const rodeo::HostParam* Find(int id);
+
+/** The value now, in the parameter's units; 0 for an id not in the table. */
+int Get(int id);
+/** Set it (clamped to its range). Returns false for an id not in the table. */
+bool Set(int id, int v);
+/** Back to every default. */
+void Reset();
+/** The highest value now: the kit's depends on the card. */
+int Max(int id);
+
+/** A pot's travel, 0..1, as the parameter's value: times on a curve. */
+int FromPot(int id, float x);
+
+/** "bass cutoff: 41 %" into buf. */
+void Describe(int id, char* buf, size_t n);
+
+/** What the audio callback plays track t with. */
+const synth::Params& Synth(int track);
+
+struct TrackMix
+{
+    float level = 0.8f; // gain, 0..1 (the pot's travel squared)
+    float pan   = 0.5f; // 0 left .. 1 right
+    float send  = 0.f;  // to the effects
+};
+const TrackMix& Mix(int track);
+
+// The pages: the four sliders on the screen, and the pots of the first pot bank
+
+/** How many pages track t has (2 or 3). */
+int Pages(int track);
+/** The page's name, upper case: "FILTER". */
+const char* PageName(int track, int page);
+/** The id of the page's slider k (0..3). */
+int PageParam(int track, int page, int k);
+} // namespace params

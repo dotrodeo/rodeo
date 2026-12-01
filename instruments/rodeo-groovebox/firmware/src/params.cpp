@@ -1,0 +1,395 @@
+// The parameters. See params.h.
+#include "params.h"
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include "samples.h"
+#include "seq.h"
+
+namespace params
+{
+namespace
+{
+#define PERMILLE "\\u2030"
+
+const char* const kShapeNames[] = {"saw", "square", "pulse", "triangle", "saw + sub", "square + sub", "fm"};
+const char* const kFilterNames[] = {"svf", "ladder", "ladder12"};
+const char* const kChordNames[] = {"major", "minor", "sus2", "sus4", "maj7", "min7", "7", "power", "octave"};
+const char* const kFxNames[]     = {"chorus", "reverb", "both"};
+const char* const kTrackNames[]  = {"drums", "bass", "lead", "chords"};
+const char* const kSyncNames[]   = {"internal", "midi"};
+const char* const kOffOn[]       = {"off", "on"};
+static_assert(sizeof kShapeNames / sizeof *kShapeNames == synth::kShapes, "every shape");
+static_assert(sizeof kChordNames / sizeof *kChordNames == seq::kChordShapes, "every chord");
+
+enum Curve : uint8_t
+{
+    kLinear,
+    kExp, // a time: the pot's travel on a log scale
+};
+
+// One parameter of a track's block: what it's called, its range and units.
+struct Def
+{
+    uint8_t            offset;
+    const char*        name;
+    int16_t            min, max;
+    const char*        unit;
+    const char* const* names;
+    Curve              curve;
+};
+
+const Def kSynthDefs[] = {
+    {kShape, "shape", 0, synth::kShapes - 1, "", kShapeNames, kLinear},
+    {kCutoff, "cutoff", 0, 1000, PERMILLE, nullptr, kLinear},
+    {kRes, "resonance", 0, 1000, PERMILLE, nullptr, kLinear},
+    {kEnv, "env", 0, 1000, PERMILLE, nullptr, kLinear},
+    {kAttack, "attack", 1, 4000, "ms", nullptr, kExp},
+    {kDecay, "decay", 1, 4000, "ms", nullptr, kExp},
+    {kSustain, "sustain", 0, 1000, PERMILLE, nullptr, kLinear},
+    {kRelease, "release", 5, 4000, "ms", nullptr, kExp},
+    {kDrive, "drive", 0, 1000, PERMILLE, nullptr, kLinear},
+    {kDetune, "detune", 0, 50, "cents", nullptr, kLinear},
+    {kGlide, "glide", 0, 1000, "ms", nullptr, kExp},
+    {kOctave, "octave", -2, 2, "", nullptr, kLinear},
+    {kLevel, "level", 0, 1000, PERMILLE, nullptr, kLinear},
+    {kPan, "pan", -100, 100, "", nullptr, kLinear},
+    {kSend, "send", 0, 1000, PERMILLE, nullptr, kLinear},
+    {kFilter, "filter", 0, 2, "", kFilterNames, kLinear},
+};
+
+const Def kChordDef = {kChord, "chord", 0, seq::kChordShapes - 1, "", kChordNames, kLinear};
+
+const Def kDrumDefs[] = {
+    {kShape, "kit", 0, 0, "", nullptr, kLinear}, // max: the card's sounds, less one
+    {kCutoff, "cutoff", 0, 1000, PERMILLE, nullptr, kLinear},
+    {kRes, "resonance", 0, 1000, PERMILLE, nullptr, kLinear},
+    {kDecay, "decay", 10, 4000, "ms", nullptr, kExp}, // 4000: the whole sample
+    {kDrive, "drive", 0, 1000, PERMILLE, nullptr, kLinear},
+    {kDetune, "tune", -12, 12, "st", nullptr, kLinear},
+    {kLevel, "level", 0, 1000, PERMILLE, nullptr, kLinear},
+    {kPan, "pan", -100, 100, "", nullptr, kLinear},
+    {kSend, "send", 0, 1000, PERMILLE, nullptr, kLinear},
+};
+
+struct GlobalDef
+{
+    uint8_t            id;
+    const char*        key;
+    int16_t            min, max, def;
+    const char*        unit;
+    const char* const* names;
+};
+const GlobalDef kGlobals[] = {
+    {kTempo, "tempo", 40, 240, 120, "BPM", nullptr},
+    {kSwing, "swing", 0, 75, 0, "%", nullptr},
+    {kFxType, "fx", 0, 2, 2, "", kFxNames},
+    {kFxTime, "fxtime", 0, 1000, 500, PERMILLE, nullptr},
+    {kMaster, "master", 0, 1000, 800, PERMILLE, nullptr},
+    {kTrack, "track", 0, 3, 0, "", kTrackNames},
+    {kPage, "page", 0, 2, 0, "", nullptr},
+    {kSync, "sync", 0, 1, 0, "", kSyncNames},
+    {kMirror, "mirror", 0, 1, 0, "", kOffOn},
+};
+
+// Each track's sound to start with: a kick-and-hats kit, a driven bass, a square
+// lead, soft chords. The offsets missing here take the range's minimum.
+struct Default
+{
+    uint8_t offset;
+    int16_t value;
+};
+const Default kDrumDefaults[] = {{kCutoff, 1000}, {kDecay, 4000}, {kLevel, 850}, {kSend, 80}};
+const Default kBassDefaults[] = {
+    {kShape, synth::kSawSub}, {kCutoff, 330}, {kRes, 350}, {kEnv, 450}, {kAttack, 2},
+    {kDecay, 250}, {kSustain, 400}, {kRelease, 80}, {kDrive, 250}, {kDetune, 5},
+    {kGlide, 60}, {kLevel, 800}, {kSend, 40}, {kFilter, 1}};
+const Default kLeadDefaults[] = {
+    {kShape, synth::kSquare}, {kCutoff, 560}, {kRes, 250}, {kEnv, 350}, {kAttack, 5},
+    {kDecay, 300}, {kSustain, 600}, {kRelease, 200}, {kDetune, 10}, {kGlide, 40},
+    {kLevel, 650}, {kPan, 15}, {kSend, 300}};
+const Default kChordDefaults[] = {
+    {kShape, synth::kSaw}, {kCutoff, 450}, {kRes, 150}, {kEnv, 250}, {kAttack, 30},
+    {kDecay, 600}, {kSustain, 500}, {kRelease, 600}, {kDetune, 15}, {kLevel, 750},
+    {kPan, -15}, {kSend, 450}, {kChord, 1}};
+
+constexpr int kMaxParams = 4 * 17 + 9;
+rodeo::HostParam table[kMaxParams];
+char             keys[kMaxParams][20];
+Curve            curves[kMaxParams];
+int              count = 0;
+
+int16_t value[128]; // by id
+
+synth::Params synth_params[seq::kTracks];
+TrackMix      mixes[seq::kTracks];
+
+int Index(int id)
+{
+    for(int i = 0; i < count; i++)
+        if(table[i].id == id)
+            return i;
+    return -1;
+}
+
+void Add(int id, const char* key, int min, int max, const char* unit, const char* const* names,
+         Curve curve)
+{
+    rodeo::HostParam& p = table[count];
+    snprintf(keys[count], sizeof keys[count], "%s", key);
+    p.id     = (uint8_t)id;
+    p.key    = keys[count];
+    p.min    = (int16_t)min;
+    p.max    = (int16_t)max;
+    p.def    = (int16_t)min;
+    p.unit   = unit;
+    p.names  = names;
+    p.pot    = 0; // the pots follow the page: none is fixed
+    curves[count++] = curve;
+}
+
+void AddTrack(int t, const Def* defs, int n, const Default* d, int nd)
+{
+    char key[20];
+    for(int i = 0; i < n; i++)
+    {
+        snprintf(key, sizeof key, "%s.%s", kTrackNames[t], defs[i].name);
+        Add(Id(t, defs[i].offset), key, defs[i].min, defs[i].max, defs[i].unit, defs[i].names,
+            defs[i].curve);
+    }
+    for(int i = 0; i < nd; i++)
+    {
+        int k = Index(Id(t, d[i].offset));
+        if(k >= 0)
+            table[k].def = d[i].value;
+    }
+}
+
+float Ms(int v)
+{
+    return v * 0.001f;
+}
+
+float Pm(int v) // per mille
+{
+    return v * 0.001f;
+}
+
+// The audio callback's copy of track t, from the values
+void Apply(int t)
+{
+    synth::Params p;
+    TrackMix      m;
+    auto          v = [t](int offset) { return (int)value[Id(t, offset)]; };
+    p.cutoff        = Pm(v(kCutoff));
+    p.resonance     = Pm(v(kRes));
+    p.drive         = Pm(v(kDrive));
+    if(t == seq::kDrums)
+    {
+        p.layer      = synth::Layer::Sampler;
+        p.sound      = v(kShape);
+        p.tune       = (float)v(kDetune);
+        p.attack     = 0.001f;
+        p.env_amount = 0.f;
+        // The decay shortens the hits; at the top, each sample plays out whole
+        bool whole   = v(kDecay) >= 4000;
+        p.decay      = Ms(v(kDecay));
+        p.sustain    = whole ? 1.f : 0.f;
+        p.release    = whole ? 0.05f : Ms(v(kDecay));
+    }
+    else
+    {
+        p.layer      = synth::Layer::Synth;
+        p.shape      = v(kShape);
+        p.env_amount = Pm(v(kEnv));
+        p.attack     = Ms(v(kAttack));
+        p.decay      = Ms(v(kDecay));
+        p.sustain    = Pm(v(kSustain));
+        p.release    = Ms(v(kRelease));
+        p.detune     = v(kDetune) * 0.01f;
+        p.glide      = Ms(v(kGlide));
+        p.octave     = v(kOctave);
+        p.filter     = (synth::Filter)v(kFilter);
+        p.mono       = t != seq::kChords;
+    }
+    float level = Pm(v(kLevel));
+    m.level     = level * level;
+    m.pan       = 0.5f + v(kPan) * 0.005f;
+    m.send      = Pm(v(kSend));
+    synth_params[t] = p;
+    mixes[t]        = m;
+}
+} // namespace
+
+void Init()
+{
+    count = 0;
+    AddTrack(seq::kDrums, kDrumDefs, sizeof kDrumDefs / sizeof *kDrumDefs, kDrumDefaults,
+             sizeof kDrumDefaults / sizeof *kDrumDefaults);
+    const Default* defaults[] = {nullptr, kBassDefaults, kLeadDefaults, kChordDefaults};
+    const int      ndefaults[] = {0, sizeof kBassDefaults / sizeof *kBassDefaults,
+                                  sizeof kLeadDefaults / sizeof *kLeadDefaults,
+                                  sizeof kChordDefaults / sizeof *kChordDefaults};
+    for(int t = seq::kBass; t < seq::kTracks; t++)
+    {
+        int n = sizeof kSynthDefs / sizeof *kSynthDefs;
+        if(t == seq::kChords)
+        {
+            char key[20];
+            AddTrack(t, kSynthDefs, n, nullptr, 0);
+            snprintf(key, sizeof key, "%s.%s", kTrackNames[t], kChordDef.name);
+            Add(Id(t, kChord), key, kChordDef.min, kChordDef.max, kChordDef.unit,
+                kChordDef.names, kChordDef.curve);
+            AddTrack(t, kSynthDefs, 0, defaults[t], ndefaults[t]);
+        }
+        else
+            AddTrack(t, kSynthDefs, n, defaults[t], ndefaults[t]);
+    }
+    for(const GlobalDef& g : kGlobals)
+    {
+        Add(g.id, g.key, g.min, g.max, g.unit, g.names, kLinear);
+        table[count - 1].def = g.def;
+    }
+    Reset();
+}
+
+void Reset()
+{
+    for(auto& v : value)
+        v = 0;
+    for(int i = 0; i < count; i++)
+        value[table[i].id] = table[i].def;
+    for(int t = 0; t < seq::kTracks; t++)
+        Apply(t);
+}
+
+int Count()
+{
+    return count;
+}
+
+const rodeo::HostParam* Table()
+{
+    return table;
+}
+
+const rodeo::HostParam* Find(int id)
+{
+    int k = Index(id);
+    return k >= 0 ? &table[k] : nullptr;
+}
+
+int Max(int id)
+{
+    if(id == Id(seq::kDrums, kShape))
+    {
+        int n = samples::Sounds();
+        return n > 0 ? n - 1 : 0;
+    }
+    if(id == kPage)
+        return Pages(value[kTrack]) - 1;
+    const rodeo::HostParam* p = Find(id);
+    return p ? p->max : 0;
+}
+
+int Get(int id)
+{
+    return id >= 0 && id < 128 ? value[id] : 0;
+}
+
+bool Set(int id, int v)
+{
+    const rodeo::HostParam* p = Find(id);
+    if(!p)
+        return false;
+    int hi = Max(id);
+    v      = v < p->min ? p->min : v > hi ? hi : v;
+    value[id] = (int16_t)v;
+    if(id < kGlobal)
+        Apply(id / kBlock);
+    if(id == kTrack && value[kPage] > Max(kPage))
+        value[kPage] = (int16_t)Max(kPage);
+    return true;
+}
+
+int FromPot(int id, float x)
+{
+    int k = Index(id);
+    if(k < 0)
+        return 0;
+    const rodeo::HostParam& p = table[k];
+    int   hi = Max(id);
+    x        = x < 0.f ? 0.f : x > 1.f ? 1.f : x;
+    if(curves[k] == kExp)
+    {
+        float lo = p.min > 0 ? (float)p.min : 1.f;
+        float v  = lo * powf((float)hi / lo, x);
+        return (int)lroundf(p.min > 0 ? v : v - 1.f);
+    }
+    return p.min + (int)lroundf(x * (hi - p.min));
+}
+
+void Describe(int id, char* buf, size_t n)
+{
+    const rodeo::HostParam* p = Find(id);
+    if(!p)
+    {
+        snprintf(buf, n, "no parameter %d", id);
+        return;
+    }
+    int  v = value[id];
+    char what[32];
+    snprintf(what, sizeof what, "%s", p->key);
+    for(char* c = what; *c; c++)
+        if(*c == '.')
+            *c = ' ';
+    if(id == Id(seq::kDrums, kShape))
+        snprintf(buf, n, "%s: %s", what,
+                 samples::Sounds() > 0 ? samples::GetSound(v).name : "(no card)");
+    else if(p->names)
+        snprintf(buf, n, "%s: %s", what, p->names[v - p->min]);
+    else if(!strcmp(p->unit, PERMILLE))
+        snprintf(buf, n, "%s: %d %%", what, (v + 5) / 10);
+    else
+        snprintf(buf, n, "%s: %d%s%s", what, v, p->unit[0] ? " " : "", p->unit);
+}
+
+const synth::Params& Synth(int track)
+{
+    return synth_params[track];
+}
+
+const TrackMix& Mix(int track)
+{
+    return mixes[track];
+}
+
+int Pages(int track)
+{
+    return track == seq::kDrums ? 2 : 3;
+}
+
+const char* PageName(int track, int page)
+{
+    static const char* const kDrumPages[]  = {"KIT", "FILTER"};
+    static const char* const kSynthPages[] = {"ENVELOPE", "FILTER", "OSC"};
+    if(page < 0 || page >= Pages(track))
+        return "?";
+    return track == seq::kDrums ? kDrumPages[page] : kSynthPages[page];
+}
+
+int PageParam(int track, int page, int k)
+{
+    static const uint8_t kDrumPages[2][4] = {{kShape, kDetune, kDecay, kLevel},
+                                             {kCutoff, kRes, kDrive, kSend}};
+    static const uint8_t kSynthPages[3][4] = {{kAttack, kDecay, kSustain, kRelease},
+                                              {kCutoff, kRes, kEnv, kDrive},
+                                              {kShape, kDetune, kOctave, kGlide}};
+    if(page < 0 || page >= Pages(track) || k < 0 || k > 3)
+        return -1;
+    int offset = track == seq::kDrums ? kDrumPages[page][k] : kSynthPages[page][k];
+    if(track == seq::kChords && page == 2 && k == 3)
+        offset = kChord; // chords glide nowhere: the slider is the chord's shape
+    return Id(track, offset);
+}
+} // namespace params

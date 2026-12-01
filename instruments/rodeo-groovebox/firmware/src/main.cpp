@@ -1,0 +1,319 @@
+// rodeo-groovebox: a four-track groovebox on Rev B. A Raspberry Pi draws its
+// screen over USB (planning/RODEO_GROOVEBOX_PLAN.md); without one it is a whole
+// instrument, played from the panel and TRS MIDI.
+//
+//   Track 1  drums   a kit from the SD card (/kits/<name>/), 3 voices
+//   Track 2  bass    the synth, mono with glide, 1 voice
+//   Track 3  lead    the synth, mono with glide, 1 voice
+//   Track 4  chords  the synth, 3 voices
+//
+// What runs where: the audio callback (1/3 ms blocks) runs the sequencer's clock
+// (seq.h), so a step lands within one block whatever the main loop is doing, and
+// makes the sound; it queues the MIDI the sequencer plays for the main loop to
+// send. The main loop services USB, MIDI in, the protocol (remote.h), the chain
+// and the panel (panel.h), and loads the samples.
+//
+//   OUT 1/2       the mix
+//   OUT 3/4       what the USB host plays (as rodeo-demo)
+//   USB in 1/2    the mix, for the Pi's visuals or a computer to record
+//   USB MIDI out  the sequencer's notes, channel = track, and MIDI clock
+//   TRS MIDI in   keys play (and record into) the selected track; clock with sync on
+//
+// The serial port: 's' prints the state; 'B' reboots into the bootloader for
+// `make flash` (the SDK's, in rodeo::UsbTask).
+#include <stdio.h>
+#include "daisy_seed.h"
+#include "board.h"
+#include "board_daisy.h"
+#include "audio_4x4.h"
+#include "sat_chain.h"
+#include "sat_chain_port.h"
+#include "tusb.h"
+#include "usb_port.h"
+
+#include "panel.h"
+#include "params.h"
+#include "remote.h"
+#include "samples.h"
+#include "seq.h"
+#include "sound.h"
+#include "starter.h"
+#include "store.h"
+#include "synth.h"
+#include "usb_audio.h"
+
+using namespace daisy;
+
+namespace
+{
+constexpr size_t kBlock = 16;
+
+DaisySeed           hw;
+MidiUartHandler     trs_midi;
+rodeo::SatChain     chain;
+rodeo::SatChainPort chain_port;
+CpuLoadMeter        cpu;
+float               sample_rate = 48000.f;
+
+seq::Sequencer sequencer;
+
+volatile uint32_t ext_pulses = 0; // MIDI clock pulses: the main loop counts them
+uint32_t          ext_taken  = 0; // and the callback takes them
+
+float from_computer[usb_audio::kChannels][kBlock];
+
+void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t frames)
+{
+    (void)in;
+    cpu.OnBlockStart();
+    float* pc[usb_audio::kChannels]
+        = {from_computer[0], from_computer[1], from_computer[2], from_computer[3]};
+    usb_audio::Receive(pc, frames);
+
+    // The clock: MIDI's, when sync says so, else the tempo
+    if(params::Get(params::kSync))
+    {
+        uint32_t pulses = ext_pulses;
+        while(ext_taken != pulses)
+        {
+            ext_taken++;
+            sequencer.ExternalPulse();
+        }
+    }
+    else
+        sequencer.Advance(frames / sample_rate * sequencer.bpm / 60.0);
+
+    float* l = out[0];
+    float* r = out[1];
+    sound::Render(l, r, frames);
+    for(size_t i = 0; i < frames; i++)
+    {
+        out[2][i] = from_computer[0][i];
+        out[3][i] = from_computer[1][i];
+    }
+
+    static float silence[kBlock] = {};
+    const float* to_computer[usb_audio::kChannels] = {l, r, silence, silence};
+    usb_audio::Send(to_computer, frames);
+    cpu.OnBlockEnd();
+}
+
+void Print(const char* s)
+{
+    if(!tud_cdc_connected())
+        return;
+    tud_cdc_write_str(s);
+    tud_cdc_write_flush();
+}
+
+void Say(const char* s)
+{
+    if(!s)
+        return;
+    Print(s);
+    Print("\r\n");
+    remote::Said(s);
+}
+
+//------------- Keys, from the panel's audition and from MIDI -------------//
+
+// Which track a key went to, so its release goes there too if the track changes
+int8_t key_track[128];
+
+void Save()
+{
+    bool ok = store::Save(1, sequencer);
+    Say(ok ? "saved to slot 1" : "save failed: is there a card?");
+}
+
+//------------- MIDI, from USB and the TRS jack alike -------------//
+
+void Midi(uint8_t status, uint8_t d1, uint8_t d2)
+{
+    if(status >= 0xF8)
+    {
+        if(!params::Get(params::kSync))
+            return; // the internal tempo: clock from outside is ignored
+        switch(status)
+        {
+            case 0xF8: ext_pulses = ext_pulses + 1; break;
+            case 0xFA: // Start, and Continue as a Start: from the top
+            case 0xFB: sequencer.Play(true); break;
+            case 0xFC: sequencer.Stop(); break;
+            default: break;
+        }
+        return;
+    }
+    int t = params::Get(params::kTrack);
+    switch(status & 0xF0)
+    {
+        case 0x90:
+            if(d2 > 0)
+            {
+                key_track[d1] = (int8_t)t;
+                sound::KeyOn(t, d1, d2);
+                if(panel::GetCursor().rec)
+                    sequencer.Record(t, d1, d2);
+                break;
+            }
+            [[fallthrough]];
+        case 0x80:
+            if(key_track[d1] >= 0)
+                sound::KeyOff(key_track[d1], d1);
+            key_track[d1] = -1;
+            break;
+        case 0xB0:
+            if(d1 == 120 || d1 == 123)
+                sound::AllOff();
+            else if(d1 >= 20 && d1 <= 23) // the page's four sliders
+            {
+                int id = params::PageParam(t, params::Get(params::kPage), d1 - 20);
+                if(id >= 0)
+                {
+                    params::Set(id, params::FromPot(id, d2 / 127.f));
+                    char buf[96];
+                    params::Describe(id, buf, sizeof buf);
+                    Say(buf);
+                }
+            }
+            break;
+        default: break;
+    }
+}
+
+void MidiTask()
+{
+    uint8_t packet[4];
+    while(tud_midi_available() && tud_midi_packet_read(packet))
+        if(!remote::Packet(packet))
+            Midi(packet[1], packet[2], packet[3]);
+
+    trs_midi.Listen();
+    while(trs_midi.HasEvents())
+    {
+        MidiEvent e = trs_midi.PopEvent();
+        switch(e.type)
+        {
+            case NoteOn: Midi(0x90, e.data[0], e.data[1]); break;
+            case NoteOff: Midi(0x80, e.data[0], e.data[1]); break;
+            case ControlChange: Midi(0xB0, e.data[0], e.data[1]); break;
+            case SystemRealTime: Midi((uint8_t)(0xF8 + e.srt_type), 0, 0); break;
+            default: break;
+        }
+    }
+}
+
+void TrsSend(const uint8_t* bytes, int n)
+{
+    trs_midi.SendMessage(const_cast<uint8_t*>(bytes), n);
+}
+
+//------------- The serial port -------------//
+
+void PrintState()
+{
+    char             buf[800];
+    samples::Stats   s = samples::GetStats();
+    usb_audio::Stats u = usb_audio::GetStats();
+    int              active = sound::Active();
+    int  kit = params::Get(params::Id(seq::kDrums, params::kShape));
+    snprintf(buf, sizeof buf,
+             "\r\n%s at %d BPM%s, swing %d %%; patterns %d %d %d %d; record %s\r\n"
+             "track %s, page %s, step %d; kit %s\r\n"
+             "%d voices sounding; CPU %d %% (peak %d %%)\r\n"
+             "chain: %d satellites, %d pot banks and %d encoder banks%s; %lu good scans, %lu bad\r\n"
+             "card: %s; %d sounds, %d of %d samples loaded (%d skipped)%s\r\n"
+             "USB audio: computer %s, recording %s; %lu underruns, %lu overruns\r\n",
+             sequencer.Playing() ? "playing" : "stopped", (int)sequencer.bpm,
+             params::Get(params::kSync) ? " (MIDI clock)" : "", params::Get(params::kSwing),
+             sequencer.PatternOf(0) + 1, sequencer.PatternOf(1) + 1, sequencer.PatternOf(2) + 1,
+             sequencer.PatternOf(3) + 1, panel::GetCursor().rec ? "on" : "off",
+             seq::TrackName(params::Get(params::kTrack)),
+             params::PageName(params::Get(params::kTrack), params::Get(params::kPage)),
+             panel::GetCursor().step + 1, s.sounds > kit ? samples::GetSound(kit).name : "none",
+             active, (int)(cpu.GetAvgCpuLoad() * 100.f), (int)(cpu.GetMaxCpuLoad() * 100.f),
+             chain.Satellites(), panel::PotBanks(), panel::EncoderBanks(),
+             panel::Found() ? "" : " (panel incomplete)", (unsigned long)chain.GoodScans(),
+             (unsigned long)chain.BadScans(), s.card ? "mounted" : "none", s.sounds, s.loaded,
+             s.samples, s.skipped, s.loading ? " so far" : "", u.playing ? "playing" : "idle",
+             u.recording ? "on" : "off", (unsigned long)u.underruns, (unsigned long)u.overruns);
+    Print(buf);
+    cpu.Reset();
+}
+
+void SerialTask()
+{
+    static bool was_connected = false;
+    bool        connected     = tud_cdc_connected();
+    if(connected && !was_connected)
+    {
+        Print("\r\nrodeo-groovebox. s = state, B = reboot into the bootloader\r\n");
+        PrintState();
+    }
+    was_connected = connected;
+    while(tud_cdc_available())
+        if((char)tud_cdc_read_char() == 's')
+            PrintState();
+}
+
+} // namespace
+
+int main(void)
+{
+    hw.Init();
+    for(auto& k : key_track)
+        k = -1;
+    params::Init();
+    rodeo::InitAudio4x4(hw, kBlock);
+    sample_rate = hw.AudioSampleRate();
+    sound::Init(sample_rate);
+    cpu.Init(sample_rate, kBlock);
+
+    sequencer.Init(sound::SeqOutput());
+    samples::Mount(); // lists the kits; Step() loads them
+    if(!store::Load(1, sequencer))
+        starter::Load(sequencer);
+    remote::Init(Say, sequencer, chain);
+    panel::Init({sound::KeyOn, sound::KeyOff, Save});
+
+    MidiUartHandler::Config midi_cfg;
+    midi_cfg.transport_config.periph = UartHandler::Config::Peripheral::USART_1;
+    midi_cfg.transport_config.rx     = board::ToDaisy(board::pin::kMidiRx);
+    midi_cfg.transport_config.tx     = board::ToDaisy(board::pin::kMidiTx);
+    trs_midi.Init(midi_cfg);
+    trs_midi.StartReceive();
+
+    chain.Init(rodeo::SatChain::Config(), System::GetUs());
+    chain_port.Init();
+
+    rodeo::UsbPortInit();
+    tusb_rhport_init_t dev_init = {TUSB_ROLE_DEVICE, TUSB_SPEED_AUTO};
+    tusb_init(BOARD_TUD_RHPORT, &dev_init);
+
+    rodeo::StartAudio4x4(hw, AudioCallback);
+
+    uint32_t blink = 0;
+    for(;;)
+    {
+        rodeo::UsbTask(); // TinyUSB, reconnecting, and 'B' to the bootloader
+        SerialTask();
+        MidiTask();
+        remote::Task((int)(cpu.GetAvgCpuLoad() * 100.f), TrsSend);
+        chain_port.Process(chain);
+
+        sequencer.bpm   = (float)params::Get(params::kTempo);
+        sequencer.swing = params::Get(params::kSwing) * 0.01f;
+        sequencer.chord = params::Get(params::Id(seq::kChords, params::kChord));
+
+        Say(panel::Update(chain, sequencer, sound::Active() > 0));
+        samples::Step();
+
+        uint32_t now = System::GetNow();
+        if(now - blink >= (tud_mounted() ? 250u : 500u))
+        {
+            blink = now;
+            static bool on = false;
+            hw.SetLed(on = !on);
+        }
+    }
+}

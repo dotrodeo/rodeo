@@ -1,0 +1,407 @@
+// The panel. See panel.h. Finding the banks and reading them is rodeo-phone's.
+#include "panel.h"
+
+#include <math.h>
+#include <stdio.h>
+#include "daisy_seed.h"
+#include "params.h"
+
+namespace panel
+{
+namespace
+{
+constexpr int kBanks = 2;
+int           pot_bank[kBanks] = {-1, -1}, enc_bank[kBanks] = {-1, -1};
+char          said[128];
+Hooks         hooks;
+Cursor        cur;
+
+// A pot sets its parameter only once it has moved this far from where it last
+// did (or from where it was when its page came up)
+constexpr float kMove = 0.004f;
+float           last[4 * kBanks];
+int             shown_track = -1, shown_page = -1; // the page the pots were last on
+
+struct Encoder
+{
+    bool     was_down = false;
+    bool     turned   = false; // while held
+    bool     long_done = false;
+    uint32_t down_at  = 0;
+};
+Encoder enc[4 * kBanks];
+constexpr uint32_t kLongMs = 1000;
+
+uint32_t audition_off = 0;
+int      audition_track = -1, audition_note = -1;
+
+int Wrap(int x, int n)
+{
+    return ((x % n) + n) % n;
+}
+
+int Clamp(int x, int lo, int hi)
+{
+    return x < lo ? lo : x > hi ? hi : x;
+}
+
+void Find(rodeo::SatChain& chain)
+{
+    int pots = 0, encs = 0;
+    pot_bank[0] = pot_bank[1] = enc_bank[0] = enc_bank[1] = -1;
+    for(int i = 0; i < chain.Satellites(); i++)
+    {
+        uint8_t kind = chain.Satellite(i).kind;
+        if(kind == SAT_KIND_POT_BANK_4 && pots < kBanks)
+            pot_bank[pots++] = i;
+        if(kind == SAT_KIND_ENC_BANK_4 && encs < kBanks)
+            enc_bank[encs++] = i;
+    }
+    for(auto& l : last)
+        l = -1.f;
+}
+
+int Track()
+{
+    return params::Get(params::kTrack);
+}
+
+void SetParam(int id, int v)
+{
+    params::Set(id, v);
+    params::Describe(id, said, sizeof said);
+}
+
+// The step under the cursor, in the pattern the track is playing
+seq::Step StepAt(const seq::Sequencer& s, int t)
+{
+    return s.Get(t, s.PatternOf(t)).s[cur.step];
+}
+
+void PutStep(seq::Sequencer& s, int t, const seq::Step& st)
+{
+    s.SetStep(t, s.PatternOf(t), cur.step, st);
+}
+
+void SayStep(const seq::Sequencer& s, int t)
+{
+    seq::Step st = StepAt(s, t);
+    if(t == seq::kDrums)
+        snprintf(said, sizeof said, "step %d, lane %d: %s, velocity %d%s", cur.step + 1,
+                 cur.lane + 1, st.note & (1 << cur.lane) ? "on" : "off", st.vel,
+                 st.flags & seq::kAccent ? ", accent" : "");
+    else if(st.note == 0)
+        snprintf(said, sizeof said, "step %d: off", cur.step + 1);
+    else
+        snprintf(said, sizeof said, "step %d: %s, velocity %d, gate %d/8%s%s", cur.step + 1,
+                 NoteName(st.note), st.vel, st.gate, st.flags & seq::kAccent ? ", accent" : "",
+                 st.flags & seq::kTie ? ", tie" : "");
+}
+
+void Pot(int k, float x)
+{
+    int t = Track();
+    if(k < 4)
+    {
+        int id = params::PageParam(t, params::Get(params::kPage), k);
+        if(id >= 0)
+            SetParam(id, params::FromPot(id, x));
+    }
+    else
+    {
+        int id = params::Id(k - 4, params::kLevel);
+        SetParam(id, params::FromPot(id, x));
+    }
+}
+
+void Turn(int e, int steps, bool held, seq::Sequencer& s)
+{
+    int t = Track();
+    switch(e)
+    {
+        case 0: // track
+            SetParam(params::kTrack, Wrap(t + steps, seq::kTracks));
+            cur.step = Clamp(cur.step, 0, s.Get(Track(), s.PatternOf(Track())).len - 1);
+            break;
+        case 1: // tempo; held, swing
+            if(held)
+                SetParam(params::kSwing, params::Get(params::kSwing) + 5 * steps);
+            else
+                SetParam(params::kTempo, params::Get(params::kTempo) + steps);
+            break;
+        case 2: // pattern, at the next bar
+        {
+            int now  = s.Queued(t) >= 0 ? s.Queued(t) : s.PatternOf(t);
+            int next = Clamp(now + steps, 0, seq::kPatterns - 1);
+            s.Select(t, next);
+            snprintf(said, sizeof said, "%s: pattern %d%s", seq::TrackName(t), next + 1,
+                     s.Playing() && s.Queued(t) >= 0 ? " at the next bar" : "");
+            break;
+        }
+        case 3: // page
+            SetParam(params::kPage, Wrap(params::Get(params::kPage) + steps, params::Pages(t)));
+            snprintf(said, sizeof said, "%s: %s", seq::TrackName(t),
+                     params::PageName(t, params::Get(params::kPage)));
+            break;
+        case 4: // the cursor; held, the pattern's length
+        {
+            int len = s.Get(t, s.PatternOf(t)).len;
+            if(held)
+            {
+                len = Clamp(len + steps, 1, seq::kSteps);
+                s.SetLength(t, s.PatternOf(t), len);
+                cur.step = Clamp(cur.step, 0, len - 1);
+                snprintf(said, sizeof said, "%s: %d steps", seq::TrackName(t), len);
+            }
+            else
+            {
+                cur.step = Wrap(cur.step + steps, len);
+                SayStep(s, t);
+            }
+            break;
+        }
+        case 5: // note (drums: the lane); held, by octaves
+        {
+            if(t == seq::kDrums)
+            {
+                cur.lane = Wrap(cur.lane + steps, seq::kLanes);
+                SayStep(s, t);
+                break;
+            }
+            seq::Step st = StepAt(s, t);
+            int       n  = st.note ? st.note : cur.note[t];
+            n            = Clamp(n + steps * (held ? 12 : 1), 12, 120);
+            cur.note[t]  = (uint8_t)n;
+            st.note      = (uint8_t)n; // turning the note on an empty step sets it
+            PutStep(s, t, st);
+            SayStep(s, t);
+            break;
+        }
+        case 6: // velocity
+        {
+            seq::Step st = StepAt(s, t);
+            st.vel       = (uint8_t)Clamp(st.vel + 4 * steps, 1, 127);
+            PutStep(s, t, st);
+            SayStep(s, t);
+            break;
+        }
+        case 7: // gate
+        {
+            seq::Step st = StepAt(s, t);
+            st.gate      = (uint8_t)Clamp(st.gate + steps, 1, seq::kGateMax);
+            PutStep(s, t, st);
+            SayStep(s, t);
+            break;
+        }
+    }
+}
+
+void Tap(int e, seq::Sequencer& s)
+{
+    int t = Track();
+    switch(e)
+    {
+        case 0:
+        {
+            bool playing = s.Playing(); // Play and Stop are taken at the next block
+            if(playing)
+                s.Stop();
+            else
+                s.Play();
+            snprintf(said, sizeof said, "%s", playing ? "stop" : "play");
+        }
+            break;
+        case 1:
+            cur.rec = !cur.rec;
+            snprintf(said, sizeof said, "record: %s", cur.rec ? "on" : "off");
+            break;
+        case 2:
+            s.SetMute(t, !s.Muted(t));
+            snprintf(said, sizeof said, "%s: %s", seq::TrackName(t), s.Muted(t) ? "muted" : "playing");
+            break;
+        case 3: break; // E4's tap does nothing; held, it saves
+        case 4:        // the step on or off
+        {
+            seq::Step st = StepAt(s, t);
+            if(t == seq::kDrums)
+                st.note ^= (uint8_t)(1 << cur.lane);
+            else if(st.note)
+                st.note = 0;
+            else
+                st.note = cur.note[t];
+            PutStep(s, t, st);
+            SayStep(s, t);
+            break;
+        }
+        case 5: // audition the step
+        {
+            seq::Step st = StepAt(s, t);
+            int       n  = t == seq::kDrums ? seq::kKitFirstNote + cur.lane
+                                            : st.note ? st.note : cur.note[t];
+            if(hooks.key_on)
+            {
+                if(audition_track >= 0 && hooks.key_off)
+                    hooks.key_off(audition_track, audition_note);
+                hooks.key_on(t, n, st.vel);
+                audition_track = t;
+                audition_note  = n;
+                audition_off   = daisy::System::GetNow() + 250;
+            }
+            break;
+        }
+        case 6:
+        {
+            seq::Step st = StepAt(s, t);
+            st.flags ^= seq::kAccent;
+            PutStep(s, t, st);
+            SayStep(s, t);
+            break;
+        }
+        case 7:
+        {
+            seq::Step st = StepAt(s, t);
+            st.flags ^= seq::kTie;
+            PutStep(s, t, st);
+            SayStep(s, t);
+            break;
+        }
+    }
+}
+
+void Encoders(rodeo::SatChain& chain, seq::Sequencer& s, uint32_t now)
+{
+    for(int b = 0; b < kBanks; b++)
+    {
+        if(enc_bank[b] < 0)
+            continue;
+        for(int i = 0; i < 4; i++)
+        {
+            int      e       = 4 * b + i;
+            Encoder& n       = enc[e];
+            bool     down    = chain.Pressed(enc_bank[b], i);
+            int      steps   = chain.EncoderSteps(enc_bank[b], i);
+            int      presses = chain.Presses(enc_bank[b], i);
+            if(down && !n.was_down)
+            {
+                n.down_at   = now;
+                n.long_done = false;
+            }
+            if(steps)
+            {
+                Turn(e, steps, down, s);
+                if(down)
+                    n.turned = true;
+            }
+            if(e == 3 && down && !n.turned && !n.long_done && now - n.down_at >= kLongMs)
+            {
+                n.long_done = true; // E4 held: save
+                if(hooks.save)
+                    hooks.save();
+            }
+            if(!down && (n.was_down || presses > 0) && !n.turned && !n.long_done)
+                Tap(e, s);
+            if(!down)
+                n.turned = false;
+            n.was_down = down;
+        }
+    }
+}
+} // namespace
+
+void Init(const Hooks& h)
+{
+    hooks = h;
+    for(auto& l : last)
+        l = -1.f;
+}
+
+const char* Update(rodeo::SatChain& chain, seq::Sequencer& s, bool sounding)
+{
+    said[0]      = 0;
+    uint32_t now = daisy::System::GetNow();
+    if(chain.Changed())
+        Find(chain);
+
+    // The page's pots pick up from where they are when the page changes
+    int t = Track(), page = params::Get(params::kPage);
+    if(t != shown_track || page != shown_page)
+    {
+        shown_track = t;
+        shown_page  = page;
+        if(pot_bank[0] >= 0)
+            for(int i = 0; i < 4; i++)
+                last[i] = chain.Pot(pot_bank[0], i);
+    }
+
+    uint8_t pot_level = sounding ? 255 : 20;
+    for(int b = 0; b < kBanks; b++)
+    {
+        if(pot_bank[b] < 0)
+            continue;
+        for(int i = 0; i < 4; i++)
+        {
+            int   k = 4 * b + i;
+            float x = chain.Pot(pot_bank[b], i);
+            if(last[k] >= 0.f && fabsf(x - last[k]) < kMove)
+                continue;
+            last[k] = x;
+            Pot(k, x);
+        }
+        chain.SetLed(pot_bank[b], pot_level, SAT_LED_STEADY);
+    }
+
+    Encoders(chain, s, now);
+
+    if(audition_track >= 0 && (int32_t)(now - audition_off) >= 0)
+    {
+        if(hooks.key_off)
+            hooks.key_off(audition_track, audition_note);
+        audition_track = -1;
+    }
+
+    // LEDs: the beat on bank 1, recording on bank 2
+    if(enc_bank[0] >= 0)
+    {
+        int  step = s.GlobalStep();
+        bool beat = s.Playing() && step >= 0 && step % 4 == 0;
+        chain.SetLed(enc_bank[0], !s.Playing() ? 60 : beat ? 255 : 25, SAT_LED_STEADY);
+    }
+    if(enc_bank[1] >= 0)
+        chain.SetLed(enc_bank[1], cur.rec ? 255 : 25, cur.rec && !s.Playing() ? SAT_LED_SLOW_BLINK
+                                                                            : SAT_LED_STEADY);
+    return said[0] ? said : nullptr;
+}
+
+const Cursor& GetCursor()
+{
+    return cur;
+}
+
+void SetRecord(bool on)
+{
+    cur.rec = on;
+}
+
+bool Found()
+{
+    return pot_bank[0] >= 0 && enc_bank[0] >= 0;
+}
+
+int PotBanks()
+{
+    return (pot_bank[0] >= 0) + (pot_bank[1] >= 0);
+}
+
+int EncoderBanks()
+{
+    return (enc_bank[0] >= 0) + (enc_bank[1] >= 0);
+}
+
+const char* NoteName(int note)
+{
+    static const char* const kNames[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    static char              buf[16];
+    snprintf(buf, sizeof buf, "%s%d", kNames[((note % 12) + 12) % 12], note / 12 - 1);
+    return buf;
+}
+} // namespace panel

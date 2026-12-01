@@ -1,7 +1,7 @@
 ---
 title: "rodeo-groovebox — plan"
 tags: [rodeo, rodeo-groovebox, instrument, plan, rev-b, sequencer, raspberry-pi, usb-host, usb-audio, usb-midi]
-status: planned; Derek answered the open questions 2026-12-01; no code yet
+status: planned; Derek answered the open questions 2026-12-01. The firmware (steps 3-5) is written and host-tested, not yet run on a Rodeo: instruments/rodeo-groovebox/docs/RODEO_GROOVEBOX_CONCEPT.md
 created: 2026-12-01
 updated: 2026-12-01
 ---
@@ -180,6 +180,7 @@ Under the range the SDK leaves to the firmware, `20`–`3E`, replies `60`–`7E`
 | `23` kits | none | `63`: `{"kits":["808","tape",...],"lanes":["kick","snare",...]}` |
 | `24` save | slot | `64`: `{"ok":1}` or an error, after writing the SD card |
 | `25` load | slot | `65`, then the state's `rev`s all move |
+| `26` transport | 0 stop, 1 play, 2 record off, 3 record on | none: the state says |
 
 A pattern is about 200 bytes of JSON, well within the host's 24 KB queue; all 32
 patterns are under 7 KB if the Pi fetches them at once at start-up. The Pi needs only

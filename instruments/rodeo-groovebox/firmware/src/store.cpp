@@ -1,0 +1,168 @@
+// Saving and loading. See store.h.
+#include "store.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "daisy_seed.h"
+#include "fatfs.h"
+#include "params.h"
+#include "samples.h"
+
+namespace store
+{
+namespace
+{
+// The SD card's DMA reaches the SDRAM but not DTCM, where statics live
+constexpr size_t kBuf = 16 * 1024;
+char             buf[kBuf] DSY_SDRAM_BSS;
+FIL              file DSY_SDRAM_BSS;
+
+void Path(int slot, char* out, size_t n, bool dir_only = false)
+{
+    if(dir_only)
+        snprintf(out, n, "%sgroovebox", samples::Root());
+    else
+        snprintf(out, n, "%sgroovebox/%d.txt", samples::Root(), slot);
+}
+
+int TrackByName(const char* name)
+{
+    for(int t = 0; t < seq::kTracks; t++)
+        if(!strcmp(name, seq::TrackName(t)))
+            return t;
+    return -1;
+}
+
+// One line, at most n bytes, from s into line; returns where the next starts
+const char* NextLine(const char* s, char* line, size_t n)
+{
+    size_t k = 0;
+    while(*s && *s != '\n')
+    {
+        if(k + 1 < n && *s != '\r')
+            line[k++] = *s;
+        s++;
+    }
+    line[k] = 0;
+    return *s ? s + 1 : s;
+}
+
+void ReadPattern(char* rest, seq::Sequencer& s)
+{
+    char* save = nullptr;
+    char* tok  = strtok_r(rest, " ", &save);
+    int   t    = tok ? TrackByName(tok) : -1;
+    tok        = strtok_r(nullptr, " ", &save);
+    int pat    = tok ? atoi(tok) - 1 : -1;
+    tok        = strtok_r(nullptr, " ", &save);
+    int len    = tok ? atoi(tok) : 0;
+    if(t < 0 || pat < 0 || pat >= seq::kPatterns || len < 1 || len > seq::kSteps)
+        return;
+    seq::Pattern p;
+    p.len = (uint8_t)len;
+    for(int i = 0; i < seq::kSteps; i++)
+    {
+        tok = strtok_r(nullptr, " ", &save);
+        if(!tok)
+            break;
+        int n = 0, v = 100, g = 4, f = 0;
+        sscanf(tok, "%d:%d:%d:%d", &n, &v, &g, &f);
+        p.s[i].note  = (uint8_t)(n < 0 ? 0 : n > 255 ? 255 : n);
+        p.s[i].vel   = (uint8_t)(v < 1 ? 1 : v > 127 ? 127 : v);
+        p.s[i].gate  = (uint8_t)(g < 1 ? 1 : g > seq::kGateMax ? seq::kGateMax : g);
+        p.s[i].flags = (uint8_t)(f & (seq::kAccent | seq::kTie));
+    }
+    s.Load(t, pat, p);
+}
+} // namespace
+
+bool Save(int slot, const seq::Sequencer& s)
+{
+    if(slot < 1 || slot > kSlots || !samples::GetStats().card)
+        return false;
+    size_t n = 0;
+    auto   add = [&](const char* fmt, auto... args) {
+        if(n < kBuf)
+            n += snprintf(buf + n, kBuf - n, fmt, args...);
+    };
+    add("# rodeo-groovebox, slot %d\n", slot);
+    for(int i = 0; i < params::Count(); i++)
+    {
+        const rodeo::HostParam& p = params::Table()[i];
+        if(p.id == params::kTrack || p.id == params::kPage)
+            continue; // where the panel is isn't part of the song
+        add("%s %d\n", p.key, params::Get(p.id));
+    }
+    for(int t = 0; t < seq::kTracks; t++)
+        for(int k = 0; k < seq::kPatterns; k++)
+        {
+            const seq::Pattern& p = s.Get(t, k);
+            add("pattern %s %d %d", seq::TrackName(t), k + 1, p.len);
+            for(const seq::Step& st : p.s)
+            {
+                if(st.note == 0)
+                    add(" 0");
+                else
+                    add(" %d:%d:%d:%d", st.note, st.vel, st.gate, st.flags);
+            }
+            add("\n");
+        }
+    if(n >= kBuf)
+        return false;
+
+    char path[48];
+    Path(slot, path, sizeof path, true);
+    f_mkdir(path); // there already, most times
+    Path(slot, path, sizeof path);
+    if(f_open(&file, path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+        return false;
+    UINT wrote = 0;
+    bool ok    = f_write(&file, buf, n, &wrote) == FR_OK && wrote == n;
+    return f_close(&file) == FR_OK && ok;
+}
+
+bool Load(int slot, seq::Sequencer& s)
+{
+    if(slot < 1 || slot > kSlots || !samples::GetStats().card)
+        return false;
+    char path[48];
+    Path(slot, path, sizeof path);
+    if(f_open(&file, path, FA_READ) != FR_OK)
+        return false;
+    UINT got = 0;
+    bool ok  = f_read(&file, buf, kBuf - 1, &got) == FR_OK;
+    f_close(&file);
+    if(!ok)
+        return false;
+    buf[got] = 0;
+
+    for(int t = 0; t < seq::kTracks; t++) // what the file leaves out is empty
+        for(int k = 0; k < seq::kPatterns; k++)
+            s.Load(t, k, seq::Pattern());
+    char        line[256];
+    const char* at = buf;
+    while(*at)
+    {
+        at = NextLine(at, line, sizeof line);
+        if(line[0] == '#' || line[0] == 0)
+            continue;
+        char* space = strchr(line, ' ');
+        if(!space)
+            continue;
+        *space = 0;
+        if(!strcmp(line, "pattern"))
+        {
+            ReadPattern(space + 1, s);
+            continue;
+        }
+        for(int i = 0; i < params::Count(); i++)
+            if(!strcmp(line, params::Table()[i].key))
+            {
+                params::Set(params::Table()[i].id, atoi(space + 1));
+                break;
+            }
+    }
+    return true;
+}
+} // namespace store

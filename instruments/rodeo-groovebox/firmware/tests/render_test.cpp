@@ -1,0 +1,202 @@
+// rodeo-groovebox's sound on the host: the starter patterns (src/starter.h)
+// through the sequencer, the four engines (src/synth.cpp, rodeo-demo's synth) and
+// the mix (src/sound.cpp), with real DaisySP, in 16-frame blocks as on the board.
+// The SD card's kit is stood in for by four made-up drum samples.
+//
+// Checks: the mix stays finite and out of the soft clip but for rare peaks; each
+// track sounds on its own; a note goes out as MIDI for every note played; random
+// settings never produce NaN.
+//
+//   make test
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <vector>
+#include "params.h"
+#include "samples.h"
+#include "seq.h"
+#include "sound.h"
+#include "starter.h"
+
+// ---- stand-ins for what the board has --------------------------------------------
+
+namespace remote
+{
+int ons = 0, offs = 0, clocks = 0;
+void Queue(uint8_t status, uint8_t, uint8_t d2)
+{
+    if((status & 0xF0) == 0x90 && d2 > 0)
+        ons++;
+    else if((status & 0xF0) == 0x80)
+        offs++;
+    else if(status == 0xF8)
+        clocks++;
+}
+} // namespace remote
+
+namespace samples
+{
+namespace
+{
+constexpr int      kLen = 24000; // half a second each
+int16_t            data[4][kLen];
+Sample             kit[4];
+Sound              sound = {"test kit", true, 0, 4, true};
+
+void Make()
+{
+    uint32_t rng = 1;
+    auto     noise = [&]() {
+        rng = rng * 1664525u + 1013904223u;
+        return (int)(rng >> 16) / 32768.f - 1.f;
+    };
+    for(int i = 0; i < kLen; i++)
+    {
+        float t = i / 48000.f;
+        // kick: a falling sine; snare: noise and a tone; hats: short and long noise
+        data[0][i] = (int16_t)(30000 * expf(-t * 12) * sinf(2 * M_PI * (50 + 120 * expf(-t * 30)) * t));
+        data[1][i] = (int16_t)(26000 * expf(-t * 18) * (0.6f * noise() + 0.4f * sinf(2 * M_PI * 190 * t)));
+        data[2][i] = (int16_t)(20000 * expf(-t * 60) * noise());
+        data[3][i] = (int16_t)(20000 * expf(-t * 8) * noise());
+    }
+    for(int k = 0; k < 4; k++)
+        kit[k] = {data[k], kLen, 1, 1.f};
+}
+} // namespace
+
+int Sounds()
+{
+    return 1;
+}
+const Sound& GetSound(int)
+{
+    return sound;
+}
+const Sample* ForNote(int, int note)
+{
+    int k = note - kKitFirstNote;
+    return k >= 0 && k < 4 ? &kit[k] : nullptr;
+}
+Stats GetStats()
+{
+    return {};
+}
+const char* Root()
+{
+    return "0:/";
+}
+} // namespace samples
+
+// ---- the test ---------------------------------------------------------------------
+
+namespace
+{
+constexpr float  kRate  = 48000.f;
+constexpr size_t kBlock = 16;
+
+int failures = 0;
+void Check(bool ok, const char* what)
+{
+    printf("%s  %s\n", ok ? "ok  " : "FAIL", what);
+    failures += !ok;
+}
+
+struct Result
+{
+    double rms_db = -200, peak = 0, clipped = 0; // clipped: the share of samples above 0.9
+    long   nonfinite = 0;
+};
+
+seq::Sequencer S;
+
+Result Render(float seconds, int solo = -1)
+{
+    for(int t = 0; t < seq::kTracks; t++)
+        S.SetMute(t, solo >= 0 && t != solo);
+    S.Play();
+    Result r;
+    double sum = 0;
+    long   n = 0, over = 0;
+    float  l[kBlock], rr[kBlock];
+    long   blocks = (long)(seconds * kRate / kBlock);
+    for(long b = 0; b < blocks; b++)
+    {
+        S.Advance(kBlock / kRate * S.bpm / 60.0);
+        sound::Render(l, rr, kBlock);
+        for(size_t i = 0; i < kBlock; i++)
+            for(float x : {l[i], rr[i]})
+            {
+                if(!std::isfinite(x))
+                {
+                    r.nonfinite++;
+                    continue;
+                }
+                sum += (double)x * x;
+                n++;
+                over += fabsf(x) > 0.9f;
+                if(fabsf(x) > r.peak)
+                    r.peak = fabsf(x);
+            }
+    }
+    S.Stop();
+    S.Advance(0);
+    for(int b = 0; b < 2 * (int)(kRate / kBlock); b++) // two seconds to ring out
+    {
+        S.Advance(kBlock / kRate * S.bpm / 60.0);
+        sound::Render(l, rr, kBlock);
+    }
+    r.rms_db  = 10 * log10(sum / (n ? n : 1) + 1e-20);
+    r.clipped = (double)over / (n ? n : 1);
+    return r;
+}
+} // namespace
+
+int main()
+{
+    samples::Make();
+    params::Init();
+    sound::Init(kRate);
+    S.Init(sound::SeqOutput());
+    starter::Load(S);
+
+    Result all = Render(16.f); // eight bars
+    printf("      the mix: %.1f dBFS RMS, peak %.2f, %.3f %% above 0.9\n", all.rms_db, all.peak,
+           100 * all.clipped);
+    Check(all.nonfinite == 0, "mix: finite");
+    Check(all.rms_db > -26 && all.rms_db < -10, "mix: between -26 and -10 dBFS RMS");
+    Check(all.clipped < 0.001, "mix: under 0.1 % of samples in the soft clip");
+    Check(remote::ons > 0 && remote::ons == remote::offs, "MIDI out: every note on has its off");
+    Check(remote::clocks >= 16 * 2 * 24, "MIDI out: clock, 24 a beat");
+
+    for(int t = 0; t < seq::kTracks; t++)
+    {
+        Result r = Render(4.f, t);
+        char   what[96];
+        printf("      %s alone: %.1f dBFS RMS, peak %.2f\n", seq::TrackName(t), r.rms_db, r.peak);
+        snprintf(what, sizeof what, "%s: sounds on its own, finite", seq::TrackName(t));
+        Check(r.nonfinite == 0 && r.rms_db > -40, what);
+    }
+
+    // Every parameter random, eight times over: nothing goes to NaN
+    srand(3);
+    long bad = 0;
+    for(int round = 0; round < 8; round++)
+    {
+        for(int i = 0; i < params::Count(); i++)
+        {
+            const rodeo::HostParam& p = params::Table()[i];
+            if(p.id == params::kSync)
+                continue; // the clock stays internal: nothing sends pulses here
+            params::Set(p.id, p.min + rand() % (params::Max(p.id) - p.min + 1));
+        }
+        S.bpm   = (float)params::Get(params::kTempo);
+        S.swing = params::Get(params::kSwing) * 0.01f;
+        S.chord = params::Get(params::Id(seq::kChords, params::kChord));
+        bad += Render(2.f).nonfinite;
+    }
+    Check(bad == 0, "random settings: always finite");
+
+    printf("%s\n", failures ? "FAILED" : "all passed");
+    return failures ? 1 : 0;
+}

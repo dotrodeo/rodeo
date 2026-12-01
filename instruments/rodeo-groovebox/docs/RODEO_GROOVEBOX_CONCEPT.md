@@ -1,0 +1,112 @@
+---
+title: "rodeo-groovebox — the instrument as built"
+tags: [rodeo, rodeo-groovebox, instrument, rev-b, sequencer, firmware]
+status: firmware written and host-tested 2026-12-01; not yet run on a Rodeo; the Pi's screen not started
+created: 2026-12-01
+updated: 2026-12-01
+---
+
+# rodeo-groovebox — the instrument as built
+
+The plan, with the reasoning, is
+[`planning/RODEO_GROOVEBOX_PLAN.md`](../../../planning/RODEO_GROOVEBOX_PLAN.md). This
+page is what the firmware does now, and how to try it.
+
+## Where it stands
+
+| Piece | State |
+|---|---|
+| Sequencer (`firmware/src/seq.*`) | Built; 30 host checks pass (`tests/seq_test.cpp`) |
+| Sound: rodeo-demo's synth as four engines (`synth.*`, `sound.*`) | Built; the render test passes (`tests/render_test.cpp`): the mix at about −19 dBFS RMS, peaks near 0.75, every track sounding, no NaN under random settings |
+| Panel, TRS MIDI, clock in and out, the host protocol, save and load | Built, and compiles for Rev B (181 KB); **not yet run on a Rodeo** |
+| `tools/protocol_test.py` | Written; needs a Rodeo |
+| The Pi's screen | Not started (the plan's steps 2 and 6) |
+
+## The tracks
+
+| Track | Sound | Voices | MIDI channel out |
+|---|---|---|---|
+| 1 drums | A kit from the SD card: `/kits/<name>/`, its first eight files by name are lanes 1–8 (notes 36–43) | 3 | 1 |
+| 2 bass | The synth, mono with glide; a ladder filter | 1 | 2 |
+| 3 lead | The synth, mono with glide | 1 | 3 |
+| 4 chords | The synth; each step's note is the root of the track's chord shape | 3 | 4 |
+
+With no saved slot on the card, the starter patterns play: the visual prototype's
+sequence. They assume the kit's first four files are kick, snare, closed hat and open
+hat.
+
+## The panel
+
+Two pot banks and two encoder banks, as rodeo-demo. Of each kind, the first after the
+Seed is bank 1.
+
+```
+Pot bank 1: the page's four sliders     Pot bank 2: the mixer
+Pot 1..4  the selected track's page     Pot 5..8  track 1..4 level
+
+Encoder bank 1: play                     Encoder bank 2: the step
+E1 turn  track          tap  play/stop   E5 turn  step; held, length  tap  step on/off
+E2 turn  tempo; held, swing  tap record  E6 turn  note (drums: lane); held, octave
+E3 turn  pattern (queued)    tap mute                                  tap  audition
+E4 turn  page           hold 1 s  save   E7 turn  velocity              tap  accent
+                                         E8 turn  gate                  tap  tie
+```
+
+| Track | Page 1 | Page 2 | Page 3 |
+|---|---|---|---|
+| drums | KIT: kit, tune, decay, level | FILTER: cutoff, resonance, drive, send | |
+| bass, lead | ENVELOPE: attack, decay, sustain, release | FILTER: cutoff, resonance, envelope, drive | OSC: shape, detune, octave, glide |
+| chords | the same | the same | OSC: shape, detune, octave, chord |
+
+- **The page's pots pick up:** after the track or page changes, a pot does nothing
+  until it's moved.
+- **A new step** takes the last note turned on that track (E6). Turning E6 on an empty
+  step turns it on.
+- **Recording:** tap E2, then play: keys on TRS or USB MIDI go to the nearest step of
+  the selected track's pattern while it plays (the drum track: notes 36–43 are the
+  lanes).
+- **Save:** hold E4 for a second: slot 1, `/groovebox/1.txt` on the card, which loads
+  at power-up. The file is text; `src/store.h` describes it.
+- **LEDs:** encoder bank 1 flashes on the beat; encoder bank 2 is bright while
+  recording; the pot banks light while notes sound.
+
+MIDI in: notes play the selected track; CCs 20–23 are the page's four sliders; 120 and
+123 stop every note. With the `sync` parameter on (`midi`), MIDI clock, Start and Stop
+run the sequencer instead of its tempo.
+
+## Over USB
+
+- **Audio:** the 4×4 UAC1 device rodeo-demo is, 48 kHz, 16-bit: the mix on USB in 1/2;
+  what the computer plays comes out of OUT 3/4. USB product "Rodeo Groovebox",
+  development IDs `1209:0007`.
+- **MIDI out:** every note the sequencer plays (channel = track) and MIDI clock, Start
+  and Stop. With the `mirror` parameter on, the TRS jack sends them too.
+- **The host protocol:** the SDK's, with 67 parameters (`params.h`: 24 ids a track,
+  globals from 96) and the commands in `src/remote.h`: a pattern, set a step, clear,
+  copy, shift or set a length, the kits, save, load, play and stop, record.
+  `tools/rodeo-console` shows and sets every parameter with no changes.
+
+## Building, flashing and checking it (on the Mac)
+
+```sh
+cd instruments/rodeo-groovebox/firmware
+make -C tests test   # the sequencer and the sound, on the Mac: no board
+make flash           # build, reboot the Rodeo into its bootloader, flash, then the protocol test
+```
+
+`make flash` is the SDK's (`rodeo-sdk/docs/guides/flashing.mdx`) and ends by running
+`tools/protocol_test.py` (`pip3 install mido python-rtmidi`). Then, by hand:
+
+1. **The serial port:** `s` prints the state. Check it lists 2 pot banks and 2 encoder
+   banks, the card mounted and the kit loaded.
+2. **Tap E1:** the starter patterns play on OUT 1/2. Turn pots 5–8: each track's level.
+3. **E1 to the bass, E4 to FILTER,** pots 1–4: the cutoff and resonance move.
+4. **E5 and E6:** move to an empty step and turn E6: a new note joins the bassline.
+   E7 and E8 change its velocity and gate; tap E8 for a tie (a slide into the next note).
+5. **Record:** tap E2, play a keyboard on the TRS jack: the notes land on the steps.
+6. **Save:** hold E4 for a second, power off and on: it comes back as it was.
+7. **MIDI out:** in a DAW (or `protocol_test.py --watch`), the Rodeo's MIDI port
+   shows notes on channels 1–4 and clock at the tempo.
+
+To watch for: CPU (the serial `s`; rodeo-demo's eight voices were about 70 %), and USB
+underruns while the card saves.
