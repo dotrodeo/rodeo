@@ -1,0 +1,355 @@
+// rodeo-groovebox's sequencer on the host (src/seq.h): the clock, steps landing
+// on time, swing, gates and ties, patterns switching at the bar, lengths, mutes,
+// the drum lanes, chords, recording, and MIDI clock from outside.
+//
+//   make test
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <map>
+#include <utility>
+#include <vector>
+#include "seq.h"
+
+namespace
+{
+struct Ev
+{
+    enum Kind
+    {
+        On,
+        Off,
+        Clock,
+        Start,
+        Stop,
+        StepStart,
+    } kind;
+    int    track, note, vel;
+    double at; // beats
+};
+
+double          now = 0.0; // beats, as the test has advanced them
+std::vector<Ev> evs;
+
+struct Out : seq::Output
+{
+    void NoteOn(int t, int n, int v) override { evs.push_back({Ev::On, t, n, v, now}); }
+    void NoteOff(int t, int n) override { evs.push_back({Ev::Off, t, n, 0, now}); }
+    void Clock() override { evs.push_back({Ev::Clock, -1, 0, 0, now}); }
+    void Start() override { evs.push_back({Ev::Start, -1, 0, 0, now}); }
+    void Stop() override { evs.push_back({Ev::Stop, -1, 0, 0, now}); }
+    void StepStarted(uint32_t s) override { evs.push_back({Ev::StepStart, -1, (int)s, 0, now}); }
+} out;
+
+int failures = 0;
+void Check(bool ok, const char* what)
+{
+    printf("%s  %s\n", ok ? "ok  " : "FAIL", what);
+    failures += !ok;
+}
+
+// Advance in small slices, as the audio callback does (16 frames at 48 kHz is
+// 1/3 ms: at 120 BPM, 1/1500 of a beat). The slice here is finer, so an event's
+// recorded time is within 1/2400 beat of when it should be.
+constexpr double kSlice = 1.0 / 2400.0;
+void Run(seq::Sequencer& s, double beats)
+{
+    double end = now + beats;
+    while(now < end - 1e-12)
+    {
+        double d = kSlice < end - now ? kSlice : end - now;
+        now += d;
+        s.Advance(d);
+    }
+}
+
+std::vector<Ev> Of(Ev::Kind k, int track = -2)
+{
+    std::vector<Ev> v;
+    for(auto& e : evs)
+        if(e.kind == k && (track == -2 || e.track == track))
+            v.push_back(e);
+    return v;
+}
+
+bool Near(double a, double b, double tol = 1.0 / 1000.0)
+{
+    return fabs(a - b) < tol;
+}
+
+// Every note on is ended before the same note starts again on that track, and
+// nothing is left sounding.
+bool Balanced()
+{
+    std::map<std::pair<int, int>, int> on;
+    for(auto& e : evs)
+    {
+        if(e.kind == Ev::On)
+        {
+            if(on[{e.track, e.note}]++ != 0)
+                return false;
+        }
+        else if(e.kind == Ev::Off)
+        {
+            if(on[{e.track, e.note}]-- != 1)
+                return false;
+        }
+    }
+    for(auto& kv : on)
+        if(kv.second != 0)
+            return false;
+    return true;
+}
+
+void Fresh(seq::Sequencer& s)
+{
+    s.Init(&out);
+    evs.clear();
+    now = 0.0;
+}
+
+seq::Step St(int note, int vel = 100, int gate = 4, int flags = 0)
+{
+    seq::Step s;
+    s.note  = (uint8_t)note;
+    s.vel   = (uint8_t)vel;
+    s.gate  = (uint8_t)gate;
+    s.flags = (uint8_t)flags;
+    return s;
+}
+
+seq::Sequencer S; // big enough to keep off the stack
+
+void TestClock()
+{
+    Fresh(S);
+    Run(S, 4.0);
+    // a pulse at 0 and every 1/24 beat after, playing or not
+    Check(Of(Ev::Clock).size() == 4 * 24 + 1, "clock: 24 pulses a beat while stopped");
+    Check(Of(Ev::On).empty(), "clock: no notes while stopped");
+}
+
+void TestSteps()
+{
+    Fresh(S);
+    for(int i = 0; i < 16; i++)
+        S.SetStep(seq::kBass, 0, i, St(36 + i));
+    S.Play();
+    Run(S, 4.0 - 1e-6); // one bar of sixteenths at 120 BPM: steps 0..15
+    auto ons = Of(Ev::On, seq::kBass);
+    bool ok  = ons.size() == 16;
+    for(size_t i = 0; ok && i < ons.size(); i++)
+        ok = ons[i].note == 36 + (int)i && Near(ons[i].at, i * 0.25);
+    Check(ok, "steps: every sixteenth, on time, in order");
+    auto offs = Of(Ev::Off, seq::kBass);
+    Check(!offs.empty() && Near(offs[0].at, 0.125), "steps: a gate of 4/8 ends half a step later");
+    Check(Of(Ev::Start).size() == 1, "steps: Play sends Start");
+    S.Stop();
+    Run(S, 0.01);
+    Check(Of(Ev::Stop).size() == 1 && Balanced(), "steps: Stop sends Stop and ends every note");
+}
+
+void TestSwing()
+{
+    Fresh(S);
+    for(int i = 0; i < 4; i++)
+        S.SetStep(seq::kLead, 0, i, St(60 + i));
+    S.swing = 0.5f;
+    S.Play();
+    Run(S, 1.0 - 1e-6);
+    auto ons = Of(Ev::On, seq::kLead);
+    Check(ons.size() == 4 && Near(ons[0].at, 0.0) && Near(ons[1].at, 0.25 + 0.125)
+              && Near(ons[2].at, 0.5) && Near(ons[3].at, 0.75 + 0.125),
+          "swing: every second step half a step late");
+}
+
+void TestTie()
+{
+    Fresh(S);
+    S.SetStep(seq::kBass, 0, 0, St(40, 100, 4, seq::kTie));
+    S.SetStep(seq::kBass, 0, 1, St(43));
+    S.SetStep(seq::kBass, 0, 4, St(45, 100, 4, seq::kTie));
+    S.SetStep(seq::kBass, 0, 5, St(45));
+    S.Play();
+    Run(S, 2.0);
+    auto& e = evs;
+    // 40 on, 43 on, then 40 off just after: legato
+    int on43 = -1, off40 = -1;
+    for(int i = 0; i < (int)e.size(); i++)
+    {
+        if(e[i].kind == Ev::On && e[i].note == 43 && on43 < 0)
+            on43 = i;
+        if(e[i].kind == Ev::Off && e[i].note == 40 && off40 < 0)
+            off40 = i;
+    }
+    Check(on43 >= 0 && off40 > on43, "tie: the next note starts before the tied one ends");
+    auto ons45 = 0;
+    for(auto& x : e)
+        ons45 += x.kind == Ev::On && x.note == 45;
+    Check(ons45 == 1, "tie: tied into the same note, it holds without restarting");
+    S.Stop();
+    Run(S, 0.01);
+    Check(Balanced(), "tie: every note ends");
+}
+
+void TestPatterns()
+{
+    Fresh(S);
+    S.SetStep(seq::kLead, 0, 0, St(60));
+    S.SetStep(seq::kLead, 1, 0, St(72));
+    S.Play();
+    Run(S, 1.0);
+    S.Select(seq::kLead, 1);
+    Check(S.Queued(seq::kLead) == 1 && S.PatternOf(seq::kLead) == 0, "patterns: queued while playing");
+    Run(S, 3.0 + 0.01);
+    auto ons = Of(Ev::On, seq::kLead);
+    Check(ons.size() == 2 && ons[1].note == 72 && Near(ons[1].at, 4.0),
+          "patterns: the queued one starts at the bar");
+    Check(S.PatternOf(seq::kLead) == 1 && S.Queued(seq::kLead) == -1, "patterns: and is playing");
+    S.Stop();
+    Run(S, 0.01);
+    S.Select(seq::kLead, 2);
+    Check(S.PatternOf(seq::kLead) == 2, "patterns: stopped, a change is at once");
+}
+
+void TestLength()
+{
+    Fresh(S);
+    S.SetStep(seq::kBass, 0, 0, St(40));
+    S.SetLength(seq::kBass, 0, 3);
+    S.Play();
+    Run(S, 3.0 - 1e-6); // 12 steps: the 3-step pattern four times
+    auto ons = Of(Ev::On, seq::kBass);
+    bool ok  = ons.size() == 4;
+    for(size_t i = 0; ok && i < ons.size(); i++)
+        ok = Near(ons[i].at, i * 0.75);
+    Check(ok, "length: a 3-step pattern repeats every 3 steps");
+}
+
+void TestMuteDrumsChords()
+{
+    Fresh(S);
+    S.SetStep(seq::kDrums, 0, 0, St(0x01 | 0x04 | 0x80)); // kick, lane 2, lane 7
+    S.SetStep(seq::kChords, 0, 0, St(60));
+    S.SetStep(seq::kBass, 0, 0, St(36));
+    S.chord = seq::kMinor;
+    S.SetMute(seq::kBass, true);
+    S.Play();
+    Run(S, 0.1);
+    auto drums = Of(Ev::On, seq::kDrums);
+    Check(drums.size() == 3 && drums[0].note == 36 && drums[1].note == 38 && drums[2].note == 43,
+          "drums: a step's lanes play kit notes 36 up");
+    auto ch = Of(Ev::On, seq::kChords);
+    Check(ch.size() == 3 && ch[0].note == 60 && ch[1].note == 63 && ch[2].note == 67,
+          "chords: the root and the shape's notes");
+    Check(Of(Ev::On, seq::kBass).empty(), "mute: a muted track plays nothing");
+}
+
+void TestAccent()
+{
+    Fresh(S);
+    S.SetStep(seq::kLead, 0, 0, St(60, 90, 4, seq::kAccent));
+    S.Play();
+    Run(S, 0.1);
+    auto ons = Of(Ev::On, seq::kLead);
+    Check(ons.size() == 1 && ons[0].vel == 117, "accent: velocity up by 27");
+}
+
+void TestRecord()
+{
+    Fresh(S);
+    S.Play();
+    Run(S, 0.25 + 0.05); // just after step 1 began
+    int a = S.Record(seq::kLead, 64, 90);
+    Run(S, 0.15);        // late in step 1: step 2 is nearer
+    int b = S.Record(seq::kLead, 67, 80);
+    Check(a == 1 && b == 2, "record: to the nearest step");
+    Check(S.Get(seq::kLead, 0).s[1].note == 64 && S.Get(seq::kLead, 0).s[2].vel == 80,
+          "record: the note and velocity are kept");
+    size_t before = Of(Ev::On, seq::kLead).size();
+    Run(S, 0.2);
+    Check(Of(Ev::On, seq::kLead).size() == before, "record: a step recorded early isn't played twice");
+    Run(S, 4.0);
+    Check(Of(Ev::On, seq::kLead).size() == before + 2, "record: next time round both play");
+    Fresh(S);
+    S.Play();
+    S.SetStep(seq::kDrums, 0, 2, St(0x02));
+    Run(S, 0.4);
+    S.Record(seq::kDrums, 36, 100); // late in step 1: into step 2's kick
+    Run(S, 0.2);
+    auto d = Of(Ev::On, seq::kDrums);
+    Check(S.Get(seq::kDrums, 0).s[2].note == 0x03 && d.size() == 1 && d[0].note == 37,
+          "record: a drum lane joins the step; the other lanes still play");
+    Check(S.Record(seq::kDrums, 50, 100) == -1, "record: a note outside the kit's lanes is ignored");
+}
+
+void TestExternal()
+{
+    Fresh(S);
+    S.SetStep(seq::kBass, 0, 0, St(40));
+    S.SetStep(seq::kBass, 0, 1, St(41));
+    for(int i = 0; i < 3; i++) // clock running before Start
+        S.ExternalPulse();
+    S.Play(true);
+    S.ExternalPulse(); // the downbeat
+    auto ons = Of(Ev::On, seq::kBass);
+    Check(ons.size() == 1 && ons[0].note == 40, "external: the first pulse after Start plays step 0");
+    for(int i = 0; i < 5; i++)
+        S.ExternalPulse();
+    Check(Of(Ev::On, seq::kBass).size() == 1, "external: five pulses later, still step 0");
+    S.ExternalPulse();
+    Check(Of(Ev::On, seq::kBass).size() == 2, "external: the sixth pulse plays step 1");
+    Check(Of(Ev::Clock).size() == 3 + 7, "external: each pulse passes through as clock");
+}
+
+// Random patterns, ties and gates, played a while and stopped: nothing sticks
+void TestFuzz()
+{
+    srand(7);
+    bool ok = true;
+    for(int round = 0; round < 50 && ok; round++)
+    {
+        Fresh(S);
+        for(int t = 0; t < seq::kTracks; t++)
+            for(int p = 0; p < 2; p++)
+            {
+                for(int i = 0; i < seq::kSteps; i++)
+                    if(rand() % 2)
+                        S.SetStep(t, p, i,
+                                  St(t == seq::kDrums ? 1 + rand() % 255 : 30 + rand() % 50,
+                                     1 + rand() % 127, 1 + rand() % 32, rand() % 4));
+                S.SetLength(t, p, 1 + rand() % 16);
+            }
+        S.swing = (rand() % 8) / 10.f;
+        S.chord = rand() % seq::kChordShapes;
+        S.Play();
+        for(int bar = 0; bar < 4; bar++)
+        {
+            for(int t = 0; t < seq::kTracks; t++)
+                S.Select(t, rand() % 2);
+            Run(S, 1.0 + (rand() % 100) / 37.0);
+        }
+        S.Stop();
+        Run(S, 0.01);
+        ok = Balanced();
+    }
+    Check(ok, "fuzz: random patterns, ties, gates and switches leave no note stuck");
+}
+} // namespace
+
+int main()
+{
+    TestClock();
+    TestSteps();
+    TestSwing();
+    TestTie();
+    TestPatterns();
+    TestLength();
+    TestMuteDrumsChords();
+    TestAccent();
+    TestRecord();
+    TestExternal();
+    TestFuzz();
+    printf("%s\n", failures ? "FAILED" : "all passed");
+    return failures ? 1 : 0;
+}

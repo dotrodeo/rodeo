@@ -1,0 +1,202 @@
+// The sequencer: four tracks of 16 steps, 8 patterns each, its clock, and the
+// notes and MIDI clock it plays. ../../../../planning/RODEO_GROOVEBOX_PLAN.md
+// has the design.
+//
+// Pure logic, no hardware: tests/seq_test.cpp runs it on the host. Time comes in
+// as beats, from Advance() at the internal tempo (the audio callback, a block at
+// a time) or ExternalPulse() with MIDI clock's 24 a beat; what it plays goes out
+// through an Output.
+//
+// Time inside is in pulses, 24 a beat, so a step (a sixteenth) is 6. Swing
+// delays every second step by a fraction of a step.
+//
+// Threading: the audio callback calls Advance() and ExternalPulse(); the main loop
+// edits patterns and settings. A step is four bytes written one at a time, so the
+// worst a race can do is play one step half-edited, once.
+#pragma once
+#include <stdint.h>
+
+namespace seq
+{
+constexpr int kTracks   = 4;
+constexpr int kSteps    = 16;
+constexpr int kPatterns = 8;
+constexpr int kLanes    = 8;  // the drum track's: kit notes 36..43
+constexpr int kPulsesPerStep = 6;
+constexpr int kGateUnits     = 8; // a step's gate is counted in eighths of a step
+constexpr int kGateMax       = 32; // four steps
+constexpr int kKitFirstNote  = 36;
+
+enum TrackId : uint8_t
+{
+    kDrums,
+    kBass,
+    kLead,
+    kChords,
+};
+const char* TrackName(int track);
+
+enum Flags : uint8_t
+{
+    kAccent = 1,
+    kTie    = 2, // held into the next step (legato: a mono track slides)
+};
+
+/** One step. `note` 0 is an empty step. On the drum track `note` is a bitmask of
+ *  the lanes that hit (bit 0 the kick, note 36); on the chord track it is the
+ *  chord's root. `gate` is in eighths of a step, 1..32. */
+struct Step
+{
+    uint8_t note  = 0;
+    uint8_t vel   = 100;
+    uint8_t gate  = 4;
+    uint8_t flags = 0;
+};
+
+struct Pattern
+{
+    uint8_t len = kSteps; // 1..16
+    Step    s[kSteps];
+};
+
+/** The chord track's shapes: the intervals over the root. */
+enum Chord : uint8_t
+{
+    kMajor,
+    kMinor,
+    kSus2,
+    kSus4,
+    kMajor7, // no fifth: three voices
+    kMinor7,
+    kDom7,
+    kPower,
+    kOctave,
+    kChordShapes,
+};
+const char* ChordName(int chord);
+/** The notes of a chord on `root`, into `out` (3 at most). Returns how many. */
+int ChordNotes(int chord, int root, int* out);
+
+/** Where the sequencer's notes and clock go. */
+struct Output
+{
+    virtual void NoteOn(int track, int note, int velocity) = 0;
+    virtual void NoteOff(int track, int note)              = 0;
+    virtual void Clock() {}
+    virtual void Start() {}
+    virtual void Stop() {}
+    /** A step began (whether or not anything played on it): the global count
+     *  since Play(), for the screen's playhead and the LEDs. */
+    virtual void StepStarted(uint32_t step) { (void)step; }
+};
+
+class Sequencer
+{
+  public:
+    void Init(Output* out);
+
+    // ---- the patterns, from the main loop --------------------------------
+
+    /** Read-only: edit through the calls below, which count the revision. */
+    const Pattern& Get(int track, int pattern) const { return pat_[track][pattern]; }
+    void           SetStep(int track, int pattern, int step, const Step& s);
+    void           SetLength(int track, int pattern, int len);
+    void           Clear(int track, int pattern);
+    void           Copy(int track, int from, int to);
+    /** Rotate a pattern's steps (within its length) by one: +1 later, -1 earlier. */
+    void           Shift(int track, int pattern, int dir);
+    /** Replace a whole pattern (loading from the card). */
+    void           Load(int track, int pattern, const Pattern& p);
+    /** Counts up on every edit to any of a track's patterns. */
+    uint32_t       Rev(int track) const { return rev_[track]; }
+
+    // ---- transport and playing state --------------------------------------
+
+    /** Start from step 0. `at_next_pulse`: wait for the next pulse (MIDI Start,
+     *  where the first clock after it is the downbeat); otherwise at once. Play
+     *  and Stop are requests, taken at the next Advance() or ExternalPulse(), so
+     *  the main loop can call them while the audio callback runs. */
+    void Play(bool at_next_pulse = false);
+    void Stop();
+    bool Playing() const { return playing_; }
+
+    /** The pattern each track plays, and the one queued for the next bar (-1
+     *  none). Stopped, a pattern change is at once. */
+    int  PatternOf(int track) const { return cur_[track]; }
+    int  Queued(int track) const { return next_[track]; }
+    void Select(int track, int pattern);
+
+    void SetMute(int track, bool mute) { mute_[track] = mute; }
+    bool Muted(int track) const { return mute_[track]; }
+
+    float bpm   = 120.f; // 40..240, the internal tempo
+    float swing = 0.f;   // 0..0.75 of a step, on every second step
+    int   chord = kMajor;
+
+    /** The step a track is on now (its own, within its pattern's length), and the
+     *  global count since Play(). -1 before the first. */
+    int      TrackStep(int track) const;
+    int32_t  GlobalStep() const { return step_ - 1; }
+
+    // ---- time, from the audio callback ------------------------------------
+
+    /** Time passing at the internal tempo: beats = seconds * bpm / 60. Sends
+     *  MIDI clock as it passes, playing or not. */
+    void Advance(double beats);
+
+    /** One pulse of MIDI clock from outside, in place of Advance(). */
+    void ExternalPulse();
+
+    // ---- recording ----------------------------------------------------------
+
+    /** A key played into `track` now: written to the nearest step of the pattern
+     *  playing (the next one, if the key came late in a step, and then that
+     *  step doesn't play it again). Returns the step written, or -1 if stopped. */
+    int Record(int track, int note, int velocity);
+
+  private:
+    struct Off
+    {
+        double  at;
+        int8_t  track;
+        uint8_t note;
+        bool    tie;
+    };
+    static constexpr int kOffs = 48;
+
+    double StepTime(int32_t k) const;
+    void   Run(double until);
+    void   FireStep();
+    void   NoteOn(int track, int note, int vel, double off_at, bool tie);
+    void   ReleaseAll();
+    void   Touch(int track) { rev_[track]++; }
+    void   TakeRequest();
+
+    enum : uint8_t
+    {
+        kReqNone,
+        kReqPlay,
+        kReqPlayAtPulse,
+        kReqStop,
+    };
+    volatile uint8_t req_ = kReqNone;
+
+    Output*  out_ = nullptr;
+    Pattern  pat_[kTracks][kPatterns];
+    uint32_t rev_[kTracks]  = {};
+    int8_t   cur_[kTracks]  = {};
+    int8_t   next_[kTracks] = {-1, -1, -1, -1};
+    bool     mute_[kTracks] = {};
+    int8_t   skip_[kTracks] = {-1, -1, -1, -1}; // a recorded step not to play again
+    uint8_t  skip_lanes_[kTracks] = {};          // on the drum track, only these lanes
+
+    double  pos_        = 0.0; // pulses
+    double  next_clock_ = 0.0;
+    double  origin_     = 0.0; // step 0's time
+    int32_t step_       = 0;   // the next step to fire
+    bool    playing_    = false;
+
+    Off offs_[kOffs];
+    int n_offs_ = 0;
+};
+} // namespace seq
