@@ -1,9 +1,9 @@
 ---
 title: "rodeo-phone — Concept"
 tags: [rodeo, rodeo-phone, instrument, concept, rev-b, synth, usb-audio, ios]
-status: plan agreed; firmware builds and passes its host tests; not yet run on hardware
+status: working on an iPhone at 16-bit (2026-11-29)
 created: 2026-11-29
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # rodeo-phone — Concept
@@ -129,7 +129,9 @@ macOS measured 31 ms for the same loop on 2026-10-18, mostly the Mac's own buffe
 | The synth, eight voices | rodeo-demo, Rev B | proven |
 | Chain, TRS MIDI, both codecs | bring-up 02, 03, 05 | proven |
 | **2×2 on iOS** | 2026-11-29, Rev B, phone-powered, no power warning. **24-bit:** enumerates and plays back to Rodeo (Spotify), but no app sees Rodeo's input (GarageBand, BIAS FX, AmpliTube), though the same build records on macOS. **16-bit: works both ways**: AmpliTube's input meter follows the riff and its delay comes back on OUT 1/2 | proven at 16-bit; 24-bit input on iOS fails (that build also lacked the SDK's USB task and the LED, so 16-bit is the likely but not the only difference) |
-| **iOS: an effects app holding the audio while a MIDI app plays Rodeo** | | to try; iOS may not keep both apps' audio and MIDI alive at once |
+| **iOS: an effects app holding the audio while a MIDI app plays Rodeo** | 2026-11-29, AmpliTube with a MIDI app playing Rodeo | proven |
+| **Round trip through the phone** | 2026-11-29, AmpliTube: no delay the player can hear (not yet measured) | proven by ear |
+| **A bad cable** | 2026-11-29: moving the phone froze both apps' meters while Rodeo played on (streams still open, dry audio fine); iOS saw no disconnect until the unplug. Gone with another cable | a cable fault; if it comes back with good cables, a stall watchdog that reconnects is the firmware's answer |
 | **Phone power with the arp and eight voices** | | to watch: iOS cuts accessories that draw too much |
 
 ## Build and flash (on the Mac)
