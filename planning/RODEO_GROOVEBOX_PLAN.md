@@ -154,7 +154,7 @@ computer in the Pi's place gets a full (if plain) panel for free.
 
 ```json
 {"p":{...},"hold":0,"cpu":61,
- "play":1,"rec":0,"step":5,"track":1,"page":0,
+ "play":1,"rec":0,"cur":5,"lane":0,
  "pat":[0,0,2,1],"next":[-1,-1,3,-1],"mute":4,"rev":[12,3,40,7],
  "kit":"808","voices":5}
 ```
@@ -162,8 +162,7 @@ computer in the Pi's place gets a full (if plain) panel for free.
 | Key | Meaning |
 |---|---|
 | `play`, `rec` | Transport running; recording armed |
-| `step` | The step last played, for a host that doesn't take clock |
-| `track`, `page` | What the panel is editing, so the screen shows the same page |
+| `cur`, `lane` | The panel's step cursor, and the drum lane it's on. The playhead isn't here: it would change every step and keep the stream busy, so it comes from MIDI clock and Start (as built, 2026-12-01). The selected track and page are parameters (`track`, `page`) |
 | `pat`, `next` | Each track's playing pattern, and the one queued for the next bar (-1 none) |
 | `mute` | A bit per track |
 | `rev` | Each track's pattern revision: it counts up on every edit to any of that track's patterns, so the Pi knows when to fetch |

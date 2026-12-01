@@ -116,7 +116,7 @@ def main():
     print(f"state: {'playing' if state['play'] else 'stopped'}, patterns {state['pat']}, "
           f"kit {state['kit']!r}, panel {state['panel']}, rev {state['rev']}")
     check(set(state['p']) == set(params), 'state: every parameter')
-    for k in ('play', 'rec', 'step', 'pat', 'next', 'mute', 'rev', 'kit'):
+    for k in ('play', 'rec', 'cur', 'pat', 'next', 'mute', 'rev', 'kit'):
         check(k in state, f'state: has {k}')
 
     send(out, KITS)

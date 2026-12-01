@@ -93,8 +93,10 @@ struct App : rodeo::HostApp
     void State(rodeo::HostWriter& w) override
     {
         const panel::Cursor& c = panel::GetCursor();
-        w.Add(",\"play\":%d,\"rec\":%d,\"step\":%ld,\"cur\":%d,\"lane\":%d", sq->Playing() ? 1 : 0,
-              c.rec ? 1 : 0, (long)sq->GlobalStep(), c.step, c.lane);
+        // No playhead here: it would change every step and keep the stream busy
+        // while the pattern plays. MIDI clock and Start carry it (remote.h).
+        w.Add(",\"play\":%d,\"rec\":%d,\"cur\":%d,\"lane\":%d", sq->Playing() ? 1 : 0,
+              c.rec ? 1 : 0, c.step, c.lane);
         w.Add(",\"pat\":[%d,%d,%d,%d],\"next\":[%d,%d,%d,%d]", sq->PatternOf(0), sq->PatternOf(1),
               sq->PatternOf(2), sq->PatternOf(3), sq->Queued(0), sq->Queued(1), sq->Queued(2),
               sq->Queued(3));
