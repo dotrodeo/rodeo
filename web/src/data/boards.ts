@@ -14,7 +14,7 @@
 //   - Only boards in the platform are listed. Cut boards and planned ones
 //     that are not drawn yet (the ADC expander) stay off the site.
 //
-// REV-B, read this before editing. The campaign sells Rev-B, and Rev-B is not
+// REV-B, read this before editing. Rev-B is what ships, and it is not
 // a revision of the Rev-A board — it is a different division of labour. The
 // two on-board ADCs are gone; analog is the Seed's own converter across the
 // general-purpose I/O, and controls grow onto a satellite chain instead of
@@ -86,6 +86,13 @@ export interface Board {
   shot?: Shot;
   /** Further views, shown on the board page only. */
   gallery?: Shot[];
+  /**
+   * The KiCad project's file name under hardware/<slug>/, when it differs from
+   * the slug (KiCad's names can't carry the dot in `3.5mm`).
+   */
+  kicad?: string;
+  /** Repo path of the firmware that runs on the board, if it has any. */
+  firmware?: string;
   specs: Spec[];
   caveats?: Caveat[];
 }
@@ -147,6 +154,7 @@ export const boards: Board[] = [
     status: 'shipped',
     rev: 'B',
     outline: { w: 90, h: 112 },
+    firmware: 'rodeo-sdk',
     ...views('rodeo-motherboard', {
       iso: "Render of the Rev-B rodeo-motherboard at an angle: a square black board with the empty Daisy Seed footprint across the middle, the boxed audio-interface ribbon header and a microSD slot along the top edge, and rows of small white connectors down the sides and along the bottom.",
       front: "Render of the top of the Rev-B rodeo-motherboard. The audio-interface ribbon header and microSD slot run along the top; connectors labelled MIDI, SPI, CHAIN and SWITCH sit down the right edge; four I2C TAPS and ten GPIO TAPS fill the bottom left beside MAIN POWER and a 1S Li-ion BATT connector. The Daisy Seed footprint is two empty rows of plated holes.",
@@ -194,6 +202,7 @@ export const boards: Board[] = [
     slug: 'rodeo-pot-bank-4',
     name: 'rodeo-pot-bank-4',
     kind: 'satellite',
+    firmware: 'rodeo-satellite',
     status: 'shipped',
     rev: 'B',
     outline: { w: 20, h: 100 },
@@ -224,6 +233,7 @@ export const boards: Board[] = [
     slug: 'rodeo-encoder-bank-4',
     name: 'rodeo-encoder-bank-4',
     kind: 'satellite',
+    firmware: 'rodeo-satellite',
     status: 'shipped',
     rev: 'B',
     outline: { w: 20, h: 100 },
@@ -254,6 +264,7 @@ export const boards: Board[] = [
     slug: 'rodeo-button-bank-4',
     name: 'rodeo-button-bank-4',
     kind: 'satellite',
+    firmware: 'rodeo-satellite',
     status: 'designed',
     rev: 'B',
     outline: { w: 20, h: 75 },
@@ -315,6 +326,7 @@ export const boards: Board[] = [
     slug: 'rodeo-pot-1',
     name: 'rodeo-pot-1',
     kind: 'satellite',
+    firmware: 'rodeo-satellite',
     status: 'designed',
     rev: 'B',
     outline: { w: 25, h: 25 },
@@ -353,6 +365,7 @@ export const boards: Board[] = [
     slug: 'rodeo-encoder-1',
     name: 'rodeo-encoder-1',
     kind: 'satellite',
+    firmware: 'rodeo-satellite',
     status: 'designed',
     rev: 'B',
     outline: { w: 25, h: 25 },
@@ -404,6 +417,7 @@ export const boards: Board[] = [
     slug: 'rodeo-audio-3.5mm',
     name: 'rodeo-audio-3.5mm',
     kind: 'daughterboard',
+    kicad: 'rodeo-audio-3-5mm',
     status: 'shipped',
     rev: 'B',
     outline: { w: 60, h: 30 },

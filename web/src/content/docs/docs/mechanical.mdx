@@ -1,6 +1,6 @@
 ---
 title: Mechanical
-description: Board outlines, the 25 mm panel grid, and how Rodeo boards mount inside an enclosure.
+description: Board outlines, the 25 mm panel grid, how Rodeo boards mount, the rear panels, and two printable enclosures.
 ---
 
 ## Board outlines
@@ -75,5 +75,47 @@ in `hardware/mounting/README.md`.
 The parts were defined on 13 October 2026, when the condition for revisiting them
 was "once every daughterboard is drawn" — which has since happened. Nothing has been
 test-fitted against a physical board, so treat the dimensions as settled and the
-arrangement as untested.
+arrangement as untested. The two enclosures below don't use them: their bosses are
+printed into the floor.
 :::
+
+## Rear panels
+
+Each rear-I/O daughterboard has its own **FR4 panel**: black soldermask, white
+silkscreen, no copper. They mount Eurorack-style, four M3 screws each, and were
+made with the first Rev B run.
+
+| Panel | Size | Openings |
+|---|---|---|
+| `rodeo-power-usbc-panel` | 50 × 40 mm | USB-C, power and charge LEDs |
+| `rodeo-power-barrel-panel` | 70 × 40 mm | DC barrel (7–20 V, centre positive), USB-C, power and charge LEDs |
+| `rodeo-power-switch-panel` | 40 × 40 mm | Power button |
+| `rodeo-midi-panel` | 50 × 40 mm | MIDI in, MIDI out |
+| `rodeo-audio-3.5mm-panel` | 70 × 40 mm | Out 1/2, out 3/4, in 1/2, in 3/4 |
+
+On the audio panel, 1/2 is the Seed's codec and 3/4 the second codec. The panels
+are generated from a table of openings rather than drawn, so a panel follows its
+board when the board moves: `hardware/panels/README.md`.
+
+## Enclosures
+
+There are two printable enclosures, both for `rodeo-demo`, the demo synth. Each
+holds the motherboard, its four rear I/O boards and five control banks on the lid
+(two `rodeo-pot-bank-4`, three `rodeo-encoder-bank-4`) on the 25 mm grid, in the
+same **181 × 128 × 57 mm** outline. The rear boards sit in the side walls, which
+leaves the front clear. Both print without supports on a 256 × 256 mm bed, and
+come as STEP files for CAD and as STL and 3MF files ready to slice.
+
+| | `rodeo-demo` (S1) | `rodeo-demo-printed` (P1) |
+|---|---|---|
+| Parts | Body and lid | Body, lid, and a plate of 16 push-pins |
+| Boards held by | M3 heat-set inserts and standoffs | Printed push-pins that click into the floor bosses |
+| Lid | Four M3 × 12 screws into inserts | Snaps on with four detents; pulls off by hand |
+| Rear I/O | The FR4 rear panels, each in a pocket in the wall | Cut-outs printed into the wall |
+| Material | PLA (PETG or ASA near heat) | PETG, which the snap fits need |
+| Hardware | 32 heat-set inserts, 4 screws | None beyond the controls' own nuts |
+
+Both were modelled and checked in CAD with every board in place, with no
+interference. Each folder's README lists the fit checks for a first print, and
+the clearances behind them: `enclosures/rodeo-demo/` and
+`enclosures/rodeo-demo-printed/`.

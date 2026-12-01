@@ -33,7 +33,7 @@ const legend = ladder
 <BaseLayout
   image="/og/ecosystem.png"
   title="The boards"
-  description="One host board and the satellites that plug into it. Every entry links to its schematic, KiCad project, gerbers, BOM and pinout."
+  description="One host board and the satellites that plug into it. Every board links to its KiCad project, schematic, Gerbers and BOM."
 >
   <section class="wrap flex flex-col gap-10 py-14 lg:flex-row lg:items-end">
     <div class="flex grow flex-col gap-4">
@@ -42,7 +42,7 @@ const legend = ladder
         One host board and the satellites that plug into it
       </h1>
       <p class="copy-tech m-0 max-w-[620px] text-[16px]">
-        Every entry links to its schematic, KiCad project, gerbers, BOM and pinout. These are
+        Every board links to its KiCad project, schematic, Gerbers and BOM. These are
         the Rev-B boards, the ones that will ship. <strong class="text-legend">The first
         run arrived on 28 October and bring-up has been running since: six of these boards
         have had a test pass on them, two are on the bench untouched, and three were drawn
@@ -102,7 +102,7 @@ const legend = ladder
           <a
             href={`/ecosystem/${host.slug}/`}
             class="inline-block bg-yellow px-6 py-3.5 font-display text-[15px] font-black uppercase tracking-[0.04em] text-field no-underline hover:bg-legend"
-            >Pinout &amp; files</a
+            >Specs &amp; files</a
           >
         </div>
       </div>
@@ -138,11 +138,17 @@ const legend = ladder
     <ul class="m-0 grid list-none gap-6 p-0 sm:grid-cols-2 lg:grid-cols-3">
       {daughterboards.map((b) => <BoardCard board={b} />)}
     </ul>
+    <p class="copy-tech m-0 mt-10 max-w-[620px] text-[15px]">
+      Each of them has its own FR4 rear panel, made with the first run. For a case to put
+      it all in, there are two printable enclosures, one screwed together and one that
+      snaps together without a single screw: see
+      <a href="/docs/mechanical/" class="text-yellow">mechanical</a>.
+    </p>
   </section>
 
   <CtaBand
     source="ecosystem"
     heading="Build one?"
-    body="Rodeo launches in 2027. Join the waitlist to hear first, and to watch these boards come back from the fab."
+    body="Rodeo launches in 2027. Join the waitlist to hear first."
   />
 </BaseLayout>

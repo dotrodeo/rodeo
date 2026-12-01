@@ -1,9 +1,9 @@
 #pragma once
 //
 // The host protocol: what a Rodeo firmware tells a computer about itself, over
-// USB-MIDI SysEx. With it, tools/rodeo-console (and the phone app) shows any
-// firmware's parameters and satellite chain, changes the parameters, and
-// reboots it for flashing, without knowing anything about that firmware.
+// USB-MIDI SysEx. With it, tools/rodeo-console shows any firmware's parameters
+// and satellite chain, changes the parameters, and reboots it for flashing,
+// without knowing anything about that firmware.
 //
 // The firmware declares its parameters in a table and says how to read and set
 // them (HostApp). The Host answers the rest:

@@ -27,8 +27,9 @@ Every pin on the Daisy's 40-pin header is spoken for.
 
 Two notes worth having before you plan around it:
 
-- **PB1 (pin 24) and PC1 (pin 27) share external-interrupt line 1.** Do not plan
-  both as interrupt-driven clock or gate inputs.
+- **Two pairs share an external-interrupt line:** PB1 and PC1 (pins 24 and 27,
+  `A3` and `A6`), and PC4 and PA4 (pins 28 and 30, `A7` and `CV1`). Do not plan
+  both of a pair as interrupt-driven clock or gate inputs.
 - **Pin 8 is the only I/O connector that cannot read analog.** The other seven,
   plus the two DAC pins, reach the Seed's own converter.
 
