@@ -68,7 +68,7 @@ toughness. PLA will work for a fit check, but its pins and lid detents will crac
 | Joint | How | Key numbers |
 |---|---|---|
 | Board to boss | Split push-pin, barbs snap under a lip | Shank Ø3.1 in a Ø3.2 hole; barbs Ø4.3 through a Ø3.3 lip into a Ø4.6 chamber; 1.3 mm slot |
-| Lid to body | Four 45°/45° detent bumps on the lid's inner rim, into grooves in the front and back walls | 0.5 mm bump, 0.8 mm groove, 0.3 mm interference while passing, no preload when seated |
+| Lid to body | Four 45°/45° detent bumps on the lid's inner rim, into grooves in the front and back walls | 0.8 mm bump, 0.8 mm groove, 0.6 mm interference while passing, no preload when seated (0.2 mm all round) |
 | Lid location | Skirt over the body's rim, spigot inside the walls, as on the other enclosure | 0.20 mm clearance each |
 | Rear I/O | Cutouts in a 1.85 mm side wall, about the same as the FR4 panel it replaces | 0.15 mm per side; the wall stands 0.15 mm off the PCB edge |
 
@@ -87,7 +87,7 @@ on the rim.
   without rattling. Too tight: open the lip to Ø3.4. Too loose: shorten the shank so the
   board is clamped.
 - **Lid:** it clicks on and pulls off by hand, without forcing. Adjust the bump height
-  (0.5 mm) to suit.
+  (0.8 mm) to suit. The first print's 0.5 mm bumps held the lid but didn't click.
 - **I/O:**
   - Every jack nose sits in its cutout.
   - A USB-C cable seats fully.
