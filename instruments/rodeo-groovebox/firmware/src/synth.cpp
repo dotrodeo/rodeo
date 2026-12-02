@@ -149,6 +149,8 @@ struct Voice
 };
 
 volatile uint32_t recoveries = 0;
+ResetInfo         last_reset = {-1, 0, 0, 0, 0, 0, 0, 0};
+uint32_t          reset_by_engine[4];
 
 namespace
 {
@@ -193,6 +195,7 @@ void Init(float sample_rate)
 
 void Engine::Init(float sample_rate, int first, int n)
 {
+    engine_id_ = first == 0 ? 0 : first == 3 ? 1 : first == 4 ? 2 : 3; // the track, by its voices
     sr_ = sample_rate;
     v_  = &voices[first];
     n_  = n;
@@ -433,6 +436,7 @@ void Engine::Process(const Params& p, float* left, float* right, size_t frames)
     float env_oct  = fm ? 0.f : p.env_amount * 5.f;
     bool  sub      = p.shape == kSawSub || p.shape == kSquareSub;
     bool  ladder   = p.filter != Filter::Svf;
+    bool  open     = p.cutoff >= 0.99f && p.resonance < 0.02f && p.env_amount <= 0.f && p.drive <= 0.f;
     float drive    = 1.f + 6.f * p.drive;
     float drive_out  = 1.f / (1.f + 1.5f * p.drive);
     float ladder_out = 1.f / (1.f + 2.5f * p.drive);
@@ -525,7 +529,11 @@ void Engine::Process(const Params& p, float* left, float* right, size_t frames)
             if(i % kControl == 0)
             {
                 float fc = cutoff * powf(2.f, env_oct * fe + key_oct);
-                fc       = fc < 18000.f ? fc : 18000.f;
+                // DaisySP's state-variable filter ran away on the Rodeo near the
+                // top (the drums' samples, cutoff all but open, resonance 0;
+                // 2026-12-02): it stops at 12 kHz. The ladder is stable anywhere.
+                float top = ladder ? 18000.f : 12000.f;
+                fc        = fc < top ? fc : top;
                 if(ladder)
                     v.ladder.SetFreq(fc, sr_);
                 else
@@ -539,7 +547,9 @@ void Engine::Process(const Params& p, float* left, float* right, size_t frames)
                 mid    = v.hp_y;
             }
             float lp;
-            if(ladder)
+            if(open) // fully open, no resonance: no filter at all
+                lp = mid;
+            else if(ladder)
                 lp = v.ladder.Process(mid) * ladder_out;
             else
             {
@@ -551,6 +561,10 @@ void Engine::Process(const Params& p, float* left, float* right, size_t frames)
             float s = side * a;
             if(!(fabsf(m) < 64.f) || !(fabsf(s) < 64.f)) // NaN, or running away
             {
+                last_reset = {engine_id_, v.note, m == m ? 1 : 0, (int)ladder, v.use_sample ? 1 : 0,
+                              (int)lroundf(p.cutoff * 1000), (int)lroundf(p.resonance * 1000),
+                              (int)lroundf(p.drive * 1000)};
+                reset_by_engine[engine_id_ & 3]++;
                 v.Recover(sr_);
                 recoveries++;
                 break;

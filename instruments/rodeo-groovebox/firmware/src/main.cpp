@@ -268,6 +268,17 @@ void PrintState()
              s.samples, s.skipped, s.loading ? " so far" : "", u.playing ? "playing" : "idle",
              u.recording ? "on" : "off", (unsigned long)u.underruns, (unsigned long)u.overruns);
     Print(buf);
+    const synth::ResetInfo& r = synth::last_reset;
+    if(r.track >= 0)
+    {
+        snprintf(buf, sizeof buf,
+                 "filter resets by track: %lu %lu %lu %lu; last: %s note %d, %s, filter %d, %s, cutoff %d res %d drive %d\r\n",
+                 (unsigned long)synth::reset_by_engine[0], (unsigned long)synth::reset_by_engine[1],
+                 (unsigned long)synth::reset_by_engine[2], (unsigned long)synth::reset_by_engine[3],
+                 seq::TrackName(r.track), r.note, r.runaway ? "runaway" : "NaN", r.filter,
+                 r.sample ? "sample" : "synth", r.cutoff, r.res, r.drive);
+        Print(buf);
+    }
     cpu.Reset();
 }
 

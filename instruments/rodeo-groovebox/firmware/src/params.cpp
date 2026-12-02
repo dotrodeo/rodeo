@@ -189,6 +189,7 @@ void Apply(int t)
     if(t == seq::kDrums)
     {
         p.layer      = synth::Layer::Sampler;
+        p.filter     = synth::Filter::Ladder12; // the 12 dB ladder: stable at any cutoff (synth.cpp)
         p.sound      = v(kShape);
         p.tune       = (float)v(kDetune);
         p.attack     = 0.001f;

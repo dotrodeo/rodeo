@@ -122,6 +122,7 @@ class Engine
     bool   Mono(const Params& p) const;
 
     float    sr_ = 48000.f;
+    int      engine_id_ = 0;
     Voice*   v_  = nullptr;
     int      n_  = 0;
     uint32_t note_count_ = 0;
@@ -157,6 +158,15 @@ void Init(float sample_rate); // the tables every engine shares
  *  and were reset. Each was heard as a glitch; before 2026-12-02 one stuck the
  *  reverb at NaN and silenced the outputs for good. */
 extern volatile uint32_t recoveries;
+/** The last reset, for finding out why: the track, the note, whether it was a
+ *  runaway (1) or NaN (0), the filter (Filter), a sample playing, and the
+ *  track's cutoff, resonance and drive in per mille. */
+struct ResetInfo
+{
+    int track, note, runaway, filter, sample, cutoff, res, drive;
+};
+extern ResetInfo last_reset;
+extern uint32_t  reset_by_engine[4];
 
 inline float SoftClip(float x)
 {
