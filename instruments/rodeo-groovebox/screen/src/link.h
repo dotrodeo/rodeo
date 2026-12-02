@@ -298,6 +298,13 @@ struct Link
             model.lane   = j["lane"].Int();
             model.pitch  = j["pitch"].Int(model.pitch);
             model.mute   = j["mute"].Int();
+            static const char* tracks[4] = {"drums", "bass", "lead", "chords"};
+            for(int t = 0; t < 4; t++)
+            {
+                std::string k = std::string(tracks[t]) + ".level";
+                if(values.count(k))
+                    model.levels[t] = values[k] / 1000.f;
+            }
             model.kit    = j["kit"].str;
             if(j.Has("pat"))
                 for(int t = 0; t < 4; t++)

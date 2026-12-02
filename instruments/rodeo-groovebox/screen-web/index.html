@@ -823,7 +823,7 @@ function drawPage(dt) {
   const t = model.track, col = TRACKS[t].color, pg = model.page4;
   if(!pg) return;
   text(TRACKS[t].name, x, y + 34, 40, col, 'left', 700, 4);
-  text(pg.title, x + w, y + 34, 15, DIM, 'right', 600, 3);
+  text(pg.title, x + w, y + 32, 20, INK, 'right', 700, 3);
   if(t === 0 && model.live && model.kit) text(model.kit.toUpperCase().slice(0, 18), x, y + 56, 12, DIM, 'left', 600, 2);
   drawGraph(x, y + 60, w, 130, t, pg.title, pg.items);
 
@@ -841,6 +841,52 @@ function drawPage(dt) {
     ctx.fillStyle = col; ctx.fillRect(sx - 18, vy - 3, 36, 6);
     text(it.text, sx, bot + 44, it.text.length > 4 ? 18 : 26, INK, 'center', 600);
     text(it.name, sx, bot + 68, 13, DIM, 'center', 600, 2);
+  }
+  drawStep(x, y + 504, t);
+  drawMixer(x, y + 552);
+}
+
+// The step under the cursor (or, with no cursor, the one playing): its notes,
+// velocity, gate and flags, in the sliders' columns
+function drawStep(x, y, t) {
+  const p = model.steps[t];
+  const i = model.live && model.cursor >= 0 ? model.cursor : model.step >= 0 ? model.step % p.len : 0;
+  const st = p.s[i] || [0], on = st[0] > 0;
+  const col = k => x + 30 + k * 88;
+  text(`STEP ${i + 1}`, x, y - 26, 11, DIM, 'left', 700, 2);
+  ctx.fillStyle = FAINT; ctx.fillRect(x + 70, y - 30, 270, 1);
+  let notes = '-';
+  if(on) {
+    const ns = t === 0 ? [0, 1, 2, 3, 4, 5, 6, 7].filter(l => st[0] & (1 << l)).map(l => `L${l + 1}`)
+                       : notesOf(t, st).map(n => `${NOTE_NAMES[n % 12]}${Math.floor(n / 12) - 1}`);
+    notes = ns.join(' ');
+  }
+  const cells = [
+    [notes, t === 0 ? 'LANES' : t === 3 ? 'NOTES' : 'NOTE'],
+    [on ? String(st[1]) : '-', 'VEL'],
+    [on ? `${st[2]}/8` : '-', 'GATE'],
+    [on ? ([st[3] & 1 ? 'ACC' : '', st[3] & 2 && t !== 0 ? 'TIE' : ''].filter(Boolean).join(' ') || '-') : '-', 'FLAGS'],
+  ];
+  cells.forEach(([v, name], k) => {
+    const size = v.length > 8 ? 12 : v.length > 4 ? 16 : 22;
+    text(v, k === 0 ? x : col(k), y, size, on ? INK : DIM, k === 0 ? 'left' : 'center', 600);
+    text(name, k === 0 ? x : col(k), y + 16, 11, DIM, k === 0 ? 'left' : 'center', 600, 2);
+  });
+}
+
+// Pot bank 2: each track's level, and its sound moving under it; mutes greyed
+function drawMixer(x, y) {
+  text('MIX', x, y + 4, 11, DIM, 'left', 700, 2);
+  for(let t = 0; t < 4; t++) {
+    const cx = x + 30 + t * 88, w = 64, muted = model.mute & (1 << t);
+    const lvl = model.live && values[`${TRACKS[t].key}.level`] !== undefined ? values[`${TRACKS[t].key}.level`] / 1000 : 0.8;
+    const a = muted ? 0.25 : 1;
+    ctx.fillStyle = FAINT; ctx.fillRect(cx - w / 2, y + 22, w, 2);
+    ctx.fillStyle = tint(t, 0.55 * a); ctx.fillRect(cx - w / 2, y + 22, w * lvl, 2);
+    ctx.fillStyle = tint(t, a); ctx.fillRect(cx - w / 2 + w * lvl - 2, y + 16, 4, 14);     // the pot
+    ctx.fillStyle = tint(t, 0.9 * a);                                                      // the sound
+    ctx.fillRect(cx - w / 2, y + 30, w * lvl * Math.min(1, energy[t]), 3);
+    text(TRACKS[t].name, cx, y + 50, 11, muted ? FAINT : DIM, 'center', 600, 2);
   }
 }
 

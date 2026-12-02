@@ -63,13 +63,14 @@ float Clamp01(float x) { return x < 0.f ? 0.f : x > 1.f ? 1.f : x; }
 Font font;
 bool have_font = false;
 
+void TextBatch(const char* s, float x, float y, float size, Color c, int align, float spacing);
+
 void Text(const char* s, float x, float y, float size, Color c, int align = 0, float spacing = 0.f)
 {
-    // y is the baseline, as on the canvas; raylib draws from the top
-    Vector2 m = MeasureTextEx(font, s, size, spacing);
-    float   left = align == 0 ? x : align == 1 ? x - m.x / 2 : x - m.x;
-    DrawTextEx(font, s, Vector2{left, y - size * 0.8f}, size, spacing, c);
+    TextBatch(s, x, y, size, c, align, spacing); // into the text batch (below)
 }
+
+void FlushText();
 
 // ------------------------------------------------------------------ one batch of triangles
 // Every shape is coloured triangles in one buffer, drawn with one call: raylib's
@@ -133,7 +134,120 @@ void Flush()
         rlEnableBackfaceCulling();
         nverts = 0;
     }
-    rlDrawRenderBatchActive(); // then raylib's text, on top
+    FlushText(); // then the text, on top
+}
+
+// ------------------------------------------------------------------ one batch of text
+// raylib's DrawTextEx costs as much per glyph as its shapes did per shape (about
+// 20 us on the Zero W), and the page has a few hundred glyphs: they go into one
+// textured buffer, drawn with one call, the font's atlas their texture.
+
+struct TVert
+{
+    float         x, y, u, v;
+    unsigned char r, g, b, a;
+};
+constexpr int kMaxTVerts = 12000;
+TVert         tverts[kMaxTVerts];
+int           ntverts = 0;
+unsigned int  tshader = 0, tvbo = 0;
+int           tmvp_loc = -1, tpos_loc = -1, tuv_loc = -1, tcol_loc = -1, ttex_loc = -1;
+
+#ifdef PLATFORM_DRM_BUILD
+const char* kTVs = "#version 100\nattribute vec2 pos; attribute vec2 uv; attribute vec4 col; uniform mat4 mvp;\n"
+                   "varying vec2 t; varying vec4 c;\n"
+                   "void main() { t = uv; c = col; gl_Position = mvp * vec4(pos, 0.0, 1.0); }\n";
+const char* kTFs = "#version 100\nprecision mediump float; varying vec2 t; varying vec4 c; uniform sampler2D tex;\n"
+                   "void main() { gl_FragColor = texture2D(tex, t) * c; }\n";
+#else
+const char* kTVs = "#version 330\nin vec2 pos; in vec2 uv; in vec4 col; uniform mat4 mvp; out vec2 t; out vec4 c;\n"
+                   "void main() { t = uv; c = col; gl_Position = mvp * vec4(pos, 0.0, 1.0); }\n";
+const char* kTFs = "#version 330\nin vec2 t; in vec4 c; uniform sampler2D tex; out vec4 o;\n"
+                   "void main() { o = texture(tex, t) * c; }\n";
+#endif
+
+void InitText()
+{
+    tshader  = rlLoadShaderCode(kTVs, kTFs);
+    tmvp_loc = rlGetLocationUniform(tshader, "mvp");
+    ttex_loc = rlGetLocationUniform(tshader, "tex");
+    tpos_loc = rlGetLocationAttrib(tshader, "pos");
+    tuv_loc  = rlGetLocationAttrib(tshader, "uv");
+    tcol_loc = rlGetLocationAttrib(tshader, "col");
+    tvbo     = rlLoadVertexBuffer(nullptr, sizeof tverts, true);
+}
+
+void FlushText()
+{
+    rlDrawRenderBatchActive();
+    if(ntverts == 0)
+        return;
+    unsigned int vao = rlLoadVertexArray();
+    rlEnableVertexArray(vao);
+    rlDisableBackfaceCulling();
+    rlEnableShader(tshader);
+    rlSetUniformMatrix(tmvp_loc, rlGetMatrixProjection());
+    rlActiveTextureSlot(0);
+    rlEnableTexture(font.texture.id);
+    int unit = 0;
+    rlSetUniform(ttex_loc, &unit, RL_SHADER_UNIFORM_INT, 1);
+    rlEnableVertexBuffer(tvbo);
+    rlUpdateVertexBuffer(tvbo, tverts, ntverts * (int)sizeof(TVert), 0);
+    rlSetVertexAttribute(tpos_loc, 2, RL_FLOAT, false, sizeof(TVert), 0);
+    rlEnableVertexAttribute(tpos_loc);
+    rlSetVertexAttribute(tuv_loc, 2, RL_FLOAT, false, sizeof(TVert), 8);
+    rlEnableVertexAttribute(tuv_loc);
+    rlSetVertexAttribute(tcol_loc, 4, RL_UNSIGNED_BYTE, true, sizeof(TVert), 16);
+    rlEnableVertexAttribute(tcol_loc);
+    rlDrawVertexArray(0, ntverts);
+    rlDisableVertexAttribute(tpos_loc);
+    rlDisableVertexAttribute(tuv_loc);
+    rlDisableVertexAttribute(tcol_loc);
+    rlDisableVertexBuffer();
+    rlDisableTexture();
+    rlDisableShader();
+    rlDisableVertexArray();
+    rlUnloadVertexArray(vao);
+    rlEnableBackfaceCulling();
+    ntverts = 0;
+}
+
+// As raylib's DrawTextEx and MeasureTextEx lay a string out, but into the batch
+void TextBatch(const char* s, float x, float y, float size, Color c, int align, float spacing)
+{
+    float scale = size / font.baseSize, pad = (float)font.glyphPadding;
+    float width = 0;
+    int   n     = 0;
+    for(const char* p = s; *p; p++, n++)
+    {
+        int idx = GetGlyphIndex(font, (unsigned char)*p);
+        width += (font.glyphs[idx].advanceX ? font.glyphs[idx].advanceX : font.recs[idx].width) * scale;
+    }
+    if(n > 1)
+        width += (n - 1) * spacing;
+    float pen = align == 0 ? x : align == 1 ? x - width / 2 : x - width;
+    float top = y - size * 0.8f; // y is the baseline, as on the canvas
+    float tw = (float)font.texture.width, th = (float)font.texture.height;
+    for(const char* p = s; *p; p++)
+    {
+        int        idx = GetGlyphIndex(font, (unsigned char)*p);
+        Rectangle  r   = font.recs[idx];
+        GlyphInfo& g   = font.glyphs[idx];
+        if(*p != ' ')
+        {
+            if(ntverts + 6 > kMaxTVerts)
+                FlushText();
+            float x0 = pen + g.offsetX * scale - pad * scale, y0 = top + g.offsetY * scale - pad * scale;
+            float x1 = x0 + (r.width + 2 * pad) * scale, y1 = y0 + (r.height + 2 * pad) * scale;
+            float u0 = (r.x - pad) / tw, v0 = (r.y - pad) / th;
+            float u1 = (r.x + r.width + pad) / tw, v1 = (r.y + r.height + pad) / th;
+            TVert a = {x0, y0, u0, v0, c.r, c.g, c.b, c.a}, b = {x1, y0, u1, v0, c.r, c.g, c.b, c.a};
+            TVert d = {x1, y1, u1, v1, c.r, c.g, c.b, c.a}, e = {x0, y1, u0, v1, c.r, c.g, c.b, c.a};
+            tverts[ntverts++] = a, tverts[ntverts++] = b, tverts[ntverts++] = d;
+            tverts[ntverts++] = a, tverts[ntverts++] = d, tverts[ntverts++] = e;
+        }
+        pen += (g.advanceX ? g.advanceX : r.width) * scale + spacing;
+    }
 }
 
 // The world's squash in the roll: y about y_base, times y_scale (1 elsewhere)
@@ -290,6 +404,7 @@ struct Model
     int     mute = 0, cursor = -1, lane = 0, step = -1;
     int     view = 0, chord = 1; // the sequencer: 0 steps, 1 the piano roll; the chord track's shape
     int     pitch = 60;          // the panel's cursor row in the roll
+    float   levels[4] = {0.8f, 0.8f, 0.8f, 0.8f}; // pot bank 2, 0..1 (link.h)
     std::vector<int> scope;      // the selected track's own output (link.h), thousandths
     int     scope_track = -1;
     double  scope_at    = -10;
@@ -1025,12 +1140,72 @@ void DrawGraph(float x, float y, float w, float h, int t)
 
 float shown[4];
 
+// The step under the cursor (or, with no cursor, the one playing): its notes,
+// velocity, gate and flags, in the sliders' columns. As screen-web's drawStep().
+std::string NoteName(int n)
+{
+    return std::string(kNoteNames[n % 12]) + std::to_string(n / 12 - 1);
+}
+
+void DrawStep(float x, float y, int t)
+{
+    const Pattern& p = model.steps[t];
+    int  i  = model.live && model.cursor >= 0 ? model.cursor : model.step >= 0 ? model.step % p.len : 0;
+    const Step& st = p.s[i];
+    bool on = st.note > 0;
+    Text(("STEP " + std::to_string(i + 1)).c_str(), x, y - 26, 11, DIM, 0, 2);
+    Fill(x + 70, y - 30, 270, 1, FAINT);
+    std::string notes = "-";
+    if(on)
+    {
+        notes.clear();
+        int buf[8], n = NotesOf(t, st, buf);
+        for(int k = 0; k < n; k++)
+            notes += (k ? " " : "") + (t == 0 ? "L" + std::to_string(buf[k] + 1) : NoteName(buf[k]));
+    }
+    std::string flags = (st.flags & 1) ? "ACC" : "";
+    if((st.flags & 2) && t != 0)
+        flags += flags.empty() ? "TIE" : " TIE";
+    const std::string cells[4][2] = {
+        {notes, t == 0 ? "LANES" : t == 3 ? "NOTES" : "NOTE"},
+        {on ? std::to_string(st.vel) : "-", "VEL"},
+        {on ? std::to_string(st.gate) + "/8" : "-", "GATE"},
+        {on && !flags.empty() ? flags : "-", "FLAGS"},
+    };
+    for(int k = 0; k < 4; k++)
+    {
+        const std::string& v = cells[k][0];
+        float size = v.size() > 8 ? 12 : v.size() > 4 ? 16 : 22;
+        float cx   = k == 0 ? x : x + 30 + k * 88;
+        int   al   = k == 0 ? 0 : 1;
+        Text(v.c_str(), cx, y, size, on ? INK : DIM, al);
+        Text(cells[k][1].c_str(), cx, y + 16, 11, DIM, al, 2);
+    }
+}
+
+// Pot bank 2: each track's level, and its sound moving under it; mutes greyed
+void DrawMixer(float x, float y)
+{
+    Text("MIX", x, y + 4, 11, DIM, 0, 2);
+    for(int t = 0; t < 4; t++)
+    {
+        float cx = x + 30 + t * 88, w = 64, lvl = model.levels[t];
+        bool  muted = model.mute & (1 << t);
+        float a     = muted ? 0.25f : 1.f;
+        Fill(cx - w / 2, y + 22, w, 2, FAINT);
+        Fill(cx - w / 2, y + 22, w * lvl, 2, Tint(t, 0.55f * a));
+        Fill(cx - w / 2 + w * lvl - 2, y + 16, 4, 14, Tint(t, a));            // the pot
+        Fill(cx - w / 2, y + 30, w * lvl * fminf(1, energy[t]), 3, Tint(t, 0.9f * a)); // the sound
+        Text(kTrackName[t], cx, y + 50, 11, muted ? FAINT : DIM, 1, 2);
+    }
+}
+
 void DrawPage(float dt)
 {
     float x = 900, y = 96, w = 340;
     int   t = model.track;
     Text(kTrackName[t], x, y + 34, 40, Col(t), 0, 4);
-    Text(model.page_title.c_str(), x + w, y + 34, 15, DIM, 2, 3);
+    Text(model.page_title.c_str(), x + w, y + 32, 20, INK, 2, 3);
     DrawGraph(x, y + 60, w, 130, t);
     for(int k = 0; k < 4; k++)
     {
@@ -1045,6 +1220,8 @@ void DrawPage(float dt)
         Text(it.text.c_str(), sx, bot + 44, it.text.size() > 4 ? 18 : 26, INK, 1);
         Text(it.name.c_str(), sx, bot + 68, 13, DIM, 1, 2);
     }
+    DrawStep(x, y + 504, t);
+    DrawMixer(x, y + 552);
 }
 // The projection that maps the 1280x720 layout onto the screen, letterboxed
 void Layout()
@@ -1126,6 +1303,7 @@ int main()
         stars.push_back({WORLD.x + Rand() * WORLD.width, WORLD.y + Rand() * WORLD.height * 0.55f, Rand() * 6.28f,
                          0.5f + Rand() * 1.3f});
     InitBatch();
+    InitText();
     demo.Start();
     if(getenv("VIEW"))
         model.view = atoi(getenv("VIEW")); // a bench check of the roll
