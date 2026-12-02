@@ -981,7 +981,6 @@ void DrawGraph(float x, float y, float w, float h, int t)
             for(int i = 0; i < n; i++)
                 To(x + (float)i / (n - 1) * w, y + h / 2 - model.scope[i] * gain * (h / 2 - 8));
             Stroke(Col(t), 2.5f);
-            Text("LIVE", x + w, y + 12, 10, DIM, 2, 2);
             return;
         }
         if(title == "KIT")

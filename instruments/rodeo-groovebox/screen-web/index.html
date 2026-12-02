@@ -778,7 +778,6 @@ function drawGraph(x, y, w, h, t, title, items) {
         if(i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
       });
       stroke(TRACKS[t].color, 2.5);
-      text('LIVE', x + w, y + 12, 10, DIM, 'right', 600, 2);
       return;
     }
     if(title === 'KIT') {
