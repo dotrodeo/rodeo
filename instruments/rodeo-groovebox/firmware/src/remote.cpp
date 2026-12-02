@@ -110,7 +110,7 @@ struct App : rodeo::HostApp
               (unsigned long)sq->Rev(1), (unsigned long)sq->Rev(2), (unsigned long)sq->Rev(3));
         int kit = params::Get(params::Id(seq::kDrums, params::kShape));
         w.Name(samples::Sounds() > kit ? samples::GetSound(kit).name : "");
-        w.Add("\",\"panel\":%d", panel::Found() ? 1 : 0);
+        w.Add("\",\"panel\":%d,\"resets\":%lu", panel::Found() ? 1 : 0, (unsigned long)synth::recoveries);
     }
 
     bool Command(uint8_t cmd, const uint8_t* d, size_t len, rodeo::Host& h) override

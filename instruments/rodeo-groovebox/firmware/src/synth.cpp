@@ -114,6 +114,17 @@ struct Voice
 
     bool Active() const { return note >= 0; }
 
+    // A filter that has blown up (NaN or runaway) is reset, and the voice stopped
+    void Recover(float rate)
+    {
+        filter.Init(rate);
+        filter.SetDrive(0.5f);
+        ladder = Ladder();
+        hp_x = hp_y = 0.f;
+        note = -1, gate = false, key = false;
+        use_sample = false, smp = nullptr;
+    }
+
     bool SampleFrame(float& l, float& r)
     {
         if(!smp || pos + 1 >= smp->frames)
@@ -136,6 +147,8 @@ struct Voice
         return true;
     }
 };
+
+volatile uint32_t recoveries = 0;
 
 namespace
 {
@@ -536,6 +549,12 @@ void Engine::Process(const Params& p, float* left, float* right, size_t frames)
             float a = v.amp.Process(v.gate);
             float m = lp * a;
             float s = side * a;
+            if(!(fabsf(m) < 64.f) || !(fabsf(s) < 64.f)) // NaN, or running away
+            {
+                v.Recover(sr_);
+                recoveries++;
+                break;
+            }
             left[i] += (m + s) * gl;
             right[i] += (m - s) * gr;
         }
@@ -556,6 +575,7 @@ alignas(Chorus) uint8_t   chorus_mem[sizeof(Chorus)] DSY_SDRAM_BSS;
 ReverbSc*                 reverb = nullptr;
 Chorus*                   chorus = nullptr;
 float                     last_time = -1.f;
+float                     sr_fx     = 48000.f;
 } // namespace
 
 const char* TypeName(int type)
@@ -566,7 +586,9 @@ const char* TypeName(int type)
 
 void Init(float sr)
 {
-    chorus = new(chorus_mem) Chorus;
+    sr_fx     = sr;
+    last_time = -1.f; // Process() sets the reverb's time again
+    chorus    = new(chorus_mem) Chorus;
     chorus->Init(sr);
     chorus->SetLfoFreq(0.33f, 0.4f);
     chorus->SetLfoDepth(0.6f);
@@ -586,9 +608,12 @@ void Process(int type, float time, const float* send, float* left, float* right,
         reverb->SetFeedback(0.7f + 0.27f * time);
     }
     bool use_chorus = type != kReverb, use_reverb = type != kChorus;
+    bool bad        = false;
     for(size_t i = 0; i < frames; i++)
     {
         float x = send[i], l = 0.f, r = 0.f;
+        if(!(fabsf(x) < 64.f))
+            x = 0.f; // one bad sample would stay in the reverb's delay lines for ever
         if(use_chorus)
         {
             chorus->Process(x);
@@ -602,8 +627,18 @@ void Process(int type, float time, const float* send, float* left, float* right,
             l += wl;
             r += wr;
         }
+        if(!(fabsf(l) < 64.f) || !(fabsf(r) < 64.f))
+        {
+            bad = true;
+            continue;
+        }
         left[i] += l;
         right[i] += r;
+    }
+    if(bad) // clear the effects' state: a glitch now, rather than silence for ever
+    {
+        Init(sr_fx);
+        recoveries++;
     }
 }
 } // namespace fx

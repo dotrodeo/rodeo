@@ -1,6 +1,8 @@
 // The tracks, mixed. See sound.h.
 #include "sound.h"
 
+#include <math.h>
+
 #include "params.h"
 #include "remote.h"
 #include "synth.h"
@@ -82,8 +84,9 @@ void Render(float* l, float* r, size_t frames)
     master *= master * 1.6f; // the travel squared: 80 % is about unity
     for(size_t i = 0; i < frames; i++)
     {
-        l[i] = synth::SoftClip(l[i] * master);
-        r[i] = synth::SoftClip(r[i] * master);
+        float a = l[i] * master, b = r[i] * master;
+        l[i]    = fabsf(a) < 64.f ? synth::SoftClip(a) : 0.f; // never NaN out of here
+        r[i]    = fabsf(b) < 64.f ? synth::SoftClip(b) : 0.f;
     }
 }
 

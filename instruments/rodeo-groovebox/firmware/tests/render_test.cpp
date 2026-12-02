@@ -18,6 +18,7 @@
 #include "seq.h"
 #include "sound.h"
 #include "starter.h"
+#include "synth.h"
 
 // ---- stand-ins for what the board has --------------------------------------------
 
@@ -196,6 +197,7 @@ int main()
         bad += Render(2.f).nonfinite;
     }
     Check(bad == 0, "random settings: always finite");
+    Check(synth::recoveries == 0, "random settings: no filter or effect needed resetting");
 
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;

@@ -249,7 +249,7 @@ void PrintState()
     snprintf(buf, sizeof buf,
              "\r\n%s at %d BPM%s, swing %d %%; patterns %d %d %d %d; record %s\r\n"
              "track %s, page %s, step %d; kit %s\r\n"
-             "%d voices sounding; CPU %d %% (peak %d %%)\r\n"
+             "%d voices sounding; CPU %d %% (peak %d %%); %lu filter resets\r\n"
              "chain: %d satellites, %d pot banks and %d encoder banks%s; %lu good scans, %lu bad\r\n"
              "card: %s; %d sounds, %d of %d samples loaded (%d skipped)%s\r\n"
              "USB audio: computer %s, recording %s; %lu underruns, %lu overruns\r\n",
@@ -261,6 +261,7 @@ void PrintState()
              params::PageName(params::Get(params::kTrack), params::Get(params::kPage)),
              panel::GetCursor().step + 1, s.sounds > kit ? samples::GetSound(kit).name : "none",
              active, (int)(cpu.GetAvgCpuLoad() * 100.f), (int)(cpu.GetMaxCpuLoad() * 100.f),
+             (unsigned long)synth::recoveries,
              chain.Satellites(), panel::PotBanks(), panel::EncoderBanks(),
              panel::Found() ? "" : " (panel incomplete)", (unsigned long)chain.GoodScans(),
              (unsigned long)chain.BadScans(), s.card ? "mounted" : "none", s.sounds, s.loaded,

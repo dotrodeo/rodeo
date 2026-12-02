@@ -153,6 +153,11 @@ void Process(int type, float time, const float* send, float* left, float* right,
 
 void Init(float sample_rate); // the tables every engine shares
 
+/** How many times a voice's filter or the effects blew up (NaN, or running away)
+ *  and were reset. Each was heard as a glitch; before 2026-12-02 one stuck the
+ *  reverb at NaN and silenced the outputs for good. */
+extern volatile uint32_t recoveries;
+
 inline float SoftClip(float x)
 {
     if(x > 3.f)
