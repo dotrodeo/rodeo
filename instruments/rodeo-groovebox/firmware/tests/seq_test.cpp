@@ -9,6 +9,7 @@
 #include <map>
 #include <utility>
 #include <vector>
+#include "lfo.h"
 #include "seq.h"
 
 namespace
@@ -331,6 +332,30 @@ void TestExternal()
     Check(Of(Ev::Clock).size() == 3 + 7, "external: each pulse passes through as clock");
 }
 
+void TestLfo()
+{
+    lfo::Lfo l;
+    l.Reset();
+    // a bar is four beats: a quarter of the way, the sine is at its top
+    float top = l.Advance(lfo::kSine, 7, 1.0);
+    Check(fabsf(top - 1.f) < 1e-4f, "lfo: a 1-bar sine is at its top after a beat");
+    float bottom = l.Advance(lfo::kSine, 7, 2.0);
+    Check(fabsf(bottom + 1.f) < 1e-4f, "lfo: and at its bottom after three");
+    l.Advance(lfo::kSine, 7, 1.0);
+    Check(l.Phase() < 1e-6, "lfo: back to the start after four");
+    l.Reset();
+    Check(l.Advance(lfo::kSquare, 5, 0.25) == 1.f && l.Advance(lfo::kSquare, 5, 0.5) == -1.f,
+          "lfo: a 1/4 square is high, then low half a beat later");
+    l.Reset();
+    Check(fabsf(l.Advance(lfo::kTriangle, 5, 0.25) - 1.f) < 1e-4f && fabsf(l.Advance(lfo::kSaw, 5, 0.0) - 0.5f) < 1e-4f,
+          "lfo: triangle and saw where they should be");
+    l.Reset();
+    l.Advance(lfo::kRandom, 5, 1.0); // a new cycle: a new level
+    float a = l.Advance(lfo::kRandom, 5, 0.3), b = l.Advance(lfo::kRandom, 5, 0.3);
+    float c = l.Advance(lfo::kRandom, 5, 0.5);
+    Check(a == b && a != c && a >= -1.f && a <= 1.f, "lfo: random holds through a cycle, then changes");
+}
+
 // Random patterns, ties and gates, played a while and stopped: nothing sticks
 void TestFuzz()
 {
@@ -383,6 +408,7 @@ int main()
     TestToggle();
     TestRecord();
     TestExternal();
+    TestLfo();
     TestFuzz();
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;

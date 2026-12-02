@@ -75,6 +75,13 @@ struct Params
 
 struct Voice; // synth.cpp
 
+/** What a track's LFO does to its engine this block (sound.cpp). */
+struct Mod
+{
+    float cutoff_oct = 0.f; // added to the cutoff, in octaves
+    float pitch_semi = 0.f; // added to every note, a sample's speed too
+};
+
 class Engine
 {
   public:
@@ -93,7 +100,7 @@ class Engine
 
     /** Add one block of this engine into left and right, at about unity for one
      *  voice. From the audio callback. */
-    void Process(const Params& p, float* left, float* right, size_t frames);
+    void Process(const Params& p, float* left, float* right, size_t frames, const Mod& mod = Mod());
 
     /** Silence every voice playing a sample: before the library is rewritten. */
     void DropSamples();

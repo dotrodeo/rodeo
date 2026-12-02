@@ -278,7 +278,8 @@ struct Pattern
 struct Item
 {
     std::string name, text;
-    float       norm = 0.f;
+    float       norm  = 0.f;
+    int         value = 0; // the parameter's own value (the LFO page reads its choices)
 };
 struct Model
 {
@@ -296,11 +297,13 @@ struct Model
 float energy[4];
 float flash[4][STEPS];
 
-const char* kDrumPages[2][5]  = {{"KIT", "KIT", "TUNE", "DECAY", "LEVEL"}, {"FILTER", "CUTOFF", "RES", "DRIVE", "SEND"}};
-const char* kSynthPages[3][5] = {{"ENVELOPE", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
+const char* kDrumPages[3][5]  = {{"KIT", "KIT", "TUNE", "DECAY", "LEVEL"}, {"FILTER", "CUTOFF", "RES", "DRIVE", "SEND"},
+                                 {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"}};
+const char* kSynthPages[4][5] = {{"ENVELOPE", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
                                  {"FILTER", "CUTOFF", "RES", "ENV", "DRIVE"},
-                                 {"OSC", "SHAPE", "DETUNE", "OCTAVE", "GLIDE"}};
-int Pages(int t) { return t == 0 ? 2 : 3; }
+                                 {"OSC", "SHAPE", "DETUNE", "OCTAVE", "GLIDE"},
+                                 {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"}};
+int Pages(int t) { return t == 0 ? 3 : 4; }
 const char* const* PageNames(int t, int page) { return t == 0 ? kDrumPages[page] : kSynthPages[page]; }
 
 // ------------------------------------------------------------------ the world
@@ -440,7 +443,8 @@ struct Demo
         {
             model.items[k].name = names[k + 1];
             model.items[k].norm = vals[k];
-            model.items[k].text = std::to_string((int)lroundf(vals[k] * 100));
+            model.items[k].text  = std::to_string((int)lroundf(vals[k] * 100));
+            model.items[k].value = (int)lroundf(vals[k] * (k == 2 ? 10 : 4));
         }
         if(!model.playing)
             return;
@@ -892,6 +896,9 @@ void DrawRoll(float dt)
 
 // ------------------------------------------------------------------ the track's page
 
+float lfo_beats = 0; // the LFO's place, beats since play: follows the playhead
+int   lfo_step  = -1;
+
 void DrawGraph(float x, float y, float w, float h, int t)
 {
     float e = fminf(1, energy[t]);
@@ -925,6 +932,36 @@ void DrawGraph(float x, float y, float w, float h, int t)
             float g = (f < fc ? 0.55f : fmaxf(0, 0.55f * (1 - (f - fc) / (1 - fc + 0.12f) * 1.7f))) + bump;
             To(x + f * w, y + h - g * (h - 16));
         }
+    }
+    else if(title == "LFO")
+    {
+        // two cycles of the wave at its depth, and a dot where the LFO is now
+        static const float kLfoBeats[11] = {0.125f, 1 / 6.f, 0.25f, 1 / 3.f, 0.5f, 1, 2, 4, 8, 16, 32};
+        int   dest = model.items[0].value, shape = model.items[1].value;
+        int   rate = std::max(0, std::min(10, model.items[2].value));
+        float depth = dest ? 0.15f + 0.85f * v(3) : 0.15f;
+        auto  held  = [](int c) { float z = sinf(c * 12.9898f + 4.1f) * 43758.5453f; return (z - floorf(z)) * 2 - 1; };
+        auto  val   = [&](float f) {
+            if(shape == 4)
+                return held((int)floorf(f * 2));
+            float ph = f * 2 - floorf(f * 2);
+            switch(shape)
+            {
+                case 0: return sinf(ph * PI2);
+                case 1: return ph < 0.25f ? 4 * ph : ph < 0.75f ? 2 - 4 * ph : 4 * ph - 4;
+                case 2: return 1 - 2 * ph;
+                case 3: return ph < 0.5f ? 1.f : -1.f;
+                default: return 0.f;
+            }
+        };
+        Line(x, y + h / 2, x + w, y + h / 2, 1, FAINT);
+        Begin();
+        for(int i = 0; i <= 160; i++)
+            To(x + i / 160.f * w, y + h / 2 - val(i / 160.f) * depth * (h / 2 - 10));
+        Stroke(dest ? Col(t) : Tint(t, 0.35f), 2.5f);
+        float ph = fmodf(lfo_beats / kLfoBeats[rate], 1.f);
+        Disc(x + ph / 2 * w, y + h / 2 - val(ph / 2) * depth * (h / 2 - 10), 5 + 2 * e, dest ? INK : DIM);
+        return;
     }
     else if(title == "KIT")
     {
@@ -1069,6 +1106,13 @@ int main()
     {
         float dt = fminf(0.05f, GetFrameTime());
         clk += dt;
+        lfo_beats += dt * model.bpm / 60.f;
+        if(model.step != lfo_step)
+        {
+            lfo_step = model.step;
+            if(model.step >= 0)
+                lfo_beats = model.step / 4.f;
+        }
         if(model.live)
         {
             for(int key : {KEY_SPACE, KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_TAB, KEY_R, KEY_V})

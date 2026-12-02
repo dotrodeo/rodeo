@@ -27,6 +27,10 @@ void KeyOn(int track, int note, int velocity);
 void KeyOff(int track, int note);
 void AllOff();
 
+/** Track t's LFO now: its value (-1..1) and where in its cycle (0..1). */
+float  LfoValue(int track);
+double LfoPhase(int track);
+
 /** Voices sounding, in all. */
 int Active();
 } // namespace sound

@@ -40,6 +40,10 @@ enum : uint8_t
     kSend    = 14,
     kFilter  = 15,
     kChord   = 16, // the chord track only
+    kLfoDest  = 17, // every track's LFO (lfo.h)
+    kLfoShape = 18,
+    kLfoRate  = 19,
+    kLfoDepth = 20,
 };
 
 // The globals
@@ -94,9 +98,17 @@ struct TrackMix
 };
 const TrackMix& Mix(int track);
 
+/** Track t's LFO, as the audio callback reads it. */
+struct LfoSettings
+{
+    int   dest = 0, shape = 0, rate = 7;
+    float depth = 0.5f; // 0..1
+};
+const LfoSettings& Lfo(int track);
+
 // The pages: the four sliders on the screen, and the pots of the first pot bank
 
-/** How many pages track t has (2 or 3). */
+/** How many pages track t has (3 or 4: the last is the LFO). */
 int Pages(int track);
 /** The page's name, upper case: "FILTER". */
 const char* PageName(int track, int page);

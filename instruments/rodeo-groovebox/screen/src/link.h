@@ -447,13 +447,15 @@ struct Link
     // The selected track's page, from the values
     void Page()
     {
-        static const char* drums[2][5] = {{"KIT", "kit", "tune", "decay", "level"},
-                                          {"FILTER", "cutoff", "resonance", "drive", "send"}};
-        static const char* synth[3][5] = {{"ENVELOPE", "attack", "decay", "sustain", "release"},
+        static const char* drums[3][5] = {{"KIT", "kit", "tune", "decay", "level"},
+                                          {"FILTER", "cutoff", "resonance", "drive", "send"},
+                                          {"LFO", "lfodest", "lfoshape", "lforate", "lfodepth"}};
+        static const char* synth[4][5] = {{"ENVELOPE", "attack", "decay", "sustain", "release"},
                                           {"FILTER", "cutoff", "resonance", "env", "drive"},
-                                          {"OSC", "shape", "detune", "octave", "glide"}};
+                                          {"OSC", "shape", "detune", "octave", "glide"},
+                                          {"LFO", "lfodest", "lfoshape", "lforate", "lfodepth"}};
         static const char* names[4]    = {"drums", "bass", "lead", "chords"};
-        int t = model.track, pages = t == 0 ? 2 : 3, pg = model.page < pages ? model.page : pages - 1;
+        int t = model.track, pages = t == 0 ? 3 : 4, pg = model.page < pages ? model.page : pages - 1;
         const char* const* row = t == 0 ? drums[pg] : synth[pg];
         model.page_title       = row[0];
         for(int k = 0; k < 4; k++)
@@ -464,12 +466,21 @@ struct Link
             std::string key = std::string(names[t]) + "." + n;
             int         v   = values.count(key) ? values[key] : 0;
             Item&       it  = model.items[k];
-            it.name         = n == "resonance" ? "RES" : n;
-            for(char& c : it.name)
-                c = (char)toupper(c);
+            it.name         = Label(n);
+            it.value        = v;
             it.norm = Norm(key, n, v);
             it.text = Show(key, v);
         }
+    }
+
+    static std::string Label(const std::string& n)
+    {
+        if(n == "resonance")
+            return "RES";
+        std::string s = n.rfind("lfo", 0) == 0 ? n.substr(3) : n; // lfodest: DEST
+        for(char& c : s)
+            c = (char)toupper(c);
+        return s;
     }
 
     float Norm(const std::string& key, const std::string& name, int v)

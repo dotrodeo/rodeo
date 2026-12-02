@@ -3,6 +3,7 @@
 
 #include <math.h>
 
+#include "lfo.h"
 #include "params.h"
 #include "remote.h"
 #include "synth.h"
@@ -22,6 +23,9 @@ constexpr float kTrackGain[seq::kTracks] = {0.6f, 1.f, 1.f, 0.6f};
 constexpr float kBusGain                 = 0.8f;
 
 synth::Engine engines[seq::kTracks];
+lfo::Lfo      lfos[seq::kTracks];
+float         lfo_now[seq::kTracks];
+float         sample_rate = 48000.f;
 float         track_l[kMaxFrames], track_r[kMaxFrames], send[kMaxFrames];
 
 struct Out : seq::Output
@@ -37,14 +41,20 @@ struct Out : seq::Output
         remote::Queue((uint8_t)(0x80 | t), (uint8_t)note, 0);
     }
     void Clock() override { remote::Queue(0xF8); }
-    void Start() override { remote::Queue(0xFA); }
+    void Start() override
+    {
+        for(auto& l : lfos) // the LFOs start their cycle with the pattern
+            l.Reset();
+        remote::Queue(0xFA);
+    }
     void Stop() override { remote::Queue(0xFC); }
 } out;
 
 } // namespace
 
-void Init(float sample_rate)
+void Init(float rate)
 {
+    sample_rate = rate;
     synth::Init(sample_rate);
     synth::fx::Init(sample_rate);
     for(int t = 0; t < seq::kTracks; t++)
@@ -66,10 +76,30 @@ void Render(float* l, float* r, size_t frames)
     {
         for(size_t i = 0; i < frames; i++)
             track_l[i] = track_r[i] = 0.f;
-        engines[t].Process(params::Synth(t), track_l, track_r, frames);
+        // the track's LFO, once a block
+        const params::LfoSettings& ls = params::Lfo(t);
+        double beats = frames / sample_rate * params::Get(params::kTempo) / 60.0;
+        float  x     = lfos[t].Advance(ls.shape, ls.rate, beats);
+        lfo_now[t]   = x;
+        float  amt   = ls.dest == lfo::kOff ? 0.f : x * ls.depth;
+        synth::Mod mod;
+        if(ls.dest == lfo::kCutoff)
+            mod.cutoff_oct = 3.f * amt;
+        else if(ls.dest == lfo::kPitch)
+            mod.pitch_semi = 12.f * amt;
+        engines[t].Process(params::Synth(t), track_l, track_r, frames, mod);
         const params::TrackMix& m = params::Mix(t);
-        float g  = m.level * kTrackGain[t] * kBusGain;
-        float gl = g * 2.f * (1.f - m.pan), gr = g * 2.f * m.pan;
+        float level = m.level;
+        float pan   = m.pan;
+        if(ls.dest == lfo::kLevel) // full at the top of the wave, down by the depth at the bottom
+            level *= 1.f - ls.depth * (0.5f - 0.5f * x);
+        else if(ls.dest == lfo::kPan)
+        {
+            pan += 0.5f * amt;
+            pan = pan < 0.f ? 0.f : pan > 1.f ? 1.f : pan;
+        }
+        float g  = level * kTrackGain[t] * kBusGain;
+        float gl = g * 2.f * (1.f - pan), gr = g * 2.f * pan;
         float gs = g * m.send * 0.5f;
         for(size_t i = 0; i < frames; i++)
         {
@@ -104,6 +134,16 @@ void AllOff()
 {
     for(auto& e : engines)
         e.KeyAllOff();
+}
+
+float LfoValue(int track)
+{
+    return lfo_now[track];
+}
+
+double LfoPhase(int track)
+{
+    return lfos[track].Phase();
 }
 
 int Active()

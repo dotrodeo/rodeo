@@ -1,6 +1,7 @@
 # rodeo-groovebox on the host, no board:
 #   seq_test.cpp     the sequencer: clock, timing, swing, gates and ties, patterns,
-#                    lengths, mutes, drum lanes, chords, recording, MIDI clock in
+#                    lengths, mutes, drum lanes, chords, recording, MIDI clock in;
+#                    and the LFO's shapes and rates
 #   render_test.cpp  the starter patterns through the sequencer, the four engines
 #                    and the mix, with real DaisySP: levels, each track, MIDI out,
 #                    random settings
@@ -25,7 +26,7 @@ DSP_OBJECTS = $(patsubst $(DAISYSP)/%.cpp,$(BUILD)/daisysp/%.o,$(DSP_SOURCES))
 
 CXXFLAGS += -std=gnu++17 -O2 -g -Wall
 INCLUDES  = -I stub -I $(SRC) -I $(COMMON) $(addprefix -isystem ,$(DSP_DIRS))
-OURS      = seq sound synth params
+OURS      = seq sound lfo synth params
 HEADERS   = $(wildcard $(SRC)/*.h)
 
 .PHONY: test clean check-submodules
@@ -33,9 +34,9 @@ test: $(BUILD)/seq_test $(BUILD)/render_test
 	./$(BUILD)/seq_test
 	./$(BUILD)/render_test
 
-$(BUILD)/seq_test: seq_test.cpp $(SRC)/seq.cpp $(SRC)/seq.h
+$(BUILD)/seq_test: seq_test.cpp $(SRC)/seq.cpp $(SRC)/seq.h $(SRC)/lfo.cpp $(SRC)/lfo.h
 	@mkdir -p $(BUILD)
-	$(CXX) $(CXXFLAGS) -Wextra -I $(SRC) seq_test.cpp $(SRC)/seq.cpp -o $@
+	$(CXX) $(CXXFLAGS) -Wextra -I $(SRC) seq_test.cpp $(SRC)/seq.cpp $(SRC)/lfo.cpp -o $@
 
 check-submodules:
 	@test -f $(DAISYSP)/Source/daisysp.h || { echo "render test: needs the DaisySP submodule"; exit 1; }

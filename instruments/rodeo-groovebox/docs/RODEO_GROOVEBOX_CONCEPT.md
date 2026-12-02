@@ -55,9 +55,14 @@ E4 turn  page; held, view  hold 1 s  save  E7 turn  velocity              tap  a
 
 | Track | Page 1 | Page 2 | Page 3 |
 |---|---|---|---|
-| drums | KIT: kit, tune, decay, level | FILTER: cutoff, resonance, drive, send | |
+| drums | KIT: kit, tune, decay, level | FILTER: cutoff, resonance, drive, send | LFO |
 | bass, lead | ENVELOPE: attack, decay, sustain, release | FILTER: cutoff, resonance, envelope, drive | OSC: shape, detune, octave, glide |
 | chords | the same | the same | OSC: shape, detune, octave, chord |
+
+Every track has a last page, **LFO**: destination (off, cutoff ±3 octaves, pitch ±1
+octave (the drums' tune), level, pan), shape (sine, triangle, saw, square, random),
+rate locked to the tempo (1/32 note to 8 bars; it starts its cycle on Play) and depth.
+The screens draw two cycles of it with a dot where it is.
 
 - **The piano roll:** hold E4 and turn to switch the screen between the steps and a
   piano roll of the selected track: pitch up the side, each note as long as its gate,

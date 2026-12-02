@@ -90,7 +90,7 @@ struct Voice
     const samples::Sample* smp = nullptr;
     uint32_t pos  = 0;
     float    frac = 0.f;
-    float    speed = 1.f;
+    float    speed = 1.f, speed0 = 1.f; // now, and as the note started (before the LFO)
     bool     one_shot = false;
 
     float pitch = 0.f;
@@ -336,7 +336,7 @@ void Engine::Start(const Params& p, int note, int velocity)
         bool kit   = samples::GetSound(p.sound).kit;
         v.one_shot = kit;
         float from = kit ? p.tune : (float)(note - samples::kRootNote + 12 * p.octave);
-        v.speed    = smp->speed * powf(2.f, from / 12.f);
+        v.speed = v.speed0 = smp->speed * powf(2.f, from / 12.f);
     }
     v.amp.Retrigger(false);
     v.fenv.Retrigger(false);
@@ -419,7 +419,7 @@ void Engine::Take(const Params& p)
     }
 }
 
-void Engine::Process(const Params& p, float* left, float* right, size_t frames)
+void Engine::Process(const Params& p, float* left, float* right, size_t frames, const Mod& mod)
 {
     Take(p);
 
@@ -430,13 +430,15 @@ void Engine::Process(const Params& p, float* left, float* right, size_t frames)
     vib_phase_ -= floorf(vib_phase_);
     float lfo_oct  = p.lfo ? 1.5f * (fabsf(2.f * lfo_phase_ - 1.f) * 2.f - 1.f) : 0.f;
     float vib_semi = p.lfo ? 0.08f * sinf(2.f * (float)M_PI * vib_phase_) : 0.f;
-    float cutoff   = 20.f * powf(2.f, p.cutoff * 10.f + lfo_oct);
+    float cutoff   = 20.f * powf(2.f, p.cutoff * 10.f + lfo_oct + mod.cutoff_oct);
+    float speed_by = mod.pitch_semi != 0.f ? powf(2.f, mod.pitch_semi / 12.f) : 1.f;
     float res      = p.resonance * 0.9f;
     bool  fm       = p.shape == kFm;
     float env_oct  = fm ? 0.f : p.env_amount * 5.f;
     bool  sub      = p.shape == kSawSub || p.shape == kSquareSub;
     bool  ladder   = p.filter != Filter::Svf;
-    bool  open     = p.cutoff >= 0.99f && p.resonance < 0.02f && p.env_amount <= 0.f && p.drive <= 0.f;
+    bool  open     = p.cutoff >= 0.99f && p.resonance < 0.02f && p.env_amount <= 0.f && p.drive <= 0.f
+                && mod.cutoff_oct == 0.f;
     float drive    = 1.f + 6.f * p.drive;
     float drive_out  = 1.f / (1.f + 1.5f * p.drive);
     float ladder_out = 1.f / (1.f + 2.5f * p.drive);
@@ -474,7 +476,8 @@ void Engine::Process(const Params& p, float* left, float* right, size_t frames)
             v.filter.SetRes(res);
 
         v.pitch    = v.note + (v.pitch - v.note) * glide;
-        float note = v.pitch + 12.f * p.octave + vib_semi;
+        float note = v.pitch + 12.f * p.octave + vib_semi + mod.pitch_semi;
+        v.speed    = v.speed0 * speed_by;
         float f    = mtof(note);
         float f0 = f * powf(2.f, -p.detune / 24.f), f1 = f * powf(2.f, p.detune / 24.f);
         v.osc[0].SetFreq(f0);

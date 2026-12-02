@@ -85,11 +85,16 @@ const flash = Array.from({ length: 4 }, () => new Float32Array(STEPS));
 // ------------------------------------------------------------------ the parameters
 // Mirrors firmware/src/params.cpp: the pages, and how a value shows
 
+const LFO_PAGE = ['LFO', ['lfodest', 'lfoshape', 'lforate', 'lfodepth']];
 const PAGES = {
-  drums:  [['KIT', ['kit', 'tune', 'decay', 'level']], ['FILTER', ['cutoff', 'resonance', 'drive', 'send']]],
-  synth:  [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'glide']]],
-  chords: [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'chord']]],
+  drums:  [['KIT', ['kit', 'tune', 'decay', 'level']], ['FILTER', ['cutoff', 'resonance', 'drive', 'send']], LFO_PAGE],
+  synth:  [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'glide']], LFO_PAGE],
+  chords: [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'chord']], LFO_PAGE],
 };
+const LABEL = { resonance: 'RES', lfodest: 'DEST', lfoshape: 'SHAPE', lforate: 'RATE', lfodepth: 'DEPTH' };
+const label = n => LABEL[n] || n.toUpperCase();
+// firmware/src/lfo.cpp's rates, a cycle's length in beats
+const LFO_BEATS = [0.125, 1 / 6, 0.25, 1 / 3, 0.5, 1, 2, 4, 8, 16, 32];
 const pagesOf = t => t === 0 ? PAGES.drums : t === 3 ? PAGES.chords : PAGES.synth;
 const EXP = new Set(['attack', 'decay', 'release', 'glide']);
 
@@ -123,7 +128,7 @@ function livePage() {
     title: pg[0],
     items: pg[1].map(n => {
       const key = `${TRACKS[t].key}.${n}`, v = values[key] ?? 0;
-      return { name: n === 'resonance' ? 'RES' : n.toUpperCase(), norm: norm(key, v), text: show(key, v), key };
+      return { name: label(n), norm: norm(key, v), text: show(key, v), key, value: v };
     }),
   };
 }
@@ -211,7 +216,7 @@ const demo = (() => {
     tick(dt) {
       for(let k = 0; k < 4; k++) vals[k] += (targets[k] - vals[k]) * Math.min(1, dt * 3);
       const pages = pagesOf(model.track), pg = pages[Math.min(model.page, pages.length - 1)];
-      model.page4 = { title: pg[0], items: pg[1].map((n, k) => ({ name: n === 'resonance' ? 'RES' : n.toUpperCase(), norm: vals[k], text: String(Math.round(vals[k] * 100)) })) };
+      model.page4 = { title: pg[0], items: pg[1].map((n, k) => ({ name: label(n), norm: vals[k], text: String(Math.round(vals[k] * 100)), value: Math.round(vals[k] * (k === 2 ? 10 : 4)) })) };
       if(!model.playing) return;
       phase += dt / (60 / model.bpm / 4);
       while(phase >= 1 || model.step < 0) {
@@ -721,6 +726,31 @@ function drawGraph(x, y, w, h, t, title, items) {
       const px = x + f * w, py = y + h - g * (h - 16);
       if(i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
     }
+  } else if(title === 'LFO') {
+    // two cycles of the wave at its depth, and a dot where the LFO is now
+    const dest = items[0].value | 0, shape = items[1].value | 0, rate = Math.min(10, items[2].value | 0);
+    const depth = dest ? 0.15 + 0.85 * v(3) : 0.15;
+    const wave = ph => {
+      ph -= Math.floor(ph);
+      if(shape === 0) return Math.sin(ph * Math.PI * 2);
+      if(shape === 1) return ph < 0.25 ? 4 * ph : ph < 0.75 ? 2 - 4 * ph : 4 * ph - 4;
+      if(shape === 2) return 1 - 2 * ph;
+      if(shape === 3) return ph < 0.5 ? 1 : -1;
+      return 0;
+    };
+    const held = c => { const z = Math.sin(c * 12.9898 + 4.1) * 43758.5453; return (z - Math.floor(z)) * 2 - 1; };
+    const val = f => shape === 4 ? held(Math.floor(f * 2)) : wave(f * 2);
+    ctx.beginPath(); ctx.moveTo(x, y + h / 2); ctx.lineTo(x + w, y + h / 2); stroke(FAINT, 1);
+    ctx.beginPath();
+    for(let i = 0; i <= 160; i++) {
+      const f = i / 160, py = y + h / 2 - val(f) * depth * (h / 2 - 10);
+      if(i) ctx.lineTo(x + f * w, py); else ctx.moveTo(x + f * w, py);
+    }
+    stroke(dest ? TRACKS[t].color : tint(t, 0.35), 2.5);
+    const ph = (lfoBeats / LFO_BEATS[rate]) % 1, py = y + h / 2 - val(ph / 2) * depth * (h / 2 - 10);
+    ctx.fillStyle = dest ? INK : DIM;
+    ctx.beginPath(); ctx.arc(x + ph / 2 * w, py, 5 + 2 * e, 0, Math.PI * 2); ctx.fill();
+    return;
   } else if(title === 'KIT') {
     // a hit: a fast rise and the decay the page sets, tuned by its wobble
     const dec = 0.1 + 0.9 * v(2), tune = v(1);
@@ -773,9 +803,12 @@ function drawPage(dt) {
 // ------------------------------------------------------------------ the loop
 
 let last = performance.now();
+let lfoBeats = 0, lfoStep = -1; // the LFO's place, beats since play: follows the playhead
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now; clock += dt;
+  lfoBeats += dt * model.bpm / 60;
+  if(model.step !== lfoStep) { lfoStep = model.step; if(model.step >= 0) lfoBeats = model.step / 4; }
   if(model.live) rodeo.tick(); else demo.tick(dt);
   for(let t = 0; t < 4; t++) energy[t] *= Math.pow(0.05, dt);
 
