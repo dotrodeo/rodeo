@@ -29,11 +29,22 @@ enum Shape : uint8_t
 };
 
 constexpr int kRates = 11;
-/** A cycle's length in beats, per rate: 1/32 note to 8 bars. */
+/** A cycle's length in beats at each synced division: 1/32 note to 8 bars. */
 extern const float kBeats[kRates];
+
+/** The rate is a position along those divisions, 0..1000: a multiple of 100
+ *  is a division (0 is 1/32, 700 a bar, 1000 eight bars), and anything between
+ *  is between them, on a log scale. */
+constexpr int kRateMax = (kRates - 1) * 100;
+/** A cycle's length in beats at rate position r. */
+float Beats(int r);
+/** A pot's travel (0..1) as a rate position: each division a detent, a flat
+ *  stretch of the pot that gives it exactly, and free between. */
+int RateFromPot(float x);
 
 const char* DestName(int d);
 const char* ShapeName(int s);
+/** A division's name ("1/8", "1 bar"), or null between them. */
 const char* RateName(int r);
 
 class Lfo
@@ -42,7 +53,8 @@ class Lfo
     /** Back to the start of a cycle. */
     void Reset();
 
-    /** Move on by `beats` and return the value, -1..1. */
+    /** Move on by `beats` and return the value, -1..1. `rate` is a position
+     *  (Beats()). */
     float Advance(int shape, int rate, double beats);
 
     /** Where in the cycle it is, 0..1. */

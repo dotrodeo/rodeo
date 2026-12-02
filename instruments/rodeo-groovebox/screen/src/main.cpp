@@ -444,7 +444,7 @@ struct Demo
             model.items[k].name = names[k + 1];
             model.items[k].norm = vals[k];
             model.items[k].text  = std::to_string((int)lroundf(vals[k] * 100));
-            model.items[k].value = (int)lroundf(vals[k] * (k == 2 ? 10 : 4));
+            model.items[k].value = (int)lroundf(vals[k] * (k == 2 ? 1000 : 4));
         }
         if(!model.playing)
             return;
@@ -936,9 +936,8 @@ void DrawGraph(float x, float y, float w, float h, int t)
     else if(title == "LFO")
     {
         // two cycles of the wave at its depth, and a dot where the LFO is now
-        static const float kLfoBeats[11] = {0.125f, 1 / 6.f, 0.25f, 1 / 3.f, 0.5f, 1, 2, 4, 8, 16, 32};
         int   dest = model.items[0].value, shape = model.items[1].value;
-        int   rate = std::max(0, std::min(10, model.items[2].value));
+        int   rate = model.items[2].value;
         float depth = dest ? 0.15f + 0.85f * v(3) : 0.15f;
         auto  held  = [](int c) { float z = sinf(c * 12.9898f + 4.1f) * 43758.5453f; return (z - floorf(z)) * 2 - 1; };
         auto  val   = [&](float f) {
@@ -959,7 +958,7 @@ void DrawGraph(float x, float y, float w, float h, int t)
         for(int i = 0; i <= 160; i++)
             To(x + i / 160.f * w, y + h / 2 - val(i / 160.f) * depth * (h / 2 - 10));
         Stroke(dest ? Col(t) : Tint(t, 0.35f), 2.5f);
-        float ph = fmodf(lfo_beats / kLfoBeats[rate], 1.f);
+        float ph = fmodf(lfo_beats / Link::LfoBeats(rate), 1.f);
         Disc(x + ph / 2 * w, y + h / 2 - val(ph / 2) * depth * (h / 2 - 10), 5 + 2 * e, dest ? INK : DIM);
         return;
     }

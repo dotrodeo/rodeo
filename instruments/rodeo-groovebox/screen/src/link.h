@@ -491,6 +491,15 @@ struct Link
         return s;
     }
 
+    // firmware/src/lfo.cpp: a cycle's length in beats at rate position r
+    static float LfoBeats(int r)
+    {
+        static const float kBeats[11] = {0.125f, 1 / 6.f, 0.25f, 1 / 3.f, 0.5f, 1, 2, 4, 8, 16, 32};
+        r = r < 0 ? 0 : r > 1000 ? 1000 : r;
+        int i = r / 100;
+        return i >= 10 ? kBeats[10] : kBeats[i] * powf(kBeats[i + 1] / kBeats[i], (r % 100) / 100.f);
+    }
+
     float Norm(const std::string& key, const std::string& name, int v)
     {
         auto it = params.find(key);
@@ -512,6 +521,16 @@ struct Link
             return "";
         const Param& p = it->second;
         std::string  s;
+        if(key.size() > 8 && key.compare(key.size() - 8, 8, ".lforate") == 0)
+        {
+            // a division by name, between them Hz at the tempo
+            static const char* kNames[11] = {"1/32", "1/16T", "1/16", "1/8T", "1/8", "1/4", "1/2", "1 BAR", "2 BARS", "4 BARS", "8 BARS"};
+            if(v % 100 == 0 && v >= 0 && v <= 1000)
+                return kNames[v / 100];
+            char hz[16];
+            snprintf(hz, sizeof hz, "%.2fHZ", model.bpm / 60.f / LfoBeats(v));
+            return hz;
+        }
         if(key == "drums.kit")
             s = v >= 0 && v < (int)kits.size() ? kits[v] : model.kit;
         else if(!p.names.empty())

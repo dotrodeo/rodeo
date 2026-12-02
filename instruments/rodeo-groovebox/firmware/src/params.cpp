@@ -22,10 +22,8 @@ const char* const kSyncNames[]   = {"internal", "midi"};
 const char* const kOffOn[]       = {"off", "on"};
 const char* const kLfoDests[]    = {"off", "cutoff", "pitch", "level", "pan"};
 const char* const kLfoShapes[]   = {"sine", "triangle", "saw", "square", "random"};
-const char* const kLfoRates[]    = {"1/32", "1/16T", "1/16", "1/8T", "1/8", "1/4", "1/2", "1 bar", "2 bars", "4 bars", "8 bars"};
 static_assert(sizeof kLfoDests / sizeof *kLfoDests == lfo::kDests, "every destination");
 static_assert(sizeof kLfoShapes / sizeof *kLfoShapes == lfo::kShapes, "every shape");
-static_assert(sizeof kLfoRates / sizeof *kLfoRates == lfo::kRates, "every rate");
 const char* const kViewNames[]   = {"steps", "roll"};
 static_assert(sizeof kShapeNames / sizeof *kShapeNames == synth::kShapes, "every shape");
 static_assert(sizeof kChordNames / sizeof *kChordNames == seq::kChordShapes, "every chord");
@@ -69,7 +67,7 @@ const Def kSynthDefs[] = {
 const Def kLfoDefs[] = {
     {kLfoDest, "lfodest", 0, lfo::kDests - 1, "", kLfoDests, kLinear},
     {kLfoShape, "lfoshape", 0, lfo::kShapes - 1, "", kLfoShapes, kLinear},
-    {kLfoRate, "lforate", 0, lfo::kRates - 1, "", kLfoRates, kLinear},
+    {kLfoRate, "lforate", 0, lfo::kRateMax, "", nullptr, kLinear}, // lfo.h: a division every 100
     {kLfoDepth, "lfodepth", 0, 1000, PERMILLE, nullptr, kLinear},
 };
 
@@ -115,7 +113,7 @@ struct Default
     uint8_t offset;
     int16_t value;
 };
-const Default kLfoDefaults[] = {{kLfoRate, 7}, {kLfoDepth, 500}}; // off, sine, a bar, half
+const Default kLfoDefaults[] = {{kLfoRate, 700}, {kLfoDepth, 500}}; // off, sine, a bar, half
 const Default kDrumDefaults[] = {{kCutoff, 1000}, {kDecay, 4000}, {kLevel, 850}, {kSend, 80}};
 const Default kBassDefaults[] = {
     {kShape, synth::kSawSub}, {kCutoff, 330}, {kRes, 350}, {kEnv, 450}, {kAttack, 2},
@@ -348,6 +346,8 @@ int FromPot(int id, float x)
     const rodeo::HostParam& p = table[k];
     int   hi = Max(id);
     x        = x < 0.f ? 0.f : x > 1.f ? 1.f : x;
+    if(id % kBlock == kLfoRate && id < kGlobal)
+        return lfo::RateFromPot(x); // detents at the synced divisions
     if(curves[k] == kExp)
     {
         float lo = p.min > 0 ? (float)p.min : 1.f;
@@ -371,6 +371,14 @@ void Describe(int id, char* buf, size_t n)
     for(char* c = what; *c; c++)
         if(*c == '.')
             *c = ' ';
+    if(id < kGlobal && id % kBlock == kLfoRate)
+    {
+        if(const char* name = lfo::RateName(v))
+            snprintf(buf, n, "%s: %s", what, name);
+        else
+            snprintf(buf, n, "%s: %.2f Hz", what, Get(kTempo) / 60.f / lfo::Beats(v));
+        return;
+    }
     if(id == Id(seq::kDrums, kShape))
         snprintf(buf, n, "%s: %s", what,
                  samples::Sounds() > 0 ? samples::GetSound(v).name : "(no card)");

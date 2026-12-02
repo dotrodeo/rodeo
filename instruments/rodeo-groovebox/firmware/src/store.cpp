@@ -171,7 +171,12 @@ bool Load(int slot, seq::Sequencer& s)
         for(int i = 0; i < params::Count(); i++)
             if(!strcmp(line, params::Table()[i].key))
             {
-                params::Set(params::Table()[i].id, atoi(space + 1));
+                int v = atoi(space + 1);
+                // Saved before the rate went continuous (2026-12-02): a division's
+                // index, 0..10, where now each is 100 apart
+                if(strstr(line, ".lforate") && v <= 10)
+                    v *= 100;
+                params::Set(params::Table()[i].id, v);
                 break;
             }
     }

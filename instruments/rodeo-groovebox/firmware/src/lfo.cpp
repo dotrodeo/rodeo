@@ -23,7 +23,32 @@ const char* RateName(int r)
 {
     static const char* const kNames[kRates]
         = {"1/32", "1/16T", "1/16", "1/8T", "1/8", "1/4", "1/2", "1 bar", "2 bars", "4 bars", "8 bars"};
-    return r >= 0 && r < kRates ? kNames[r] : "?";
+    return r >= 0 && r <= kRateMax && r % 100 == 0 ? kNames[r / 100] : nullptr;
+}
+
+float Beats(int r)
+{
+    r       = r < 0 ? 0 : r > kRateMax ? kRateMax : r;
+    int   i = r / 100;
+    float f = (r % 100) / 100.f;
+    if(i >= kRates - 1)
+        return kBeats[kRates - 1];
+    return kBeats[i] * powf(kBeats[i + 1] / kBeats[i], f);
+}
+
+int RateFromPot(float x)
+{
+    // Each division owns a detent of kDetent either side of it on the pot; the
+    // rest of the travel between two detents sweeps from one division to the next
+    constexpr float kDetent = 0.3f; // of the travel between two divisions
+    x       = x < 0.f ? 0.f : x > 1.f ? 1.f : x;
+    float u = x * (kRates - 1);     // 0..10, a division at each whole number
+    int   n = (int)lroundf(u);
+    if(fabsf(u - n) <= kDetent / 2)
+        return n * 100;
+    int   lo = (int)floorf(u);
+    float f  = (u - lo - kDetent / 2) / (1.f - kDetent); // 0..1 between the detents
+    return lo * 100 + (int)lroundf(f * 100);
 }
 
 void Lfo::Reset()
@@ -33,11 +58,7 @@ void Lfo::Reset()
 
 float Lfo::Advance(int shape, int rate, double beats)
 {
-    if(rate < 0)
-        rate = 0;
-    if(rate >= kRates)
-        rate = kRates - 1;
-    phase_ += beats / kBeats[rate];
+    phase_ += beats / Beats(rate);
     if(phase_ >= 1.0)
     {
         phase_ -= floor(phase_);

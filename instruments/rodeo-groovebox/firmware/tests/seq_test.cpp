@@ -337,23 +337,40 @@ void TestLfo()
     lfo::Lfo l;
     l.Reset();
     // a bar is four beats: a quarter of the way, the sine is at its top
-    float top = l.Advance(lfo::kSine, 7, 1.0);
+    float top = l.Advance(lfo::kSine, 700, 1.0);
     Check(fabsf(top - 1.f) < 1e-4f, "lfo: a 1-bar sine is at its top after a beat");
-    float bottom = l.Advance(lfo::kSine, 7, 2.0);
+    float bottom = l.Advance(lfo::kSine, 700, 2.0);
     Check(fabsf(bottom + 1.f) < 1e-4f, "lfo: and at its bottom after three");
-    l.Advance(lfo::kSine, 7, 1.0);
+    l.Advance(lfo::kSine, 700, 1.0);
     Check(l.Phase() < 1e-6, "lfo: back to the start after four");
     l.Reset();
-    Check(l.Advance(lfo::kSquare, 5, 0.25) == 1.f && l.Advance(lfo::kSquare, 5, 0.5) == -1.f,
+    Check(l.Advance(lfo::kSquare, 500, 0.25) == 1.f && l.Advance(lfo::kSquare, 500, 0.5) == -1.f,
           "lfo: a 1/4 square is high, then low half a beat later");
     l.Reset();
-    Check(fabsf(l.Advance(lfo::kTriangle, 5, 0.25) - 1.f) < 1e-4f && fabsf(l.Advance(lfo::kSaw, 5, 0.0) - 0.5f) < 1e-4f,
+    Check(fabsf(l.Advance(lfo::kTriangle, 500, 0.25) - 1.f) < 1e-4f && fabsf(l.Advance(lfo::kSaw, 500, 0.0) - 0.5f) < 1e-4f,
           "lfo: triangle and saw where they should be");
     l.Reset();
-    l.Advance(lfo::kRandom, 5, 1.0); // a new cycle: a new level
-    float a = l.Advance(lfo::kRandom, 5, 0.3), b = l.Advance(lfo::kRandom, 5, 0.3);
-    float c = l.Advance(lfo::kRandom, 5, 0.5);
+    l.Advance(lfo::kRandom, 500, 1.0); // a new cycle: a new level
+    float a = l.Advance(lfo::kRandom, 500, 0.3), b = l.Advance(lfo::kRandom, 500, 0.3);
+    float c = l.Advance(lfo::kRandom, 500, 0.5);
     Check(a == b && a != c && a >= -1.f && a <= 1.f, "lfo: random holds through a cycle, then changes");
+    // the rate between divisions, and the pot's detents
+    Check(fabsf(lfo::Beats(750) - 4.f * sqrtf(2.f)) < 1e-3f, "lfo: halfway from a bar to two bars is 4 sqrt 2 beats");
+    Check(lfo::RateFromPot(0.7f) == 700 && lfo::RateFromPot(0.71f) == 700 && lfo::RateFromPot(0.69f) == 700,
+          "lfo: the pot holds a division across its detent");
+    int mid = lfo::RateFromPot(0.75f);
+    Check(mid > 700 && mid < 800 && lfo::RateFromPot(0.0f) == 0 && lfo::RateFromPot(1.f) == 1000,
+          "lfo: and sweeps between them, end to end");
+    int prev = -1;
+    bool rising = true;
+    for(int i = 0; i <= 1000; i++)
+    {
+        int r = lfo::RateFromPot(i / 1000.f);
+        rising &= r >= prev;
+        prev = r;
+    }
+    Check(rising, "lfo: the pot's rate never goes backwards");
+    Check(lfo::RateName(700) && !lfo::RateName(750), "lfo: a division has a name, between them none");
 }
 
 // Random patterns, ties and gates, played a while and stopped: nothing sticks
