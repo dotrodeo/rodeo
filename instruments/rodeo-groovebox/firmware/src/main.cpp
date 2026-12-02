@@ -288,7 +288,10 @@ void SerialTask()
     bool        connected     = tud_cdc_connected();
     if(connected && !was_connected)
     {
-        Print("\r\nrodeo-groovebox. s = state, B = reboot into the bootloader\r\n");
+        // No capital b in what it prints: the SDK reboots into the bootloader on a
+        // 'B' (rodeo::UsbTask), and a port opened with echo on (Linux's default,
+        // before stty sets raw) sent this banner straight back (2026-12-02)
+        Print("\r\nrodeo-groovebox. s = state; shift-b = reboot into the bootloader\r\n");
         PrintState();
     }
     was_connected = connected;

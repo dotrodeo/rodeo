@@ -131,6 +131,7 @@ struct Link
     std::map<std::string, int>   values;
     std::vector<std::string>     kits;
     int  rev[4] = {-1, -1, -1, -1};
+    int  last_resets = 0;
     bool playing = false;
     int  pulses  = 0;
     double last_stream = 0, retry = 0;
@@ -279,6 +280,13 @@ struct Link
                 values[kv.first] = kv.second.Int();
             if(getenv("DEBUG"))
                 printf("state: %d bytes, %d values\n", (int)n, (int)values.size());
+            int resets = j["resets"].Int();
+            if(resets != last_resets) // to the journal: what the Rodeo's safety net has done
+            {
+                printf("the Rodeo has reset a voice's filter or the effects %d times\n", resets);
+                fflush(stdout);
+                last_resets = resets;
+            }
             model.bpm    = values.count("tempo") ? values["tempo"] : model.bpm;
             model.track  = values.count("track") ? values["track"] : model.track;
             model.page   = values.count("page") ? values["page"] : model.page;
