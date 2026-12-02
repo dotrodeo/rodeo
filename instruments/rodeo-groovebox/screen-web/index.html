@@ -804,7 +804,7 @@ function drawGraph(x, y, w, h, t, title, items) {
           case 3: return ph < 0.25 ? 4 * ph : ph < 0.75 ? 2 - 4 * ph : 4 * ph - 4;
           case 4: return 0.65 * saw + 0.45 * Math.sin(tau * f);               // saw + sub
           case 5: return 0.65 * sq + 0.45 * Math.sin(tau * f);                // square + sub
-          default: return Math.sin(tau * ph + (0.6 + 1.6 * v(2)) * Math.sin(tau * ph)); // fm
+          default: return Math.sin(tau * ph + 1.4 * Math.sin(tau * ph)); // fm
         }
       };
       for(let i = 0; i <= 160; i++) {

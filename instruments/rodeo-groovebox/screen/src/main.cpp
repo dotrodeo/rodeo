@@ -1011,7 +1011,7 @@ void DrawGraph(float x, float y, float w, float h, int t)
                     case 3: return ph < 0.25f ? 4 * ph : ph < 0.75f ? 2 - 4 * ph : 4 * ph - 4;
                     case 4: return 0.65f * saw + 0.45f * sinf(PI2 * f); // saw + sub
                     case 5: return 0.65f * sq + 0.45f * sinf(PI2 * f);  // square + sub
-                    default: return sinf(PI2 * ph + (0.6f + 1.6f * v(2)) * sinf(PI2 * ph)); // fm
+                    default: return sinf(PI2 * ph + 1.4f * sinf(PI2 * ph)); // fm
                 }
             };
             for(int i = 0; i <= 160; i++)
