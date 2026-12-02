@@ -16,6 +16,10 @@
 //   24 save        slot 1..8                             -> 64 {"ok":1} or an error
 //   25 load        slot 1..8                             -> 65 {"ok":1} or an error
 //   26 transport   0 stop, 1 play, 2 record off, 3 record on   (no reply: see the state)
+//   27 scope       optionally points and span (two 7-bit bytes each, low first;
+//                  128 over 1024 samples)        -> 67 {"t":1,"v":3,"s":[...]}: the
+//                  selected track's own output, from a rising zero crossing, in
+//                  thousandths of full scale; v the voices sounding (all tracks)
 //
 // A pattern is {"t":1,"n":0,"rev":3,"len":16,"s":[[36,100,4,0],[0],...]}: each step
 // note, velocity, gate (eighths of a step), flags (1 accent, 2 tie), or [0] when

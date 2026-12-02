@@ -17,6 +17,7 @@
 // V the piano roll
 // (with a Rodeo they go to it), Esc quits.
 #include <algorithm>
+#include <stdint.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -289,6 +290,9 @@ struct Model
     int     mute = 0, cursor = -1, lane = 0, step = -1;
     int     view = 0, chord = 1; // the sequencer: 0 steps, 1 the piano roll; the chord track's shape
     int     pitch = 60;          // the panel's cursor row in the roll
+    std::vector<int> scope;      // the selected track's own output (link.h), thousandths
+    int     scope_track = -1;
+    double  scope_at    = -10;
     Pattern steps[4];
     std::string page_title, kit;
     Item        items[4];
@@ -444,7 +448,7 @@ struct Demo
             model.items[k].name = names[k + 1];
             model.items[k].norm = vals[k];
             model.items[k].text  = std::to_string((int)lroundf(vals[k] * 100));
-            model.items[k].value = (int)lroundf(vals[k] * (k == 2 ? 1000 : 4));
+            model.items[k].value = (int)lroundf(vals[k] * (k == 2 ? 1000 : model.page_title == "OSC" && k == 0 ? 6 : 4));
         }
         if(!model.playing)
             return;
@@ -962,24 +966,59 @@ void DrawGraph(float x, float y, float w, float h, int t)
         Disc(x + ph / 2 * w, y + h / 2 - val(ph / 2) * depth * (h / 2 - 10), 5 + 2 * e, dest ? INK : DIM);
         return;
     }
-    else if(title == "KIT")
-    {
-        float dec = 0.1f + 0.9f * v(2), tune = v(1);
-        for(int i = 0; i <= 120; i++)
-        {
-            float f = i / 120.f, env = expf(-f / (0.08f + 0.5f * dec)) * fminf(1, f * 40);
-            To(x + f * w, y + h / 2 - env * sinf(f * (20 + 60 * tune) + clk * 2) * (h / 2 - 10) * (0.7f + 0.3f * e));
-        }
-    }
     else
     {
-        float shape = v(0);
-        for(int i = 0; i <= 120; i++)
+        // the track as it sounds, when it does; else a preview of its shape
+        bool fresh = model.live && model.scope_track == t && GetTime() - model.scope_at < 0.4 && !model.scope.empty();
+        int  peak  = 0;
+        if(fresh)
+            for(int s : model.scope)
+                peak = std::max(peak, std::abs(s));
+        if(peak > 20)
         {
-            float p = (i / 120.f) * 2 + clk * 0.3f, ph = p - floorf(p);
-            float saw = 1 - 2 * ph, sq = ph < 0.5f ? 1 : -1, sine = sinf(ph * PI2);
-            float val = shape < 0.5f ? sine + (saw - sine) * shape * 2 : saw + (sq - saw) * (shape - 0.5f) * 2;
-            To(x + (i / 120.f) * w, y + h / 2 - val * (h / 2 - 10) * (0.75f + 0.25f * e));
+            float gain = std::min(8.f, 900.f / peak) / 1000.f; // fills the graph, however quiet
+            int   n    = (int)model.scope.size();
+            for(int i = 0; i < n; i++)
+                To(x + (float)i / (n - 1) * w, y + h / 2 - model.scope[i] * gain * (h / 2 - 8));
+            Stroke(Col(t), 2.5f);
+            Text("LIVE", x + w, y + 12, 10, DIM, 2, 2);
+            return;
+        }
+        if(title == "KIT")
+        {
+            // a hit: a burst of noise falling away as the decay says, the tune its grain
+            float    dec = 0.1f + 0.9f * v(2), tune = v(1);
+            uint32_t r   = 12345;
+            for(int i = 0; i <= 160; i++)
+            {
+                float f = i / 160.f, env = expf(-f / (0.06f + 0.5f * dec)) * fminf(1, f * 60);
+                r       = (r * 1103515245u + 12345u) & 0x7fffffffu;
+                float n = 0.55f * sinf(f * (40 + 80 * tune)) + 0.45f * ((float)r / 0x3fffffff - 1.f);
+                To(x + f * w, y + h / 2 - env * n * (h / 2 - 10) * (0.7f + 0.3f * e));
+            }
+        }
+        else
+        {
+            // two cycles of the shape chosen (firmware/src/synth.h's Shape)
+            int  shape = model.items[0].value;
+            auto wave  = [&](float ph, float f) {
+                float saw = 1 - 2 * ph, sq = ph < 0.5f ? 1.f : -1.f;
+                switch(shape)
+                {
+                    case 0: return saw;
+                    case 1: return sq;
+                    case 2: return ph < 0.25f ? 1.f : -1.f; // pulse
+                    case 3: return ph < 0.25f ? 4 * ph : ph < 0.75f ? 2 - 4 * ph : 4 * ph - 4;
+                    case 4: return 0.65f * saw + 0.45f * sinf(PI2 * f); // saw + sub
+                    case 5: return 0.65f * sq + 0.45f * sinf(PI2 * f);  // square + sub
+                    default: return sinf(PI2 * ph + (0.6f + 1.6f * v(2)) * sinf(PI2 * ph)); // fm
+                }
+            };
+            for(int i = 0; i <= 160; i++)
+            {
+                float f = i / 160.f, p = f * 2, ph = p - floorf(p);
+                To(x + f * w, y + h / 2 - wave(ph, f) * (h / 2 - 12) * (0.8f + 0.2f * e));
+            }
         }
     }
     Stroke(Col(t), 2.5f);

@@ -7,6 +7,7 @@
 #include "panel.h"
 #include "params.h"
 #include "samples.h"
+#include "sound.h"
 #include "store.h"
 #include "synth.h"
 #include "tusb.h"
@@ -29,6 +30,7 @@ enum Cmd : uint8_t
     kSave      = 0x24,
     kLoad      = 0x25,
     kTransport = 0x26,
+    kScope     = 0x27,
 };
 
 void (*say)(const char*) = nullptr;
@@ -185,6 +187,23 @@ struct App : rodeo::HostApp
                     w.Add("{\"ok\":1,\"slot\":%d}", slot);
                     h.End();
                 }
+                return true;
+            }
+            case kScope:
+            {
+                // payload: how many points (to 256) and over how many samples, as
+                // two 7-bit bytes each, low first; by default 128 over 1024
+                int n    = len >= 2 ? d[0] | (d[1] << 7) : 128;
+                int span = len >= 4 ? d[2] | (d[3] << 7) : 1024;
+                n        = n < 8 ? 8 : n > 256 ? 256 : n;
+                static int points[256];
+                int        t = sound::Scope(points, n, span);
+                rodeo::HostWriter& w = h.Begin(reply);
+                w.Add("{\"t\":%d,\"v\":%d,\"s\":[", t, sound::Active());
+                for(int k = 0; k < n; k++)
+                    w.Add("%s%d", k ? "," : "", points[k]);
+                w.Add("]}");
+                h.End();
                 return true;
             }
             case kTransport:

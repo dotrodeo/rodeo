@@ -134,7 +134,7 @@ struct Link
     int  last_resets = 0;
     bool playing = false;
     int  pulses  = 0;
-    double last_stream = 0, retry = 0;
+    double last_stream = 0, retry = 0, last_scope = 0;
     std::vector<unsigned char> sysex;
     bool in_sysex = false;
     unsigned char status = 0; // running status
@@ -338,6 +338,14 @@ struct Link
             for(const Json& k : j["kits"].arr)
                 kits.push_back(k.str);
         }
+        else if(cmd == 0x67) // the scope: the selected track's own output
+        {
+            model.scope.clear();
+            for(const Json& v : j["s"].arr)
+                model.scope.push_back(v.Int());
+            model.scope_track = j["t"].Int(-1);
+            model.scope_at    = GetTime();
+        }
     }
 
     void Byte(unsigned char b)
@@ -450,6 +458,12 @@ struct Link
             last_stream = now;
         }
         Page();
+        // the scope, about 15 times a second, while a page that draws a waveform is up
+        if((model.page_title == "OSC" || model.page_title == "KIT") && now - last_scope > 0.066)
+        {
+            Send(0x27);
+            last_scope = now;
+        }
     }
 
     // The selected track's page, from the values

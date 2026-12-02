@@ -27,6 +27,11 @@ void KeyOn(int track, int note, int velocity);
 void KeyOff(int track, int note);
 void AllOff();
 
+/** The selected track's own output just now, before its level and pan: n
+ *  points across `span` samples (1024 at most), starting at a rising zero
+ *  crossing, in thousandths of full scale. Returns the track. From the main loop. */
+int Scope(int* out, int n, int span);
+
 /** Track t's LFO now: its value (-1..1) and where in its cycle (0..1). */
 float  LfoValue(int track);
 double LfoPhase(int track);

@@ -179,6 +179,27 @@ int main()
         Check(r.nonfinite == 0 && r.rms_db > -40, what);
     }
 
+    // The scope: the selected track's own output, from a rising zero crossing
+    {
+        params::Set(params::kTrack, seq::kBass);
+        for(int t = 0; t < seq::kTracks; t++)
+            S.SetMute(t, t != seq::kBass);
+        S.Play();
+        float l[kBlock], rr[kBlock];
+        for(int b = 0; b < (int)(0.3f * kRate / kBlock); b++) // into the first bass note
+        {
+            S.Advance(kBlock / kRate * S.bpm / 60.0);
+            sound::Render(l, rr, kBlock);
+        }
+        int pts[128], t = sound::Scope(pts, 128, 1024), peak = 0;
+        for(int p : pts)
+            peak = p > peak ? p : -p > peak ? -p : peak;
+        Check(t == seq::kBass && peak > 50, "scope: the selected track's waveform");
+        Check(pts[0] >= 0 && pts[0] < 200, "scope: starting at a rising zero crossing");
+        S.Stop();
+        S.Advance(0);
+    }
+
     // Every parameter random, eight times over: nothing goes to NaN
     srand(3);
     long bad = 0;

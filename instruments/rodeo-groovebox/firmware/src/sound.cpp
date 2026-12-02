@@ -25,6 +25,12 @@ constexpr float kBusGain                 = 0.8f;
 synth::Engine engines[seq::kTracks];
 lfo::Lfo      lfos[seq::kTracks];
 float         lfo_now[seq::kTracks];
+
+// The selected track's own output, before its level and pan: the screens' scope
+constexpr uint32_t kScope = 2048; // 43 ms
+float             scope[kScope];
+volatile uint32_t scope_w = 0;
+volatile int      scope_track = -1;
 float         sample_rate = 48000.f;
 float         track_l[kMaxFrames], track_r[kMaxFrames], send[kMaxFrames];
 
@@ -88,6 +94,14 @@ void Render(float* l, float* r, size_t frames)
         else if(ls.dest == lfo::kPitch)
             mod.pitch_semi = 12.f * amt;
         engines[t].Process(params::Synth(t), track_l, track_r, frames, mod);
+        if(t == params::Get(params::kTrack))
+        {
+            uint32_t w = scope_w;
+            for(size_t i = 0; i < frames; i++)
+                scope[(w + i) % kScope] = 0.5f * (track_l[i] + track_r[i]);
+            scope_track = t;
+            scope_w     = w + (uint32_t)frames;
+        }
         const params::TrackMix& m = params::Mix(t);
         float level = m.level;
         float pan   = m.pan;
@@ -134,6 +148,28 @@ void AllOff()
 {
     for(auto& e : engines)
         e.KeyAllOff();
+}
+
+int Scope(int* out, int n, int span)
+{
+    if(span > (int)kScope / 2)
+        span = kScope / 2;
+    uint32_t end = scope_w; // the newest sample
+    // A rising zero crossing in the older half, so the window after it is whole:
+    // the waveform holds still from one look to the next, as on a scope
+    uint32_t start = end - kScope + 1, found = start;
+    for(uint32_t i = start; i + span < end; i++)
+        if(scope[i % kScope] <= 0.f && scope[(i + 1) % kScope] > 0.f)
+        {
+            found = i + 1;
+            break;
+        }
+    for(int k = 0; k < n; k++)
+    {
+        float x = scope[(found + (uint32_t)((int64_t)k * span / n)) % kScope] * 1000.f;
+        out[k]  = x > 1000.f ? 1000 : x < -1000.f ? -1000 : (int)lroundf(x);
+    }
+    return scope_track;
 }
 
 float LfoValue(int track)
