@@ -2,8 +2,8 @@
 // numbers by id. This is what the host protocol's table describes (host.h), what
 // the panel's pots and encoders set, and what a saved slot holds (store.h).
 //
-// Ids: each track has a block of 24 (track t's start at 24 t), the globals start
-// at 96. Within a block the offsets are the same for every track, though the drum
+// Ids: each track has a block of 28 (track t's start at 28 t), the globals start
+// at 112. Within a block the offsets are the same for every track, though the drum
 // track has fewer of them (no envelope or oscillator: a kit's samples are its
 // sound).
 //
@@ -13,12 +13,13 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "host.h"
+#include "insert.h"
 #include "synth.h"
 
 namespace params
 {
-constexpr int kBlock  = 24;
-constexpr int kGlobal = 96;
+constexpr int kBlock  = 28;  // ids 0..111: four tracks
+constexpr int kGlobal = 112; // 112..127
 
 // Offsets in a track's block
 enum : uint8_t
@@ -44,6 +45,10 @@ enum : uint8_t
     kLfoShape = 18,
     kLfoRate  = 19,
     kLfoDepth = 20,
+    kInsType  = 21, // every track's effect (insert.h)
+    kInsMix   = 22,
+    kInsA     = 23, // the delay's time, or the chorus's or phaser's rate
+    kInsB     = 24, // the delay's feedback, or the depth
 };
 
 // The globals
@@ -106,9 +111,12 @@ struct LfoSettings
 };
 const LfoSettings& Lfo(int track);
 
+/** Track t's effect, as the audio callback reads it. */
+const insert::Settings& Insert(int track);
+
 // The pages: the four sliders on the screen, and the pots of the first pot bank
 
-/** How many pages track t has (3 or 4: the last is the LFO). */
+/** How many pages track t has (4 or 5: the last two the LFO and the effect). */
 int Pages(int track);
 /** The page's name, upper case: "FILTER". */
 const char* PageName(int track, int page);

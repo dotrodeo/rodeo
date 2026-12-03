@@ -417,13 +417,14 @@ struct Model
 float energy[4];
 float flash[4][STEPS];
 
-const char* kDrumPages[3][5]  = {{"KIT", "KIT", "TUNE", "DECAY", "LEVEL"}, {"FILTER", "CUTOFF", "RES", "DRIVE", "SEND"},
-                                 {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"}};
-const char* kSynthPages[4][5] = {{"ENVELOPE", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
+const char* kDrumPages[4][5]  = {{"KIT", "KIT", "TUNE", "DECAY", "LEVEL"}, {"FILTER", "CUTOFF", "RES", "DRIVE", "SEND"},
+                                 {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"}, {"FX", "TYPE", "TIME", "FEEDBK", "MIX"}};
+const char* kSynthPages[5][5] = {{"ENVELOPE", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
                                  {"FILTER", "CUTOFF", "RES", "ENV", "DRIVE"},
                                  {"OSC", "SHAPE", "DETUNE", "OCTAVE", "GLIDE"},
-                                 {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"}};
-int Pages(int t) { return t == 0 ? 3 : 4; }
+                                 {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"},
+                                 {"FX", "TYPE", "TIME", "FEEDBK", "MIX"}};
+int Pages(int t) { return t == 0 ? 4 : 5; }
 const char* const* PageNames(int t, int page) { return t == 0 ? kDrumPages[page] : kSynthPages[page]; }
 
 // ------------------------------------------------------------------ the world
@@ -1069,6 +1070,49 @@ void DrawGraph(float x, float y, float w, float h, int t)
             float g = (f < fc ? 0.55f : fmaxf(0, 0.55f * (1 - (f - fc) / (1 - fc + 0.12f) * 1.7f))) + bump;
             To(x + f * w, y + h - g * (h - 16));
         }
+    }
+    else if(title == "FX")
+    {
+        // what the effect does: a delay's echoes, a chorus's two wavering copies,
+        // a phaser's notches sweeping (as screen-web's)
+        int   type = model.items[0].value, a = model.items[1].value;
+        float b = v(2), mix = v(3);
+        Line(x, y + h, x + w, y + h, 1, FAINT);
+        if(type == 1)
+        {
+            float beats = Link::LfoBeats(std::min(800, a)), span = 8, amp = 1;
+            int   k = 0;
+            for(float tb = 0; tb <= span && amp > 0.02f && k < 64; tb += beats, k++)
+            {
+                float px = x + tb / span * w, top = y + h - (h - 12) * amp * (k ? 0.3f + 0.7f * mix : 1);
+                Line(px, y + h, px, top, 2.5f, Col(t));
+                Line(px - 4, top, px + 4, top, 2.5f, Col(t));
+                amp *= k ? 0.95f * b : 1;
+                if(b <= 0.001f && k)
+                    break;
+            }
+            return;
+        }
+        float ph = clk * 0.05f * powf(100.f, std::max(0, std::min(1000, a)) / 1000.f) * PI2;
+        for(int pass = 0; pass < (type == 2 ? 2 : 1); pass++)
+        {
+            Begin();
+            for(int i = 0; i <= 160; i++)
+            {
+                float f = i / 160.f, val = 0;
+                if(type == 2)
+                    val = sinf(f * PI2 * 3 + (pass ? 1 : -1) * b * 1.2f * sinf(ph + pass * 2)) * 0.7f;
+                else if(type == 3)
+                {
+                    float c1 = 0.25f + 0.2f * b * sinf(ph), c2 = c1 + 0.3f;
+                    val = 0.7f - mix * 0.9f * (expf(-powf((f - c1) / 0.05f, 2)) + expf(-powf((f - c2) / 0.05f, 2)));
+                    val = val * 2 - 0.7f;
+                }
+                To(x + f * w, y + h / 2 - val * (h / 2 - 12));
+            }
+            Stroke(type ? (pass ? Tint(t, 0.5f) : Col(t)) : Tint(t, 0.3f), 2.5f);
+        }
+        return;
     }
     else if(title == "LFO")
     {

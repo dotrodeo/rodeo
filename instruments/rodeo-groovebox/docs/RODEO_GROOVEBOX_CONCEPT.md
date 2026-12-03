@@ -64,6 +64,11 @@ octave (the drums' tune), level, pan), shape (sine, triangle, saw, square, rando
 rate locked to the tempo (1/32 note to 8 bars; it starts its cycle on Play) and depth.
 The screens draw two cycles of it with a dot where it is.
 
+And then **FX**, an effect on the track before its level, pan and reverb send: TYPE
+(off, delay, chorus, phaser), then for a delay TIME (1/32 note to 2 bars, a detent at
+each division, as the LFO's rate) and FEEDBK, for a chorus or phaser RATE (0.05 to
+5 Hz) and DEPTH, and MIX. The reverb stays one, shared, on each track's send.
+
 - **The piano roll:** hold E4 and turn to switch the screen between the steps and a
   piano roll of the selected track: pitch up the side, each note as long as its gate,
   ties running on; the drum track a row per lane. The world squashes up to give the

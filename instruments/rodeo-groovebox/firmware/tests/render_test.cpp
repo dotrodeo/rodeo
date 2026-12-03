@@ -16,6 +16,7 @@
 #include "params.h"
 #include "samples.h"
 #include "seq.h"
+#include "insert.h"
 #include "sound.h"
 #include "starter.h"
 #include "synth.h"
@@ -198,6 +199,36 @@ int main()
         Check(pts[0] >= 0 && pts[0] < 200, "scope: starting at a rising zero crossing");
         S.Stop();
         S.Advance(0);
+    }
+
+    // The delay: an impulse comes back a beat later (1/4 at 120 BPM: 24000 samples)
+    {
+        insert::Settings d;
+        d.type = insert::kDelay, d.a = 500, d.b = 0, d.mix = 1.f;
+        std::vector<float> l(48000), r(48000);
+        l[0] = r[0] = 1.f;
+        // let the time glide to its setting first, on silence
+        std::vector<float> zl(48000 * 2), zr(48000 * 2);
+        for(size_t i = 0; i < zl.size(); i += kBlock)
+            insert::Process(1, d, 120.f, &zl[i], &zr[i], kBlock);
+        for(size_t i = 0; i < l.size(); i += kBlock)
+            insert::Process(1, d, 120.f, &l[i], &r[i], kBlock);
+        size_t at = 1;
+        for(size_t i = 1; i < l.size(); i++)
+            if(fabsf(l[i]) > fabsf(l[at]))
+                at = i;
+        Check(at >= 23990 && at <= 24010 && fabsf(l[at]) > 0.5f, "delay: a 1/4 echo a beat later");
+        insert::Settings c;
+        c.type = insert::kPhaser, c.a = 500, c.b = 700, c.mix = 0.5f;
+        bool fine = true;
+        for(size_t i = 0; i < l.size(); i += kBlock)
+            insert::Process(2, c, 120.f, &l[i], &r[i], kBlock);
+        c.type = insert::kChorus;
+        for(size_t i = 0; i < l.size(); i += kBlock)
+            insert::Process(3, c, 120.f, &l[i], &r[i], kBlock);
+        for(float x : l)
+            fine &= std::isfinite(x);
+        Check(fine, "phaser and chorus: finite");
     }
 
     // Every parameter random, eight times over: nothing goes to NaN

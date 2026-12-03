@@ -86,12 +86,15 @@ const flash = Array.from({ length: 4 }, () => new Float32Array(STEPS));
 // Mirrors firmware/src/params.cpp: the pages, and how a value shows
 
 const LFO_PAGE = ['LFO', ['lfodest', 'lfoshape', 'lforate', 'lfodepth']];
+const FX_PAGE = ['FX', ['fxtype', 'fxa', 'fxb', 'fxmix']]; // firmware/src/insert.h
 const PAGES = {
-  drums:  [['KIT', ['kit', 'tune', 'decay', 'level']], ['FILTER', ['cutoff', 'resonance', 'drive', 'send']], LFO_PAGE],
-  synth:  [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'glide']], LFO_PAGE],
-  chords: [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'chord']], LFO_PAGE],
+  drums:  [['KIT', ['kit', 'tune', 'decay', 'level']], ['FILTER', ['cutoff', 'resonance', 'drive', 'send']], LFO_PAGE, FX_PAGE],
+  synth:  [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'glide']], LFO_PAGE, FX_PAGE],
+  chords: [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'chord']], LFO_PAGE, FX_PAGE],
 };
-const LABEL = { resonance: 'RES', lfodest: 'DEST', lfoshape: 'SHAPE', lforate: 'RATE', lfodepth: 'DEPTH' };
+const LABEL = { resonance: 'RES', lfodest: 'DEST', lfoshape: 'SHAPE', lforate: 'RATE', lfodepth: 'DEPTH',
+                fxtype: 'TYPE', fxa: 'RATE', fxb: 'DEPTH', fxmix: 'MIX' };
+const fxRateHz = a => 0.05 * Math.pow(100, Math.max(0, Math.min(1000, a)) / 1000); // insert.cpp's RateHz
 const label = n => LABEL[n] || n.toUpperCase();
 // firmware/src/lfo.cpp's rates: a cycle's length in beats at each division, and
 // the rate a position along them, a division every 100 and log between
@@ -124,6 +127,11 @@ function show(key, v) {
   const p = params[key];
   if(!p) return '';
   if(key === 'drums.kit') return (kits[v] || model.kit || '-').toUpperCase().slice(0, 6);
+  if(key.endsWith('.fxa')) {      // the delay's time (as the LFO's rate), or the rate in Hz
+    const type = values[key.replace('.fxa', '.fxtype')] | 0;
+    if(type === 1) return v % 100 === 0 ? LFO_NAMES[v / 100] : `${Math.round(lfoBeatsAt(v) * 60000 / model.bpm)}MS`;
+    return `${fxRateHz(v).toFixed(2)}HZ`;
+  }
   if(key.endsWith('.lforate'))   // a division by name, between them Hz at the tempo
     return v % 100 === 0 ? LFO_NAMES[v / 100] : `${(model.bpm / 60 / lfoBeatsAt(v)).toFixed(2)}HZ`;
   if(p.names) return (p.names[v - p.min] || '').toUpperCase().slice(0, 6);
@@ -137,7 +145,11 @@ function livePage() {
     title: pg[0],
     items: pg[1].map(n => {
       const key = `${TRACKS[t].key}.${n}`, v = values[key] ?? 0;
-      return { name: label(n), norm: norm(key, v), text: show(key, v), key, value: v };
+      let name = label(n);
+      const delay = (values[`${TRACKS[t].key}.fxtype`] | 0) === 1;
+      if(n === 'fxa' && delay) name = 'TIME';
+      if(n === 'fxb' && delay) name = 'FEEDBK';
+      return { name, norm: norm(key, v), text: show(key, v), key, value: v };
     }),
   };
 }
@@ -750,6 +762,44 @@ function drawGraph(x, y, w, h, t, title, items) {
       const px = x + f * w, py = y + h - g * (h - 16);
       if(i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
     }
+  } else if(title === 'FX') {
+    // what the effect does: a delay's echoes, a chorus's two wavering copies,
+    // a phaser's notches sweeping
+    const type = items[0].value | 0, a = items[1].value | 0, b = v(2), mix = v(3);
+    ctx.beginPath(); ctx.moveTo(x, y + h); ctx.lineTo(x + w, y + h); stroke(FAINT, 1);
+    ctx.beginPath();
+    if(type === 1) {
+      // the hit, then an echo every delay time, falling by the feedback; across two bars
+      const beats = lfoBeatsAt(Math.min(800, a)), span = 8;
+      let amp = 1, k = 0;
+      for(let tb = 0; tb <= span && amp > 0.02 && k < 64; tb += beats, k++) {
+        const px = x + (tb / span) * w, top = y + h - (h - 12) * amp * (k ? 0.3 + 0.7 * mix : 1);
+        ctx.moveTo(px, y + h); ctx.lineTo(px, top);
+        ctx.moveTo(px - 4, top); ctx.lineTo(px + 4, top);
+        amp *= k ? 0.95 * b : 1;
+        if(b <= 0.001 && k) break;
+      }
+      stroke(TRACKS[t].color, 2.5);
+      return;
+    }
+    const rate = fxRateHz(a), ph = clock * rate * Math.PI * 2;
+    for(let pass = 0; pass < (type === 2 ? 2 : 1); pass++) {
+      ctx.beginPath();
+      for(let i = 0; i <= 160; i++) {
+        const f = i / 160;
+        let val;
+        if(type === 2) val = Math.sin(f * Math.PI * 6 + (pass ? 1 : -1) * b * 1.2 * Math.sin(ph + pass * 2)) * 0.7;
+        else if(type === 3) { // a response with notches that sweep
+          const c1 = 0.25 + 0.2 * b * Math.sin(ph), c2 = c1 + 0.3;
+          val = 0.7 - mix * 0.9 * (Math.exp(-Math.pow((f - c1) / 0.05, 2)) + Math.exp(-Math.pow((f - c2) / 0.05, 2)));
+          val = val * 2 - 0.7;
+        } else val = 0;
+        const px = x + f * w, py = y + h / 2 - val * (h / 2 - 12);
+        if(i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      }
+      stroke(type ? (pass ? tint(t, 0.5) : TRACKS[t].color) : tint(t, 0.3), 2.5);
+    }
+    return;
   } else if(title === 'LFO') {
     // two cycles of the wave at its depth, and a dot where the LFO is now
     const dest = items[0].value | 0, shape = items[1].value | 0, rate = items[2].value | 0;

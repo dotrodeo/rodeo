@@ -26,7 +26,7 @@ DSP_OBJECTS = $(patsubst $(DAISYSP)/%.cpp,$(BUILD)/daisysp/%.o,$(DSP_SOURCES))
 
 CXXFLAGS += -std=gnu++17 -O2 -g -Wall
 INCLUDES  = -I stub -I $(SRC) -I $(COMMON) $(addprefix -isystem ,$(DSP_DIRS))
-OURS      = seq sound lfo synth params
+OURS      = seq sound lfo insert synth params
 HEADERS   = $(wildcard $(SRC)/*.h)
 
 .PHONY: test clean check-submodules

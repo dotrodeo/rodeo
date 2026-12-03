@@ -3,6 +3,7 @@
 
 #include <math.h>
 
+#include "insert.h"
 #include "lfo.h"
 #include "params.h"
 #include "remote.h"
@@ -63,6 +64,7 @@ void Init(float rate)
     sample_rate = rate;
     synth::Init(sample_rate);
     synth::fx::Init(sample_rate);
+    insert::Init(sample_rate);
     for(int t = 0; t < seq::kTracks; t++)
         engines[t].Init(sample_rate, kFirstVoice[t], kVoiceCount[t]);
 }
@@ -94,6 +96,7 @@ void Render(float* l, float* r, size_t frames)
         else if(ls.dest == lfo::kPitch)
             mod.pitch_semi = 12.f * amt;
         engines[t].Process(params::Synth(t), track_l, track_r, frames, mod);
+        insert::Process(t, params::Insert(t), (float)params::Get(params::kTempo), track_l, track_r, frames);
         if(t == params::Get(params::kTrack))
         {
             uint32_t w = scope_w;

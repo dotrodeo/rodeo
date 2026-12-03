@@ -21,6 +21,8 @@ const char* const kTrackNames[]  = {"drums", "bass", "lead", "chords"};
 const char* const kSyncNames[]   = {"internal", "midi"};
 const char* const kOffOn[]       = {"off", "on"};
 const char* const kLfoDests[]    = {"off", "cutoff", "pitch", "level", "pan"};
+const char* const kInsTypes[]    = {"off", "delay", "chorus", "phaser"};
+static_assert(sizeof kInsTypes / sizeof *kInsTypes == insert::kTypes, "every effect");
 const char* const kLfoShapes[]   = {"sine", "triangle", "saw", "square", "random"};
 static_assert(sizeof kLfoDests / sizeof *kLfoDests == lfo::kDests, "every destination");
 static_assert(sizeof kLfoShapes / sizeof *kLfoShapes == lfo::kShapes, "every shape");
@@ -71,6 +73,13 @@ const Def kLfoDefs[] = {
     {kLfoDepth, "lfodepth", 0, 1000, PERMILLE, nullptr, kLinear},
 };
 
+const Def kInsDefs[] = {
+    {kInsType, "fxtype", 0, insert::kTypes - 1, "", kInsTypes, kLinear},
+    {kInsMix, "fxmix", 0, 1000, PERMILLE, nullptr, kLinear},
+    {kInsA, "fxa", 0, 1000, "", nullptr, kLinear},     // insert.h: time or rate
+    {kInsB, "fxb", 0, 1000, PERMILLE, nullptr, kLinear}, // feedback or depth
+};
+
 const Def kChordDef = {kChord, "chord", 0, seq::kChordShapes - 1, "", kChordNames, kLinear};
 
 const Def kDrumDefs[] = {
@@ -100,7 +109,7 @@ const GlobalDef kGlobals[] = {
     {kFxTime, "fxtime", 0, 1000, 500, PERMILLE, nullptr},
     {kMaster, "master", 0, 1000, 800, PERMILLE, nullptr},
     {kTrack, "track", 0, 3, 0, "", kTrackNames},
-    {kPage, "page", 0, 3, 0, "", nullptr},
+    {kPage, "page", 0, 4, 0, "", nullptr},
     {kSync, "sync", 0, 1, 0, "", kSyncNames},
     {kMirror, "mirror", 0, 1, 0, "", kOffOn},
     {kView, "view", 0, 1, 0, "", kViewNames},
@@ -114,6 +123,7 @@ struct Default
     int16_t value;
 };
 const Default kLfoDefaults[] = {{kLfoRate, 700}, {kLfoDepth, 500}}; // off, sine, a bar, half
+const Default kInsDefaults[] = {{kInsMix, 300}, {kInsA, 400}, {kInsB, 400}}; // off; a 1/8 delay
 const Default kDrumDefaults[] = {{kCutoff, 1000}, {kDecay, 4000}, {kLevel, 850}, {kSend, 80}};
 const Default kBassDefaults[] = {
     {kShape, synth::kSawSub}, {kCutoff, 330}, {kRes, 350}, {kEnv, 450}, {kAttack, 2},
@@ -128,7 +138,7 @@ const Default kChordDefaults[] = {
     {kDecay, 600}, {kSustain, 500}, {kRelease, 600}, {kDetune, 15}, {kLevel, 750},
     {kPan, -15}, {kSend, 450}, {kChord, 1}};
 
-constexpr int kMaxParams = 4 * 21 + 12;
+constexpr int kMaxParams = 4 * 25 + 14;
 rodeo::HostParam table[kMaxParams];
 char             keys[kMaxParams][20];
 Curve            curves[kMaxParams];
@@ -139,6 +149,7 @@ int16_t value[128]; // by id
 synth::Params synth_params[seq::kTracks];
 TrackMix      mixes[seq::kTracks];
 LfoSettings   lfos[seq::kTracks];
+insert::Settings inserts[seq::kTracks];
 
 int Index(int id)
 {
@@ -241,6 +252,12 @@ void Apply(int t)
     l.rate  = v(kLfoRate);
     l.depth = Pm(v(kLfoDepth));
     lfos[t] = l;
+    insert::Settings ins;
+    ins.type   = v(kInsType);
+    ins.mix    = Pm(v(kInsMix));
+    ins.a      = v(kInsA);
+    ins.b      = v(kInsB);
+    inserts[t] = ins;
 }
 } // namespace
 
@@ -271,6 +288,9 @@ void Init()
     for(int t = 0; t < seq::kTracks; t++)
         AddTrack(t, kLfoDefs, sizeof kLfoDefs / sizeof *kLfoDefs, kLfoDefaults,
                  sizeof kLfoDefaults / sizeof *kLfoDefaults);
+    for(int t = 0; t < seq::kTracks; t++)
+        AddTrack(t, kInsDefs, sizeof kInsDefs / sizeof *kInsDefs, kInsDefaults,
+                 sizeof kInsDefaults / sizeof *kInsDefaults);
     for(const GlobalDef& g : kGlobals)
     {
         Add(g.id, g.key, g.min, g.max, g.unit, g.names, kLinear);
@@ -352,6 +372,8 @@ int FromPot(int id, float x)
     x        = x < 0.f ? 0.f : x > 1.f ? 1.f : x;
     if(id % kBlock == kLfoRate && id < kGlobal)
         return lfo::RateFromPot(x); // detents at the synced divisions
+    if(id % kBlock == kInsA && id < kGlobal && value[id - kInsA + kInsType] == insert::kDelay)
+        return lfo::RateFromPot(x * insert::kDelayTimeMax / lfo::kRateMax); // a delay's time: detents too
     if(curves[k] == kExp)
     {
         float lo = p.min > 0 ? (float)p.min : 1.f;
@@ -375,6 +397,22 @@ void Describe(int id, char* buf, size_t n)
     for(char* c = what; *c; c++)
         if(*c == '.')
             *c = ' ';
+    if(id < kGlobal && (id % kBlock == kInsA || id % kBlock == kInsB))
+    {
+        int type = value[id - id % kBlock + kInsType];
+        if(id % kBlock == kInsA && type == insert::kDelay)
+        {
+            if(const char* name = lfo::RateName(v))
+                snprintf(buf, n, "%s delay: %s", what, name);
+            else
+                snprintf(buf, n, "%s delay: %d ms", what, (int)lroundf(lfo::Beats(v) * 60000.f / Get(kTempo)));
+        }
+        else if(id % kBlock == kInsA)
+            snprintf(buf, n, "%s rate: %.2f Hz", what, insert::RateHz(v));
+        else
+            snprintf(buf, n, "%s %s: %d %%", what, type == insert::kDelay ? "feedback" : "depth", (v + 5) / 10);
+        return;
+    }
     if(id < kGlobal && id % kBlock == kLfoRate)
     {
         if(const char* name = lfo::RateName(v))
@@ -409,15 +447,20 @@ const LfoSettings& Lfo(int track)
     return lfos[track];
 }
 
+const insert::Settings& Insert(int track)
+{
+    return inserts[track];
+}
+
 int Pages(int track)
 {
-    return track == seq::kDrums ? 3 : 4;
+    return track == seq::kDrums ? 4 : 5;
 }
 
 const char* PageName(int track, int page)
 {
-    static const char* const kDrumPages[]  = {"KIT", "FILTER", "LFO"};
-    static const char* const kSynthPages[] = {"ENVELOPE", "FILTER", "OSC", "LFO"};
+    static const char* const kDrumPages[]  = {"KIT", "FILTER", "LFO", "FX"};
+    static const char* const kSynthPages[] = {"ENVELOPE", "FILTER", "OSC", "LFO", "FX"};
     if(page < 0 || page >= Pages(track))
         return "?";
     return track == seq::kDrums ? kDrumPages[page] : kSynthPages[page];
@@ -425,13 +468,15 @@ const char* PageName(int track, int page)
 
 int PageParam(int track, int page, int k)
 {
-    static const uint8_t kDrumPages[3][4] = {{kShape, kDetune, kDecay, kLevel},
+    static const uint8_t kDrumPages[4][4] = {{kShape, kDetune, kDecay, kLevel},
                                              {kCutoff, kRes, kDrive, kSend},
-                                             {kLfoDest, kLfoShape, kLfoRate, kLfoDepth}};
-    static const uint8_t kSynthPages[4][4] = {{kAttack, kDecay, kSustain, kRelease},
+                                             {kLfoDest, kLfoShape, kLfoRate, kLfoDepth},
+                                             {kInsType, kInsA, kInsB, kInsMix}};
+    static const uint8_t kSynthPages[5][4] = {{kAttack, kDecay, kSustain, kRelease},
                                               {kCutoff, kRes, kEnv, kDrive},
                                               {kShape, kDetune, kOctave, kGlide},
-                                              {kLfoDest, kLfoShape, kLfoRate, kLfoDepth}};
+                                              {kLfoDest, kLfoShape, kLfoRate, kLfoDepth},
+                                              {kInsType, kInsA, kInsB, kInsMix}};
     if(page < 0 || page >= Pages(track) || k < 0 || k > 3)
         return -1;
     int offset = track == seq::kDrums ? kDrumPages[page][k] : kSynthPages[page][k];
