@@ -384,6 +384,7 @@ struct Step
 {
     int note = 0, vel = 100, gate = 4, flags = 0;
     int more[2] = {0, 0}; // the chord track's other notes
+    int vels[8] = {};     // a drum lane's or a chord note's own velocity, 0 to follow vel
 };
 struct Pattern
 {
@@ -861,6 +862,22 @@ void DrawSequencer(float dt)
 
 const char* kNoteNames[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 
+// A note's own velocity (firmware/src/seq.h's vels): a drum lane's (n the lane),
+// or a chord note's
+int NoteVel(int t, const Step& st, int n)
+{
+    if(t == 0 && n >= 0 && n < 8)
+        return st.vels[n] ? st.vels[n] : st.vel;
+    if(t == 3)
+    {
+        const int slots[3] = {st.note, st.more[0], st.more[1]};
+        for(int k = 0; k < 3; k++)
+            if(slots[k] && slots[k] == n)
+                return st.vels[k] ? st.vels[k] : st.vel;
+    }
+    return st.vel;
+}
+
 int NotesOf(int t, const Step& st, int* out)
 {
     int n = 0;
@@ -962,7 +979,7 @@ void DrawRoll(float dt)
     for(int i = 0; i < p.len; i++)
     {
         const Step& st = p.s[i];
-        float f = flash[t][i], vel = st.vel / 127.f;
+        float f = flash[t][i];
         bool  tie = (st.flags & 2) && t != 0;
         float w   = t == 0 ? STEP_W : std::max(6.f, st.gate / 8.f * STEP_PITCH - GAP);
         if(tie)
@@ -973,7 +990,8 @@ void DrawRoll(float dt)
             if(buf[k] < lo || buf[k] > hi)
                 continue;
             float x = StepX(i), y = rowY(buf[k]) + 1.5f, h = std::max(3.f, rh - 3);
-            Fill(x, y, w, h, Tint(t, 0.25f + 0.6f * vel + 0.4f * f));
+            float nv = NoteVel(t, st, buf[k]) / 127.f;
+            Fill(x, y, w, h, Tint(t, 0.1f + 0.8f * nv + 0.4f * f));
             RectLines(x, y, w, h, col, 1.5f);
             if(st.flags & 1)
                 Fill(x, y - 3, 6, 2, INK);
@@ -1147,6 +1165,19 @@ std::string NoteName(int n)
     return std::string(kNoteNames[n % 12]) + std::to_string(n / 12 - 1);
 }
 
+// The velocity the step details show: in the roll, the note under the cursor's
+int CursorVel(int t, const Step& st)
+{
+    if(model.view == 1 && model.live && (t == 0 || t == 3))
+    {
+        int n = t == 0 ? model.lane : model.pitch, buf[8], k = NotesOf(t, st, buf);
+        for(int i = 0; i < k; i++)
+            if(buf[i] == n)
+                return NoteVel(t, st, n);
+    }
+    return st.vel;
+}
+
 void DrawStep(float x, float y, int t)
 {
     const Pattern& p = model.steps[t];
@@ -1168,7 +1199,7 @@ void DrawStep(float x, float y, int t)
         flags += flags.empty() ? "TIE" : " TIE";
     const std::string cells[4][2] = {
         {notes, t == 0 ? "LANES" : t == 3 ? "NOTES" : "NOTE"},
-        {on ? std::to_string(st.vel) : "-", "VEL"},
+        {on ? std::to_string(CursorVel(t, st)) : "-", "VEL"},
         {on ? std::to_string(st.gate) + "/8" : "-", "GATE"},
         {on && !flags.empty() ? flags : "-", "FLAGS"},
     };

@@ -333,8 +333,12 @@ bool Set(int id, int v)
     value[id] = (int16_t)v;
     if(id < kGlobal)
         Apply(id / kBlock);
-    if(id == kTrack && value[kPage] > Max(kPage))
-        value[kPage] = (int16_t)Max(kPage);
+    // Each track remembers its page: `page` is the selected track's
+    static int16_t page_of[seq::kTracks] = {};
+    if(id == kPage)
+        page_of[value[kTrack]] = (int16_t)v;
+    if(id == kTrack)
+        value[kPage] = (int16_t)(page_of[v] <= Max(kPage) ? page_of[v] : 0);
     return true;
 }
 

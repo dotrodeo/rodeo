@@ -55,7 +55,13 @@ struct Step
     uint8_t gate  = 4;
     uint8_t flags = 0;
     uint8_t more[kChordMax - 1] = {0, 0}; // the chord track's other notes
+    // A velocity a note, 0 to follow `vel`: on the drum track a lane's (by lane),
+    // on the chord track a note's (0 `note`, then `more`)
+    uint8_t vels[kLanes] = {};
 };
+
+/** The velocity of a step's note i (as StepNotes() lists them), before accent. */
+int NoteVel(int track, const Step& s, int i);
 
 /** The notes a step plays on `track` (lanes as kit notes on the drum track) into
  *  out (8 at most). Returns how many. */
@@ -116,6 +122,9 @@ class Sequencer
      *  track's step has one note, so adding replaces it. Returns 1 added, 0
      *  removed, -1 not added (a chord step has three notes already). */
     int Toggle(int track, int pattern, int step, int value);
+    /** The velocity of the note in cell (step, value), as Toggle()'s; on a mono
+     *  track the step's. Returns false if there's no note there. */
+    bool SetNoteVel(int track, int pattern, int step, int value, int velocity);
     /** The chord track's step as the `chord` shape on `root`. */
     void SetChord(int pattern, int step, int root);
     /** Rotate a pattern's steps (within its length) by one: +1 later, -1 earlier. */

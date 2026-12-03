@@ -229,10 +229,36 @@ void Turn(int e, int steps, bool held, seq::Sequencer& s)
             SayStep(s, t);
             break;
         }
-        case 6: // velocity
+        case 6: // velocity: in the roll the cursor's note's; in the steps all of the step's
         {
             seq::Step st = StepAt(s, t);
-            st.vel       = (uint8_t)Clamp(st.vel + 4 * steps, 1, 127);
+            int       d  = 4 * steps;
+            if(Roll() && t != seq::kBass && t != seq::kLead) // a drum lane, or one note of a chord
+            {
+                int value = t == seq::kDrums ? cur.lane : cur.note[t];
+                int notes[8], n = seq::StepNotes(t, st, notes), now = -1;
+                for(int i = 0; i < n; i++)
+                    if(notes[i] == (t == seq::kDrums ? seq::kKitFirstNote + value : value))
+                        now = seq::NoteVel(t, st, i);
+                if(now < 0)
+                {
+                    snprintf(said, sizeof said, "no note at the cursor");
+                    break;
+                }
+                s.SetNoteVel(t, s.PatternOf(t), cur.step, value, now + d);
+                if(t == seq::kDrums)
+                    snprintf(said, sizeof said, "step %d, lane %d: velocity %d", cur.step + 1, value + 1,
+                             Clamp(now + d, 1, 127));
+                else
+                    snprintf(said, sizeof said, "step %d, %s: velocity %d", cur.step + 1, NoteName(value),
+                             Clamp(now + d, 1, 127));
+                break;
+            }
+            // the whole step: every note's velocity moves by the same
+            st.vel = (uint8_t)Clamp(st.vel + d, 1, 127);
+            for(uint8_t& v : st.vels)
+                if(v)
+                    v = (uint8_t)Clamp(v + d, 1, 127);
             PutStep(s, t, st);
             SayStep(s, t);
             break;

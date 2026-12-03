@@ -635,6 +635,14 @@ function notesOf(t, st) {
   return [st[0]];
 }
 
+// A note's own velocity (firmware/src/seq.h's vels): a drum lane's, or a chord
+// note's; 0 there follows the step's
+function noteVel(t, st, n) {
+  if(t === 0) return st[4 + n] || st[1] || 100;
+  if(t === 3) { const slot = [st[0], st[4], st[5]].indexOf(n); if(slot >= 0) return st[6 + slot] || st[1] || 100; }
+  return st[1] || 100;
+}
+
 function drawRoll(dt) {
   const t = model.track, p = model.steps[t], col = TRACKS[t].color;
   const top = WORLD.y + WORLD.h * squash + 26, bot = H - 16 - 3 * ROLL.strip - 10;
@@ -690,13 +698,13 @@ function drawRoll(dt) {
   // the notes
   for(let i = 0; i < p.len; i++) {
     const st = p.s[i] || [0], f = flash[t][i];
-    const vel = (st[1] || 100) / 127, tie = (st[3] & 2) && t !== 0;
+    const tie = (st[3] & 2) && t !== 0;
     let w = t === 0 ? SEQ.stepW : Math.max(6, (st[2] || 4) / 8 * stepW - SEQ.gap);
     if(tie) w = Math.max(w, stepW + 2);
     for(const n of notesOf(t, st)) {
       if(n < lo || n > hi) continue;
-      const x = stepX(i), y = rowY(n) + 1.5, h = Math.max(3, rh - 3);
-      ctx.fillStyle = tint(t, 0.25 + 0.6 * vel + 0.4 * f); ctx.fillRect(x, y, w, h);
+      const x = stepX(i), y = rowY(n) + 1.5, h = Math.max(3, rh - 3), nv = noteVel(t, st, n) / 127;
+      ctx.fillStyle = tint(t, 0.1 + 0.8 * nv + 0.4 * f); ctx.fillRect(x, y, w, h);
       ctx.beginPath(); ctx.rect(x, y, w, h); stroke(col, 1.5);
       if(st[3] & 1) { ctx.fillStyle = INK; ctx.fillRect(x, y - 3, 6, 2); }
     }
@@ -863,7 +871,7 @@ function drawStep(x, y, t) {
   }
   const cells = [
     [notes, t === 0 ? 'LANES' : t === 3 ? 'NOTES' : 'NOTE'],
-    [on ? String(st[1]) : '-', 'VEL'],
+    [on ? String(cursorVel(t, st)) : '-', 'VEL'],
     [on ? `${st[2]}/8` : '-', 'GATE'],
     [on ? ([st[3] & 1 ? 'ACC' : '', st[3] & 2 && t !== 0 ? 'TIE' : ''].filter(Boolean).join(' ') || '-') : '-', 'FLAGS'],
   ];
@@ -875,6 +883,15 @@ function drawStep(x, y, t) {
 }
 
 // Pot bank 2: each track's level, and its sound moving under it; mutes greyed
+// The velocity the step details show: in the roll, the note under the cursor's
+function cursorVel(t, st) {
+  if(model.view === 1 && model.live && (t === 0 || t === 3)) {
+    const n = t === 0 ? model.lane : model.pitch;
+    if(notesOf(t, st).includes(n)) return noteVel(t, st, n);
+  }
+  return st[1];
+}
+
 function drawMixer(x, y) {
   text('MIX', x, y + 4, 11, DIM, 'left', 700, 2);
   for(let t = 0; t < 4; t++) {

@@ -69,8 +69,10 @@ The screens draw two cycles of it with a dot where it is.
   ties running on; the drum track a row per lane. The world squashes up to give the
   roll the height, and the other tracks shrink to strips. In the roll the encoders are
   an X/Y cursor: **E5 the step, E6 the row** (a note, or a drum lane), **E5's tap puts
-  a note in that cell or takes it out**, E6's tap plays it, E7 and E8 set the step's
-  velocity and gate. V on the screen's keyboard switches the view too.
+  a note in that cell or takes it out**, E6's tap plays it, **E7 sets the velocity of
+  the note under the cursor** (each chord note and drum lane has its own), E8 the
+  step's gate. In the steps view E7 moves every note of the step together.
+- **Each track remembers its page:** E4 changes the selected track's page only. V on the screen's keyboard switches the view too.
 - **Chord steps hold their own notes,** three at most, each added or removed in the
   roll. The chord shape (OSC page) is the quick way in: tapping an empty chord step in
   the steps view, or recording a key, fills in the shape's notes; E6 in the steps view

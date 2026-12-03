@@ -335,7 +335,16 @@ struct Link
                 for(int i = 0; i < STEPS; i++)
                 {
                     const Json& s = j["s"][i];
-                    pt.s[i]       = {s[(size_t)0].Int(), s[1].Int(100), s[2].Int(4), s[3].Int(), {s[4].Int(), s[5].Int()}};
+                    pt.s[i]       = {s[(size_t)0].Int(), s[1].Int(100), s[2].Int(4), s[3].Int(), {0, 0}, {}};
+                    if(t == 3) // two more notes, then the three notes' velocities
+                    {
+                        pt.s[i].more[0] = s[4].Int(), pt.s[i].more[1] = s[5].Int();
+                        for(int k = 0; k < 3; k++)
+                            pt.s[i].vels[k] = s[6 + k].Int();
+                    }
+                    else if(t == 0) // the eight lanes' velocities
+                        for(int k = 0; k < 8; k++)
+                            pt.s[i].vels[k] = s[4 + k].Int();
                 }
             }
         }

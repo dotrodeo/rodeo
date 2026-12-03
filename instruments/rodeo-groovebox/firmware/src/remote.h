@@ -7,8 +7,9 @@
 //
 //   20 pattern     track, pattern                        -> 60 the pattern
 //   21 set step    track, pattern, step, note low 7 bits, note high bit,
-//                  velocity, gate, flags, and on the chord track optionally
-//                  its other two notes                   -> 61 the pattern
+//                  velocity, gate, flags; optionally, on the chord track its
+//                  other two notes and three velocities, on the drum track
+//                  the eight lanes' velocities           -> 61 the pattern
 //   22 pattern op  track, pattern, op, argument: 0 clear, 1 copy to the
 //                  argument, 2 shift earlier, 3 shift later, 4 length
 //                                                        -> 62 the pattern
@@ -23,8 +24,9 @@
 //
 // A pattern is {"t":1,"n":0,"rev":3,"len":16,"s":[[36,100,4,0],[0],...]}: each step
 // note, velocity, gate (eighths of a step), flags (1 accent, 2 tie), or [0] when
-// empty. The drum track's note is the bitmask of its eight lanes; the chord
-// track's steps carry two more notes, 0 for none. The state's `cur`, `lane` and
+// empty. The drum track's note is the bitmask of its eight lanes, and its steps
+// carry the eight lanes' velocities; the chord track's carry two more notes, 0
+// for none, then the three notes' velocities. A velocity of 0 follows the step's. The state's `cur`, `lane` and
 // `pitch` are the panel's cursor: its step, the drum lane, and the note (the
 // piano roll's row) on the selected track.
 //

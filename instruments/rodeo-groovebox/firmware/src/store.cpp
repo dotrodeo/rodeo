@@ -66,8 +66,15 @@ void ReadPattern(char* rest, seq::Sequencer& s)
         tok = strtok_r(nullptr, " ", &save);
         if(!tok)
             break;
-        int n = 0, v = 100, g = 4, f = 0, m0 = 0, m1 = 0;
-        int got = sscanf(tok, "%d:%d:%d:%d:%d:%d", &n, &v, &g, &f, &m0, &m1);
+        int n = 0, v = 100, g = 4, f = 0, m0 = 0, m1 = 0, x[8] = {};
+        int got;
+        if(t == seq::kDrums) // then the lanes' velocities
+            got = sscanf(tok, "%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d", &n, &v, &g, &f, &x[0], &x[1], &x[2], &x[3],
+                         &x[4], &x[5], &x[6], &x[7]);
+        else // the chord track: two more notes, then three velocities
+            got = sscanf(tok, "%d:%d:%d:%d:%d:%d:%d:%d:%d", &n, &v, &g, &f, &m0, &m1, &x[0], &x[1], &x[2]);
+        for(int k = 0; k < seq::kLanes; k++)
+            p.s[i].vels[k] = (uint8_t)(x[k] > 0 && x[k] < 128 ? x[k] : 0);
         if(t == seq::kChords && n > 0 && got <= 4)
         {
             // Before 2026-12-01 a chord step was a root, played as the track's
@@ -114,7 +121,11 @@ bool Save(int slot, const seq::Sequencer& s)
                 if(st.note == 0)
                     add(" 0");
                 else if(t == seq::kChords)
-                    add(" %d:%d:%d:%d:%d:%d", st.note, st.vel, st.gate, st.flags, st.more[0], st.more[1]);
+                    add(" %d:%d:%d:%d:%d:%d:%d:%d:%d", st.note, st.vel, st.gate, st.flags, st.more[0], st.more[1],
+                        st.vels[0], st.vels[1], st.vels[2]);
+                else if(t == seq::kDrums)
+                    add(" %d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d", st.note, st.vel, st.gate, st.flags, st.vels[0],
+                        st.vels[1], st.vels[2], st.vels[3], st.vels[4], st.vels[5], st.vels[6], st.vels[7]);
                 else
                     add(" %d:%d:%d:%d", st.note, st.vel, st.gate, st.flags);
             }

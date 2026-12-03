@@ -62,8 +62,12 @@ void Pattern(rodeo::Host& h, uint8_t reply, int t, int n)
         const seq::Step& s = p.s[i];
         if(s.note == 0)
             w.Add("%s[0]", i ? "," : "");
-        else if(t == seq::kChords)
-            w.Add("%s[%d,%d,%d,%d,%d,%d]", i ? "," : "", s.note, s.vel, s.gate, s.flags, s.more[0], s.more[1]);
+        else if(t == seq::kChords) // and its other two notes, then the three notes' velocities
+            w.Add("%s[%d,%d,%d,%d,%d,%d,%d,%d,%d]", i ? "," : "", s.note, s.vel, s.gate, s.flags, s.more[0],
+                  s.more[1], s.vels[0], s.vels[1], s.vels[2]);
+        else if(t == seq::kDrums) // and the eight lanes' velocities
+            w.Add("%s[%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]", i ? "," : "", s.note, s.vel, s.gate, s.flags,
+                  s.vels[0], s.vels[1], s.vels[2], s.vels[3], s.vels[4], s.vels[5], s.vels[6], s.vels[7]);
         else
             w.Add("%s[%d,%d,%d,%d]", i ? "," : "", s.note, s.vel, s.gate, s.flags);
     }
@@ -136,8 +140,15 @@ struct App : rodeo::HostApp
                     s.vel   = d[5];
                     s.gate  = d[6];
                     s.flags = d[7];
-                    if(len >= 10) // the chord track's other two notes
+                    if(d[0] == seq::kChords && len >= 10) // its other two notes, then velocities
+                    {
                         s.more[0] = d[8], s.more[1] = d[9];
+                        for(int i = 0; i < 3 && 10 + i < (int)len; i++)
+                            s.vels[i] = d[10 + i];
+                    }
+                    if(d[0] == seq::kDrums) // the lanes' velocities
+                        for(int i = 0; i < seq::kLanes && 8 + i < (int)len; i++)
+                            s.vels[i] = d[8 + i];
                     sq->SetStep(d[0], d[1], d[2], s);
                     Pattern(h, reply, d[0], d[1]);
                 }

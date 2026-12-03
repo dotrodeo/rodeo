@@ -266,10 +266,16 @@ void TestToggle()
     Check(S.Toggle(seq::kDrums, 0, 1, 2) == 1 && S.Get(seq::kDrums, 0).s[1].note == 4, "toggle: a drum lane");
     S.Toggle(kChords, 0, 4, 62);
     S.Toggle(kChords, 0, 4, 65);
+    Check(S.SetNoteVel(kChords, 0, 4, 65, 40) && !S.SetNoteVel(kChords, 0, 4, 66, 40),
+          "velocity: one note of a chord, not a note that isn't there");
+    S.SetNoteVel(seq::kDrums, 0, 1, 2, 30);
     S.Play();
     Run(S, 1.2);
     auto ons = Of(Ev::On, kChords);
     Check(ons.size() == 2 && ons[0].note == 62 && ons[1].note == 65, "toggle: a chord step plays its own notes");
+    Check(ons.size() == 2 && ons[0].vel == 100 && ons[1].vel == 40, "velocity: each note of a chord its own");
+    auto dr = Of(Ev::On, seq::kDrums);
+    Check(dr.size() == 1 && dr[0].vel == 30, "velocity: a drum lane its own");
     S.Stop();
     Run(S, 0.01);
     Check(Balanced(), "toggle: every note ends");
