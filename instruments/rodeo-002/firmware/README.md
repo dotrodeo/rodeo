@@ -145,6 +145,6 @@ One message per 10 ms, round-robin across the parameters — MIDI carries about 
 messages a second and a 32-parameter panel would saturate it otherwise. A single moving knob
 therefore sends ~100 values a second, finer than the pots are scanned.
 
-Memory: 8 voices and the chain leave DTCM at ~76%. libDaisy's MIDI handler
+Memory, Rev B build (2026-12-04): DTCM 48%, SRAM 42% of 480 KB, SDRAM 4%. libDaisy's MIDI handler
 (~37 KB, a 256-entry event queue) lives in SDRAM — its DMA buffer is elsewhere,
 and MIDI is far too slow for the slower memory to matter.
