@@ -82,6 +82,22 @@ TEST(Ui, PotTakesControlOnlyAfterItCatchesTheStoredValue)
     EXPECT_NEAR(r.ui.patch().cutoff, 0.3f, 1e-5f);
 }
 
+TEST(Ui, WaitingForPickupFollowsThePotAndTheLayer)
+{
+    Rig r;
+    // Cutoff (pot 4) waits until it crosses its stored value.
+    EXPECT_TRUE(r.ui.WaitingForPickup(4));
+    r.MovePot(4, 0.9f);
+    EXPECT_FALSE(r.ui.WaitingForPickup(4));
+    // Shift points the pot at Filter type, which has not been caught.
+    r.HoldMain(true);
+    r.Tick();
+    EXPECT_TRUE(r.ui.WaitingForPickup(4));
+    r.HoldMain(false);
+    r.Tick();
+    EXPECT_TRUE(r.ui.WaitingForPickup(4)) << "a layer change drops pickup on both";
+}
+
 TEST(Ui, ShiftSwapsTheLayerAndPickupProtectsBothSides)
 {
     Rig r;

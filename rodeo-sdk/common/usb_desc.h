@@ -41,13 +41,14 @@
 // released to the public. A host caches a device's layout by its IDs, so each
 // distinct layout has its own PID and firmwares with the same layout share one:
 //
-//   0x0001  CDC + MIDI                usb_midi_cdc, usb_storage
+//   0x0001  CDC + MIDI                usb_midi_cdc, usb_storage, template
 //   0x0002  stereo audio + CDC + MIDI usb_device (custom)
 //   0x0003  disk mode                 usb_device, usb_storage, rodeo-demo
 //   0x0004  4x4 audio + CDC + MIDI    usb_audio
 //   0x0005  4x4 audio + CDC + MIDI    rodeo-demo (its own, for its name)
 //   0x0006  MIDI                      host
 //   0x0007  4x4 audio + CDC + MIDI    rodeo-groovebox (its own, for its name)
+//   0x0008  CDC + MIDI                rodeo-002 (its own, for its name)
 //
 // Before you ship a product, give it IDs of its own: a pid.codes PID if it is
 // open source (https://pid.codes/howto/), or the USB-IF's vendor ID otherwise.

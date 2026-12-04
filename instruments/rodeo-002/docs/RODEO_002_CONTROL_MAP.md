@@ -3,7 +3,7 @@ title: "rodeo-002 Control Map — Interface Contract"
 tags: [rodeo, rodeo-002, control-map, pinout, ads114s08, encoder-hub, panel]
 status: active
 created: 2026-09-20
-updated: 2026-09-21
+updated: 2026-12-04
 ---
 
 # rodeo-002 Control Map — Interface Contract
@@ -23,6 +23,41 @@ channel convention `ch = chip·12 + AINindex` is the platform's, shared with rod
 >
 > **Channel map revised 2026-09-21 (Derek):** pots split 8 + 8 across both ADC chips for a
 > faster scan. The panel is unchanged; only which motherboard header each pot plugs into moved.
+
+## Rev B panel (2026-12-04, firmware v6.0.0)
+
+On Rev B the controls are satellites on the chain, so there are no ADC channels or hub
+slots to bind. The firmware finds them at boot, **in chain order**
+(`firmware/common/panel_map.h`), and the panel itself is unchanged: the same 4 × 4 pots,
+the same slot column, NAV above MAIN, and every gesture below means what it did.
+
+| Satellite, in chain order | Is |
+|---|---|
+| Pot bank 1, 2, 3, 4 | Rows 1, 2, 3, 4. Pot 1 to 4 on a bank are columns 1 to 4. |
+| Encoder bank 1 | The slot column, top to bottom: CHARACTER, MOVEMENT, TEXTURE, SPACE |
+| The next two encoders | **NAV**, then **MAIN**: encoder bank 2's first two (its last two are spare), or two single encoders |
+
+* **The rule is "every pot, and every encoder, in chain order"**: single pots and single
+  encoders count one each, so one can stand in for part of a bank. Buttons, switches and
+  other boards are skipped and can share the chain. Swapping two cables swaps two rows.
+* **Banks are rows.** A pot bank is a 100 mm strip of four pots on 25 mm centres, so the
+  grid tightens from Rev A's 30 × 35 mm to 25 mm across. Rows at 25 mm too would line the
+  vertical encoder bank up with them, one slot encoder beside each row's chain pot.
+  The physical layout is not decided here; only which bank the firmware treats as which row.
+* **Anything missing does nothing**: a pot that is not on the chain never takes hold, and
+  a satellite plugged in later is found and mapped while playing. Every pot then has to be
+  caught again, the same as after a preset load.
+* **Pots come conditioned from the SDK** (`SatChain::Pot`: smoothed on the Seed, with a dead
+  zone at each end). The Rev A wiring detection below (`panel_pot.h`) was for a harness built
+  reversed, which a satellite with its own ADC cannot have.
+* **LEDs:** a pot bank blinks slowly while any of its knobs is waiting for pickup on the
+  layer SHIFT has chosen. The slot encoders light up while SHIFT is held. MAIN blinks fast
+  while the gesture recorder is armed or recording, and slowly while a loop plays.
+* **MIDI** is on the TRS jack board and on USB-MIDI over the USB-C, both in and out, with the
+  same CC map. A Program Change loads the slot it names.
+
+The sections below are the Rev A map, kept because the panel they describe is the same:
+where they name ADC channels, connectors J3–J29 or the hub, read the table above instead.
 
 ## Surface
 

@@ -26,6 +26,7 @@ FIRMWARES=(
   "rodeo_demo   $ROOT/instruments/rodeo-demo/firmware/src 1"
   "rodeo_phone  $ROOT/instruments/rodeo-phone/firmware/src 0"
   "rodeo_groovebox $ROOT/instruments/rodeo-groovebox/firmware/src 0"
+  "rodeo_002    $ROOT/instruments/rodeo-002/firmware/synth/src 0"
 )
 
 update=0; [ "${1:-}" = --update ] && update=1
