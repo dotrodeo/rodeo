@@ -47,6 +47,7 @@ HEADERS = [
     ('max17048.h', 15),
     ('adc_convert.h', 10),
     ('pot_ui.h', 11),
+    ('pot_condition.h', 17),
     ('rodeo_dsp.h', 12),
     ('rodeo_scope.h', 13),
     ('rodeo_screen.h', 14),

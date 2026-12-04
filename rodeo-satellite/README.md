@@ -27,7 +27,7 @@ host-tested.
 | `src/ladder.*` | done, tested | The encoder bank's four push switches on one ADC pin (and the single encoder's one) |
 | `src/buttons.*` | done, tested | The button bank's four switches on their own pins, debounced, with press counters |
 | `src/lights.*` | done, tested | The button bank's four RGB LEDs: output slots to colours, blink and `IDENTIFY`, and a current cap on chain power |
-| `src/pot.h` | done, tested | 10-bit reading to the POT slot's 0–65535, lightly smoothed |
+| `src/pot.h` | done, tested | 10-bit reading to the POT slot's 0–65535, sent raw: the Seed smooths it (`rodeo-sdk/common/pot_condition.h`) |
 | `src/boards.h` | done | Each board's pins, from its schematic |
 | `firmware/satellite.c` | runs on pot and encoder banks | GPIO, ADC, USART1 on DMA with its pin remap, PRESENT, the LED, commands; on [ch32v003fun](https://github.com/cnlohr/ch32v003fun), a submodule here |
 

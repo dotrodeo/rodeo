@@ -235,7 +235,7 @@ wrap, and the Seed works out what changed from the difference with the last good
 | `KIND` | Name | `D0`, `D1` |
 |---|---|---|
 | `0x00` | `EMPTY` | 0, 0 |
-| `0x01` | `POT` | position, 16-bit unsigned, scaled to 0–65535 whatever the ADC's resolution. The satellite filters it; the Seed applies any further smoothing or hysteresis. |
+| `0x01` | `POT` | position, 16-bit unsigned, scaled to 0–65535 whatever the ADC's resolution. **Raw: the satellite does not filter it.** The Seed does all of the conditioning, smoothing and dead zones (`rodeo-sdk/common/pot_condition.h`), so tuning a knob never means reflashing satellites (decided 2026-12-04; satellite firmware 1.1). |
 | `0x02` | `BUTTON` | `D0` bit 0: pressed now. `D1`: press counter, +1 on each debounced press, wraps at 256. |
 | `0x03` | `ENCODER` | `D0`: position counter in detents, wraps at 256 (the signed difference gives direction). `D1` bit 0: switch pressed now; bits 4–7: switch press counter, wraps at 16. |
 | `0x04` | `SWITCH` | `D0`: position index from 0. `D1`: 0. |

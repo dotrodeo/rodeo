@@ -126,6 +126,13 @@
 //     through RebootToBootloader(), which stops the 4x4 audio and leaves the
 //     bus first. The TinyUSB examples and rodeo-demo dropped their own
 //     reboot code. docs/guides/flashing.mdx.
+//   * The pot pipeline is settled for Rev B (2026-12-04): satellites send raw
+//     readings and the Seed conditions them. pot_condition.h smooths each pot
+//     (one-pole, 10 ms) and gives up a fixed dead zone at each end (2 %), from
+//     rodeo-002's approach; SatChain::Pot() runs every POT slot through it, and
+//     Config::pots / SetPotTuning() tune it with no satellite reflash.
+//     PotRaw() is the reading as sent. Satellite firmware 1.1 stops filtering.
+//     Nothing on the chain learns a pot's travel. 125 host tests.
 //   * Bring-up (2026-10-29 to 2026-11-02): the examples above that waited
 //     for the motherboard have since passed on Rev B. sd_card and usb_storage
 //     2026-10-29, audio_4x4 and usb_audio 2026-10-31 (16-bit by default),

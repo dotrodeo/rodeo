@@ -68,14 +68,18 @@ it finds the break by closing the ring one satellite further at a time, then
 keeps scanning everything before the break so the instrument stays playable,
 and retries the whole ring every two seconds.
 
+`Pot()` is the control value: satellites send raw readings, and the Seed smooths
+them and gives up a small dead zone at each end of travel, so every pot reaches a
+true 0 and 1 with nothing to calibrate ([`pot_condition.h`](/sdk/reference/api/pot-condition/)).
+`Config::pots` sets the smoothing's time constant and the dead zone, and
+`SetPotTuning()` changes them while running; a knob's feel is a Seed firmware
+change, never a satellite reflash. `PotRaw()` is what came over the wire.
+
 Controls are addressed by satellite and slot, in chain order. Mapping a physical
 control to a parameter is the instrument's job, in its own control map — the SDK
 never names a knob.
 
 ## Open
 
-- How pot conditioning splits between satellite and Seed (`planning/REV_B_PLAN.md`,
-  "The pot pipeline"). It decides whether `Pot()` returns a calibrated value or a
-  raw one.
 - What an app sees when the ring breaks mid-performance: last good values held,
   plus a fault it can show.

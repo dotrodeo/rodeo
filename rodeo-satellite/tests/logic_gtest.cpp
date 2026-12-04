@@ -228,13 +228,3 @@ TEST(Pot, ScalesTenBitsToTheFullSixteen)
     EXPECT_EQ(pot_scale10(1023), 65535);
     EXPECT_EQ(pot_scale10(512), 32800);
 }
-
-TEST(Pot, FilterStartsAtTheFirstReadingAndSettles)
-{
-    sat_pot_filter f = {0};
-    EXPECT_EQ(pot_filter(&f, 40000, 2), 40000);
-    uint16_t y = 0;
-    for(int i = 0; i < 60; i++)
-        y = pot_filter(&f, 20000, 2);
-    EXPECT_NEAR(y, 20000, 1);
-}

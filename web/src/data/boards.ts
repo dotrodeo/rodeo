@@ -164,21 +164,21 @@ export const boards: Board[] = [
       'The host board. A Daisy Seed, two codecs, ten general-purpose I/O connectors and the satellite chain.',
     body: 'The motherboard has one job: carry the Daisy, the audio, and the connectors everything else plugs into. There are no converters on it: those pins drive a second codec instead, and high-resolution analog moved to an optional expander board. Controls no longer compete for motherboard channels, because the satellite chain grows by adding satellites. It also carries the battery, its charger and a fuel gauge, so the instrument charges over USB-C and runs off the desk.',
     specs: [
-      { label: 'audio', value: '4 in / 4 out, both codecs in one callback', evidence: `${PLAN}:316` },
+      { label: 'audio', value: '4 in / 4 out, both codecs in one callback', evidence: `${PLAN}:336` },
       { label: 'general-purpose I/O', value: '10 connectors, 8 analog-capable', evidence: `${R}:90` },
       { label: 'control growth', value: 'satellite chain on USART3', evidence: `${R}:140` },
       { label: 'I²C', value: '4 taps, pull-ups on board', evidence: `${R}:255` },
-      { label: 'storage', value: 'internal SD — 1.24 MB/s read, measured', evidence: `${PLAN}:321` },
-      { label: 'USB', value: 'audio, MIDI, serial and disk mode, all on the USB-C', evidence: `${PLAN}:322-324` },
+      { label: 'storage', value: 'internal SD — 1.24 MB/s read, measured', evidence: `${PLAN}:341` },
+      { label: 'USB', value: 'audio, MIDI, serial and disk mode, all on the USB-C', evidence: `${PLAN}:342-344` },
       { label: 'MIDI', value: 'on a daughterboard', evidence: `${R}:443` },
       { label: 'power', value: '1S Li-ion, charger and fuel gauge', evidence: `${R}:478-487` },
-      { label: 'expansion', value: 'SPI header, looped byte-exact to 6.2 Mbit/s', evidence: `${PLAN}:325` },
+      { label: 'expansion', value: 'SPI header, looped byte-exact to 6.2 Mbit/s', evidence: `${PLAN}:345` },
     ],
     caveats: [
       {
         status: 'shipped',
         text: 'It boots. The Seed came up on this board on 2026-10-28, and nine of the eleven bring-up tests have passed on it since: both codecs, MIDI, the I/O connectors, the satellite chain, the SD card, USB-MIDI, disk mode, USB audio and the SPI header. Only the OLED test has not been run.',
-        evidence: `${PLAN}:315-325`,
+        evidence: `${PLAN}:335-345`,
       },
       {
         status: 'planned',
@@ -224,7 +224,7 @@ export const boards: Board[] = [
       {
         status: 'shipped',
         text: 'It works. Discovered by kind, all four pots read, its LED driven from the Seed, and it recovered from being unplugged mid-scan. In a ring with the encoder bank: about 24,600 scans in two minutes with none bad.',
-        evidence: `${PLAN}:319`,
+        evidence: `${PLAN}:339`,
       },
     ],
   },
@@ -254,7 +254,7 @@ export const boards: Board[] = [
       {
         status: 'shipped',
         text: 'It works. All four encoders turned both ways and pressed, the resistor ladder reading every switch, in a two-satellite ring with the pot bank at 250 scans a second.',
-        evidence: `${PLAN}:319`,
+        evidence: `${PLAN}:339`,
       },
     ],
   },
@@ -437,7 +437,7 @@ export const boards: Board[] = [
       {
         status: 'shipped',
         text: 'All eight channels passed through it on 2026-10-31 — a different tone out of each output, each input naming whose tone it heard.',
-        evidence: `${PLAN}:316`,
+        evidence: `${PLAN}:336`,
       },
     ],
   },
@@ -465,7 +465,7 @@ export const boards: Board[] = [
       {
         status: 'shipped',
         text: 'Notes, control changes and SysEx all came back in order through a TRS loop on 2026-10-29.',
-        evidence: `${PLAN}:317`,
+        evidence: `${PLAN}:337`,
       },
     ],
   },
@@ -490,7 +490,7 @@ export const boards: Board[] = [
       {
         label: 'proven',
         value: 'ran an iPhone’s USB-C on the phone’s power alone',
-        evidence: `${PLAN}:324`,
+        evidence: `${PLAN}:344`,
       },
       { label: 'outline', value: '40 × 20 mm on the rear rail', evidence: 'hardware/rodeo-power-usbc/README.md:8-10' },
     ],
@@ -498,7 +498,7 @@ export const boards: Board[] = [
       {
         status: 'shipped',
         text: 'Every hour of bring-up since 2026-10-28 has run through this board, and the USB data lines it exists for work: the Rodeo enumerates on the panel USB-C, and MIDI, serial, disk mode and 4×4 audio all go through it. On 2026-11-02 it did all that off an iPhone — no battery fitted, the phone powering the Seed, both codecs, two satellites and the SD card, with GarageBand opening all four channels each way.',
-        evidence: `${PLAN}:322-327`,
+        evidence: `${PLAN}:342-347`,
       },
     ],
   },
@@ -526,7 +526,7 @@ export const boards: Board[] = [
       {
         status: 'built',
         text: 'It came back from JLC with the rest of the run and is on the bench. Bring-up has been done with the USB-C board, so nothing on this one — the barrel jack, the switchover, the auxiliary 5 V — has been powered up or measured yet.',
-        evidence: `${PLAN}:327`,
+        evidence: `${PLAN}:347`,
       },
     ],
   },
@@ -554,7 +554,7 @@ export const boards: Board[] = [
       {
         status: 'built',
         text: 'Made in the same run and on the bench. Its test is part of the power bring-up — that switching off cuts everything whether or not something is plugged in — and that has not been run on it yet.',
-        evidence: `${PLAN}:352`,
+        evidence: `${PLAN}:372`,
       },
     ],
   },

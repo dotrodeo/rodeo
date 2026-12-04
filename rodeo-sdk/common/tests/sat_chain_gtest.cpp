@@ -190,6 +190,43 @@ TEST(SatChain, ReadsPotsEncodersAndButtons)
     EXPECT_EQ(b.chain.Pot(5, 0), 0.0f); // no such satellite: harmless
 }
 
+TEST(SatChain, ConditionsPotsOnTheSeed)
+{
+    // Satellites send raw readings; Pot() is smoothed with a dead zone at each
+    // end (pot_condition.h), PotRaw() is what came over the wire.
+    Bench b;
+    b.ring.sats = {Sat(SAT_KIND_POT_BANK_4)};
+    b.ring.sats[0].inputs[0] = sat_pot(13107);  // 0.2
+    b.ring.sats[0].inputs[1] = sat_pot(262);    // 0.004: a pot bank's bottom stop
+    b.ring.sats[0].inputs[2] = sat_pot(65535);  // the top stop
+    b.RunUntil(100000);
+
+    const float dz = SatChain::Config().pots.dead_zone;
+    EXPECT_NEAR(b.chain.Pot(0, 0), rodeo::PotDeadZone(0.2f, dz), 0.001f); // found where it is
+    EXPECT_EQ(b.chain.Pot(0, 1), 0.f); // a true 0 at the stop
+    EXPECT_EQ(b.chain.Pot(0, 2), 1.f); // and a true 1
+    EXPECT_NEAR(b.chain.PotRaw(0, 1), 0.004f, 0.0001f);
+
+    // A fast turn: the raw reading jumps at once, the control value follows.
+    b.ring.sats[0].inputs[0] = sat_pot(52428); // 0.8
+    b.RunFor(4000);
+    EXPECT_NEAR(b.chain.PotRaw(0, 0), 0.8f, 0.001f);
+    EXPECT_LT(b.chain.Pot(0, 0), 0.75f);
+    EXPECT_GT(b.chain.Pot(0, 0), 0.2f);
+    b.RunFor(80000);
+    EXPECT_NEAR(b.chain.Pot(0, 0), rodeo::PotDeadZone(0.8f, dz), 0.002f);
+
+    // Tuned while running, with no reflash of the satellite.
+    rodeo::PotTuning t;
+    t.smoothing_ms = 0.f;
+    t.dead_zone    = 0.f;
+    b.chain.SetPotTuning(t);
+    b.ring.sats[0].inputs[0] = sat_pot(32768);
+    b.RunFor(4000);
+    EXPECT_NEAR(b.chain.Pot(0, 0), 0.5f, 0.001f);
+    EXPECT_NEAR(b.chain.Pot(0, 1), 0.004f, 0.0001f); // no dead zone now
+}
+
 TEST(SatChain, SendsEachSatelliteItsLed)
 {
     Bench b;

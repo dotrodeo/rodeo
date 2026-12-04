@@ -59,6 +59,7 @@ struct Config
 - `uint32_t power_wait_us = SAT_FIRST_DISCOVER_MS * 1000u`
 - `uint32_t retry_period_us = 2000000u` — how often a broken ring is retried whole
 - `uint8_t fw_major = 1` — the satellite firmware major this build speaks
+- `PotTuning pots` — how POT slots are conditioned (pot_condition.h)
 
 ### SatChain::State
 
@@ -176,7 +177,33 @@ The slot as last received with a good CRC.
 float Pot(int i, int s) const;
 ```
 
-A POT slot's position, 0..1.
+A POT slot's control value, 0..1: the satellite's raw reading, smoothed
+and with a dead zone at each end (pot_condition.h), so every pot reaches
+a true 0 and 1. Satellites send raw readings; this is the one place a
+knob's feel is tuned.
+
+### SatChain::PotRaw
+
+```cpp
+float PotRaw(int i, int s) const;
+```
+
+A POT slot's raw reading, 0..1, as the satellite sent it. Diagnostic.
+
+### SatChain::SetPotTuning
+
+```cpp
+void SetPotTuning(const PotTuning& t);
+```
+
+Change how pots are conditioned, while running. Takes effect from the
+next scan; no pot jumps.
+
+### SatChain::GetPotTuning
+
+```cpp
+const PotTuning& GetPotTuning() const;
+```
 
 ### SatChain::EncoderSteps
 
