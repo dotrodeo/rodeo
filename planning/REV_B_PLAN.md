@@ -293,17 +293,37 @@ DWC2 core for 588-byte isochronous packets each way; Linux, which nobody has tri
 
 ## The pot pipeline (the 1.0 blocker)
 
-`v0.1.0` named it and it still stands: the SDK's `GetNorm` learns a pot's travel, which
-rodeo-002 abandoned on hardware for fixed per-wiring ranges with a dead zone
+`v0.1.0` named it: the SDK's `GetNorm` learns a pot's travel, which rodeo-002
+abandoned on hardware for fixed per-wiring ranges with a dead zone
 (`instruments/rodeo-002/firmware/common/panel_pot.h`). Rev B moves most pots onto
-satellites, so the rewrite is the moment to settle it once:
+satellites, so the rewrite was the moment to settle it once.
 
-* **Proposal:** satellites send raw readings; the Seed conditions them with rodeo-002's
-  fixed-range-plus-dead-zone approach, moved into the SDK as a pure, host-tested header.
-  Learned travel is dropped. The same conditioning serves pots on the I/O connectors.
-* Open: whether satellites smooth or deadband before sending (less traffic, less
-  Seed-side work) or send everything raw (one place to tune). Decide once a pot bank is
-  on the bench.
+**Decided 2026-12-04 (Derek): smoothing lives on the Seed.** Satellites send raw
+readings, and the Seed does all of the conditioning, so a knob's feel is tuned with
+one Seed flash over USB-C instead of reflashing every satellite through a
+programmer. It also leaves one place to look when a knob misbehaves.
+
+* **Satellites:** firmware 1.1 sends each pot's 10-bit reading, scaled to 0–65535,
+  with no filtering (`rodeo-satellite/src/pot.h`). 1.0 smoothed it lightly; a 1.0
+  satellite still works, just with a little extra lag on the Seed's side. Contract
+  §3.1 says so.
+* **Seed:** `rodeo-sdk/common/pot_condition.h`, pure and host-tested. A one-pole
+  smoother (10 ms by default, about two and a half scans), then rodeo-002's fixed
+  range with a dead zone at each end (2 % by default), so every pot reaches a true
+  0 and 1 with nothing to calibrate. `SatChain::Pot()` runs every POT slot through
+  it on each good scan; `PotRaw()` is what came over the wire. `Config::pots` sets
+  both values and `SetPotTuning()` changes them while running.
+* **Learned travel is dropped** for Rev B: nothing on the chain learns. `PotSpan`
+  and `GetNorm` remain only in the Rev A `RodeoAdc`, which isn't ported.
+* **Not carried over:** rodeo-002's supply-swap detection, which tolerates that
+  instrument's reversed harness and isn't a property of the platform. A Rev B
+  satellite reads its own pot rail to rail (a pot bank swept 4–1000 ‰ on
+  2026-11-02), so one fixed range fits every pot.
+* **Hysteresis stays with the instrument** (`pot_ui.h`, or a takeover threshold),
+  as does pickup after a preset.
+* The same header serves pots on the I/O connectors; nothing reads one yet.
+* **Still to do on the bench:** flash the satellites with 1.1 and tune the two
+  defaults by feel with a pot bank on the chain.
 
 ## Milestone 1: bring-up
 

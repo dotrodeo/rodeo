@@ -49,7 +49,7 @@
 #pragma GCC diagnostic pop
 
 #define FW_MAJOR 1
-#define FW_MINOR 0
+#define FW_MINOR 1 // 1: pots sent raw, the Seed smooths (2026-12-04)
 
 #define TICKS_US DELAY_US_TIME // SysTick ticks per microsecond
 #define TICKS_MS DELAY_MS_TIME
@@ -225,7 +225,6 @@ static sat_slot   inputs[4]; // read by the interrupt as each frame's header com
 static uint8_t    n_inputs;
 static bool       fault; // the kind couldn't be read, or isn't supported here
 
-static sat_pot_filter pot_filt[4];
 static sat_quad       enc[4];
 static uint8_t        n_enc; // encoders on this board
 static sat_ladder     ladder;
@@ -377,7 +376,7 @@ static void adc_service(void)
     uint16_t raw = adc_result();
     adc_busy     = false;
     if(st.me.kind == SAT_KIND_POT || st.me.kind == SAT_KIND_POT_BANK_4)
-        set_input(adc_i, sat_pot(pot_filter(&pot_filt[adc_i], pot_scale10(raw), 2)));
+        set_input(adc_i, sat_pot(pot_scale10(raw))); // raw: the Seed conditions it
     else if(st.me.kind == SAT_KIND_ENCODER || st.me.kind == SAT_KIND_ENC_BANK_4)
         ladder_update(&ladder, raw);
     else if(st.me.kind == SAT_KIND_BUTTON_BANK_4)

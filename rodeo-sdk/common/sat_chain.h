@@ -29,6 +29,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "pot_condition.h"
 #include "sat_frame.h"
 
 namespace rodeo
@@ -44,6 +45,7 @@ class SatChain
         uint32_t power_wait_us   = SAT_FIRST_DISCOVER_MS * 1000u;
         uint32_t retry_period_us = 2000000u; // how often a broken ring is retried whole
         uint8_t  fw_major        = 1;        // the satellite firmware major this build speaks
+        PotTuning pots;                      // how POT slots are conditioned (pot_condition.h)
     };
 
     enum class State : uint8_t
@@ -99,8 +101,19 @@ class SatChain
     /** The slot as last received with a good CRC. */
     sat_slot Input(int i, int s) const;
 
-    /** A POT slot's position, 0..1. */
+    /** A POT slot's control value, 0..1: the satellite's raw reading, smoothed
+     *  and with a dead zone at each end (pot_condition.h), so every pot reaches
+     *  a true 0 and 1. Satellites send raw readings; this is the one place a
+     *  knob's feel is tuned. */
     float Pot(int i, int s) const;
+
+    /** A POT slot's raw reading, 0..1, as the satellite sent it. Diagnostic. */
+    float PotRaw(int i, int s) const;
+
+    /** Change how pots are conditioned, while running. Takes effect from the
+     *  next scan; no pot jumps. */
+    void SetPotTuning(const PotTuning& t);
+    const PotTuning& GetPotTuning() const { return cfg_.pots; }
 
     /** Encoder detents since the last call, + or -. */
     int EncoderSteps(int i, int s);
@@ -161,6 +174,8 @@ class SatChain
     sat_slot in_[SAT_MAX_SLOTS];       // last good input per slot
     uint8_t  read_counter_[SAT_MAX_SLOTS]; // what EncoderSteps/Presses last handed out
     uint8_t  read_presses_[SAT_MAX_SLOTS];
+    PotConditioner pot_[SAT_MAX_SLOTS]; // per POT slot, fed on every good scan
+    float          pot_weight_ = 1.f;   // each scan's smoothing weight, from cfg_.pots
     uint8_t  led_[kMaxSatellites][2];
     uint16_t rgb_[kMaxSatellites][4]; // RGB565, where rgb_set_ says so
     uint8_t  rgb_set_[kMaxSatellites]; // bit s: slot s has a colour

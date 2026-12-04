@@ -1,0 +1,126 @@
+---
+title: pot_condition.h
+description: "Rodeo pot conditioning: a raw pot reading in, a control value out."
+sidebar:
+  order: 17
+editUrl: https://github.com/dotrodeo/rodeo/edit/main/rodeo-sdk/common/pot_condition.h
+---
+
+{/* Generated from rodeo-sdk/common/pot_condition.h by rodeo-sdk/tools/docs/gen_reference.py. Do not edit:
+    change the header's comments and run `make docs` in rodeo-sdk/. */}
+
+:::note[Generated from the header]
+This page is [`rodeo-sdk/common/pot_condition.h`](https://github.com/dotrodeo/rodeo/blob/main/rodeo-sdk/common/pot_condition.h) — its comments and declarations.
+To change it, change the header.
+:::
+
+Pure and host-tested, like pot_ui.h: no libDaisy, no clock, no hardware. The
+chain driver runs every POT slot through it (SatChain::Pot), and anything else
+that reads a knob, such as a pot on an I/O connector, can run its readings
+through the same thing.
+
+WHERE IT RUNS, AND WHY HERE. Satellites send raw readings and the Seed does
+all of the conditioning (decided 2026-12-04, planning/REV_B_PLAN.md, "The pot
+pipeline"). Tuning the feel of a knob is then a Seed firmware change: one
+flash over USB-C, rather than reflashing every satellite through a
+programmer. It also means one place to look when a knob misbehaves.
+
+WHAT IT DOES, in order:
+
+1. Smooths: a one-pole lowpass, updated once per reading (once a SCAN on the chain, every 4 ms). The first reading is taken as-is, so a pot doesn't sweep up from 0 when a satellite is found.
+2. Gives up a dead zone at each end of travel: a FIXED range, not a learned one. Every pot reaches a true 0 and 1 on its first turn, with nothing to calibrate and no state that can go bad. This is rodeo-002's approach (instruments/rodeo-002/firmware/common/panel_pot.h), which replaced learning each pot's travel after that failed on hardware: a learned bottom is only as good as the worst sample ever taken. Derek: "I'd rather have a little dead zone and have access to the full value range than have perfectly calibrated pots."
+
+Smoothing comes first on purpose: a one-pole only approaches its target, so
+without the dead zone after it a knob at its stop would read 0.999 for ever.
+
+What it does NOT do: hysteresis or pickup. Whether a small move counts is the
+instrument's business (pot_ui.h's KnobWatch, or a takeover threshold), as is
+what a preset does to a pot that isn't where its parameter is.
+
+Not carried over from rodeo-002: its supply-swap detection, which tolerates
+one instrument's reversed harness and is not a property of the platform. A
+Rev B satellite reads its own pot ratiometrically, rail to rail (a pot bank
+swept 4..1000 per mille on 2026-11-02), so one fixed range fits every pot.
+
+## PotTuning
+
+```cpp
+struct PotTuning
+```
+
+**Members**
+
+- `float smoothing_ms = 10.f` — The smoothing's time constant. 0 turns smoothing off. 10 ms is about two and a half scans: enough to calm a 10-bit ADC's last bit or two, and too short to feel.
+- `float dead_zone = 0.02f` — Travel given up at each end, as a fraction of the whole. 0.02 clears a pot bank's measured 0.4 % at the bottom with room for a worn pot, and costs about 6 degrees at each stop of a 300-degree pot.
+
+## PotSmoothingWeight
+
+```cpp
+inline float PotSmoothingWeight(const PotTuning& t, uint32_t period_us);
+```
+
+The weight each new reading gets, for readings `period_us` apart.
+
+## PotDeadZone
+
+```cpp
+inline float PotDeadZone(float x, float dead_zone);
+```
+
+Map 0..1 across the dead zones: x &lt;= dead_zone is 0, x &gt;= 1 - dead_zone is 1.
+
+## PotConditioner
+
+```cpp
+class PotConditioner
+```
+
+One pot's conditioning state.
+
+### PotConditioner::Reset
+
+```cpp
+void Reset();
+```
+
+Forget the pot: the next reading is taken as-is. For a satellite that
+has just been found, or a pot that has been swapped.
+
+### PotConditioner::Update
+
+```cpp
+float Update(float raw, float weight, float dead_zone);
+```
+
+Feed a raw reading, 0..1, and the weight from PotSmoothingWeight().
+Returns the control value, 0..1.
+
+### PotConditioner::Value
+
+```cpp
+float Value() const;
+```
+
+The last control value, 0..1.
+
+### PotConditioner::Raw
+
+```cpp
+float Raw() const;
+```
+
+The last raw reading, 0..1: what the satellite sent.
+
+### PotConditioner::Smoothed
+
+```cpp
+float Smoothed() const;
+```
+
+The smoothed reading, before the dead zone.
+
+### PotConditioner::Seeded
+
+```cpp
+bool Seeded() const;
+```

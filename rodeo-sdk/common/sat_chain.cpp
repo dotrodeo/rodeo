@@ -30,7 +30,17 @@ void SatChain::Init(const Config& cfg, uint32_t now_us)
             rgb_[i][s] = 0;
     }
     for(int k = 0; k < kMaxSatellites; k++)
+    {
         in_[k] = sat_slot_make(SAT_IN_EMPTY, 0, 0);
+        pot_[k].Reset();
+    }
+    pot_weight_ = PotSmoothingWeight(cfg_.pots, cfg_.scan_period_us);
+}
+
+void SatChain::SetPotTuning(const PotTuning& t)
+{
+    cfg_.pots   = t;
+    pot_weight_ = PotSmoothingWeight(cfg_.pots, cfg_.scan_period_us);
 }
 
 bool SatChain::Changed()
@@ -244,8 +254,11 @@ void SatChain::Reply(const uint8_t* rx, size_t len, uint32_t now_us)
                     // First word from this slot: nothing has moved yet.
                     read_counter_[k] = s.d0;
                     read_presses_[k] = s.kind == SAT_IN_ENCODER ? static_cast<uint8_t>(s.d1 >> 4) : s.d1;
+                    pot_[k].Reset(); // a pot starts where it is, not from 0
                 }
                 in_[k] = s;
+                if(s.kind == SAT_IN_POT)
+                    pot_[k].Update(sat_pot_position(s) / 65535.0f, pot_weight_, cfg_.pots.dead_zone);
             }
             return;
         }
@@ -339,6 +352,12 @@ sat_slot SatChain::Input(int i, int s) const
 }
 
 float SatChain::Pot(int i, int s) const
+{
+    int k = Slot(i, s);
+    return k >= 0 && in_[k].kind == SAT_IN_POT ? pot_[k].Value() : 0.0f;
+}
+
+float SatChain::PotRaw(int i, int s) const
 {
     sat_slot x = Input(i, s);
     return x.kind == SAT_IN_POT ? sat_pot_position(x) / 65535.0f : 0.0f;
