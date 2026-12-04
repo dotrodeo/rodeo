@@ -46,7 +46,6 @@ rodeo-sdk/
     version.h            # SDK version + RODEO_SDK_AT_LEAST(); the real changelog
     rodeo.mk             # shared build rules; every app/example includes this
     ads114s08.{h,cpp}    # per-chip ADS114S08 SPI ADC driver
-    rodeo_adc.{h,cpp}    # the prototype's two-chip scanner: NOT YET PORTED to Rev B
     adc_convert.h        # pure value pipeline + PotSpan knob-travel calibration
     oled_ssd130x_bulk.{h,cpp} # faster SSD130x I2C transport (page-at-a-time + yield hook)
     pot_ui.h             # pure panel logic: stepped pots, "which knob is moving"
@@ -55,7 +54,7 @@ rodeo-sdk/
     rodeo_screen.h       # 128x64 screen primitives: title bar, list rows, scroll bar
     tests/               # host-side GoogleTest: the pure-logic headers and board.h
   host-js/           # the host protocol's computer side in TypeScript (@dotrodeo/rodeo-host)
-  template/          # copy-to-start skeleton for a new Rodeo app (blinks the Seed's LED)
+  template/          # copy-to-start skeleton for a new Rodeo app (USB-MIDI + serial, blinks the Seed's LED)
   examples/
     blink_power/       # Rev B 01: boots on the motherboard; the cell from the fuel gauge
     audio_4x4/         # Rev B 02: all eight audio channels, a tone out and a meter in on each

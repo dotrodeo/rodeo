@@ -52,7 +52,8 @@
 // Still Rev A only: board.h is the Rev A motherboard's pin map, and RodeoAdc
 // scans its two on-board ADS114S08s. 56 host tests, unchanged.
 //
-// Unreleased, towards v0.3.0 (the first Rev B release):
+// v0.3.0, the first Rev B release (not yet tagged; the SDK reports 0.3.0 from
+// 2026-12-04, so an app can require the Rev B SDK):
 //
 //   * board.h is the Rev B pin map (2026-10-19): the satellite chain, the
 //     second codec, SD, SPI to the expansion header, USB, and the ten I/O
@@ -61,6 +62,8 @@
 //   * Removed with the Rev A map: examples 01-10, encoder_hub.*,
 //     rodeo_encoders.*, status_led.h. They stay in rev-a/rodeo-sdk/.
 //   * RodeoAdc is not yet ported (its chip-selects are SAI2 pins on Rev B).
+//     Removed 2026-12-04 (rodeo_adc.*): it stays in rev-a/rodeo-sdk/, and the
+//     expansion header's ADS114S08 will get a scanner of its own.
 //   * sat_frame.h: the satellite chain's wire format (2026-10-19), plain C so
 //     the satellite firmware includes it too. Host tests play both ends, down
 //     to a simulated ring; 78 host tests in all.
@@ -131,15 +134,18 @@
 //     2026-10-29, audio_4x4 and usb_audio 2026-10-31 (16-bit by default),
 //     io_connectors 2026-11-01, sat_chain with satellites 2026-11-02.
 //     planning/REV_B_PLAN.md, Milestone 1, has each result.
+//   * The template has USB (2026-12-04): USB-MIDI and a serial port on the
+//     USB-C, so `make flash` reaches a new app with no power-cycle, and the
+//     app has MIDI from the start.
 
 #pragma once
 
 namespace rodeo
 {
 constexpr int  kSdkVersionMajor = 0;
-constexpr int  kSdkVersionMinor = 2;
+constexpr int  kSdkVersionMinor = 3;
 constexpr int  kSdkVersionPatch = 0;
-constexpr char kSdkVersionString[] = "0.2.0";
+constexpr char kSdkVersionString[] = "0.3.0";
 
 } // namespace rodeo
 
