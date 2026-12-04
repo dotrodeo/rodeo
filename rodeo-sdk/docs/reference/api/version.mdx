@@ -60,11 +60,12 @@ so rodeo-001 and rodeo-002 have a fixed SDK to build against. Since v0.1.0:
 Still Rev A only: board.h is the Rev A motherboard's pin map, and RodeoAdc
 scans its two on-board ADS114S08s. 56 host tests, unchanged.
 
-Unreleased, towards v0.3.0 (the first Rev B release):
+v0.3.0, the first Rev B release (not yet tagged; the SDK reports 0.3.0 from
+2026-12-04, so an app can require the Rev B SDK):
 
 - board.h is the Rev B pin map (2026-10-19): the satellite chain, the second codec, SD, SPI to the expansion header, USB, and the ten I/O connectors by silkscreen. board_daisy.h converts its pins for libDaisy. Host tests check it against libDaisy's own pin table.
 - Removed with the Rev A map: examples 01-10, encoder_hub.*, rodeo_encoders.*, status_led.h. They stay in rev-a/rodeo-sdk/.
-- RodeoAdc is not yet ported (its chip-selects are SAI2 pins on Rev B).
+- RodeoAdc is not yet ported (its chip-selects are SAI2 pins on Rev B). Removed 2026-12-04 (rodeo_adc.*): it stays in rev-a/rodeo-sdk/, and the expansion header's ADS114S08 will get a scanner of its own.
 - sat_frame.h: the satellite chain's wire format (2026-10-19), plain C so the satellite firmware includes it too. Host tests play both ends, down to a simulated ring; 78 host tests in all.
 - sat_chain.h / sat_chain_port.h: the Seed's chain driver (2026-10-19). The engine is pure and host-tested against a simulated ring (discovery, scanning, breaks found and repaired); the port is USART3 on DMA1_Stream7 and DMA2_Stream5. examples/sat_chain runs it on a bare Seed: as a loop-back on a Seed 2 it scanned at 250/s with none bad, and found and recovered from a pulled wire. Not yet run with satellites. 90 host tests.
 - io_plan.h / io.h: the ten I/O connectors (2026-10-19): digital in/out, analog in on the Seed's ADC, CV out on its DAC, the configuration checked before any pin is touched. examples/io_connectors self-tests on a bare Seed 2 with two jumpers: DAC read back within 0.1 %, digital loop passes. 95 host tests.
@@ -77,6 +78,7 @@ Unreleased, towards v0.3.0 (the first Rev B release):
 - usb_desc.h / usb_desc.c: every firmware's USB descriptors (2026-11-12). A firmware's tusb_config.h names a layout (MIDI; CDC + MIDI; 4x4 audio + CDC + MIDI; or its own) and its identity (vendor and product IDs, names); tinyusb.mk builds the descriptors from them. Every layout has MIDI, so the host protocol reaches every firmware; a missing ID or MIDI stops the build. usb_uac1.h is the 4x4 audio function, once. The examples and rodeo-demo moved onto it with their descriptors byte-for-byte unchanged.
 - One way to flash every firmware (2026-11-29, dotrodeo/rodeo#1): `make flash` (common/rodeo.mk, tools/flash.sh) builds, gets the board into the bootloader, flashes over the USB-C, checks it came back and runs the firmware's FLASH_TEST, and says when to power-cycle. rodeo::UsbTask() replaces tud_task(): it reconnects when no computer has configured the device for 5 s (a Mac sometimes missed the board arriving, bootloader and firmware alike), and takes 'B' alone on the serial port; HostUsbTask takes the host protocol's dfu. Both reboot through RebootToBootloader(), which stops the 4x4 audio and leaves the bus first. The TinyUSB examples and rodeo-demo dropped their own reboot code. docs/guides/flashing.mdx.
 - Bring-up (2026-10-29 to 2026-11-02): the examples above that waited for the motherboard have since passed on Rev B. sd_card and usb_storage 2026-10-29, audio_4x4 and usb_audio 2026-10-31 (16-bit by default), io_connectors 2026-11-01, sat_chain with satellites 2026-11-02. planning/REV_B_PLAN.md, Milestone 1, has each result.
+- The template has USB (2026-12-04): USB-MIDI and a serial port on the USB-C, so `make flash` reaches a new app with no power-cycle, and the app has MIDI from the start.
 
 ## RODEO_SDK_VERSION_NUM
 
@@ -118,7 +120,7 @@ constexpr int kSdkVersionMajor = 0;
 ## kSdkVersionMinor
 
 ```cpp
-constexpr int kSdkVersionMinor = 2;
+constexpr int kSdkVersionMinor = 3;
 ```
 
 ## kSdkVersionPatch
@@ -130,5 +132,5 @@ constexpr int kSdkVersionPatch = 0;
 ## kSdkVersionString
 
 ```cpp
-constexpr char kSdkVersionString[] = "0.2.0";
+constexpr char kSdkVersionString[] = "0.3.0";
 ```
