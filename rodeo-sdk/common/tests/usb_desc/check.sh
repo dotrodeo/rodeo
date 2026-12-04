@@ -18,6 +18,7 @@ CC=${CC:-clang}
 FIRMWARES=(
   "host         $SDK/examples/host/src                0"
   "usb_midi_cdc $SDK/examples/usb_midi_cdc/src        0"
+  "template     $SDK/template/src                     0"
   "usb_storage  $SDK/examples/usb_storage/src         1"
   "usb_device   $SDK/examples/usb_device/src          1"
   "usb_audio    $SDK/examples/usb_audio/src           0"

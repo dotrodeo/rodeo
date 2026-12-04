@@ -22,11 +22,20 @@ looks for the SDK in the wrong place.
 ## The Makefile
 
 ```make title="examples/10_my_app/Makefile"
-TARGET = my_app
-CPP_SOURCES = src/main.cpp
+TARGET       = my_app
+CPP_SOURCES  = src/main.cpp
+RODEO_USB   ?= hs
+TUSB_CLASSES = cdc/cdc_device.c midi/midi_device.c
 
+include ../../common/tinyusb.mk
 include ../../common/rodeo.mk
 ```
+
+The template has USB: MIDI and a serial port, on the motherboard's USB-C
+(`RODEO_USB=hs`; `make RODEO_USB=fs` puts it on a bare Seed's micro-USB).
+`src/tusb_config.h` is what the computer sees. Its vendor and product IDs are
+pid.codes test IDs, for development only: give an app you ship IDs of its own, and
+its own name in `RODEO_USB_PRODUCT`.
 
 ## The pin map
 
@@ -44,35 +53,61 @@ GPIO gate;
 gate.Init(board::ToDaisy(board::kIo[board::kIoD1].pin), GPIO::Mode::INPUT);
 ```
 
-The whole map is on [The board and its pin map](/sdk/guides/board/). The blink
-below needs none of it: it only uses the Seed's own LED.
+The whole map is on [The board and its pin map](/sdk/guides/board/). The template's
+`main` needs none of it: it brings up USB and blinks the Seed's own LED.
 
 ```cpp title="src/main.cpp"
 #include "daisy_seed.h"
 #include "board.h"
+#include "tusb.h"
+#include "usb_port.h"
 
 using namespace daisy;
 
 DaisySeed hw;
 
-int main(void) {
+int main(void)
+{
     hw.Init();
-    while (1) {
-        hw.SetLed(true);
-        System::Delay(250);
-        hw.SetLed(false);
-        System::Delay(250);
+
+    rodeo::UsbPortInit();
+    tusb_rhport_init_t dev_init = {TUSB_ROLE_DEVICE, TUSB_SPEED_AUTO};
+    tusb_init(BOARD_TUD_RHPORT, &dev_init);
+
+    uint32_t blink = 0;
+    bool     on    = false;
+    for(;;)
+    {
+        rodeo::UsbTask(); // TinyUSB, reconnecting, and 'B' to the bootloader
+
+        uint8_t pk[4];
+        while(tud_midi_available() && tud_midi_packet_read(pk)) {}
+        while(tud_cdc_available())
+            tud_cdc_read_char();
+
+        uint32_t now = System::GetNow();
+        if(now - blink >= (tud_mounted() ? 125u : 500u))
+        {
+            blink = now;
+            hw.SetLed(on = !on);
+        }
     }
 }
 ```
+
+`rodeo::UsbTask()` runs in place of TinyUSB's `tud_task()`, and is what lets
+`make flash` reach the app: it takes a `'B'` on the serial port and reboots into
+the bootloader.
 
 ```sh
 make flash
 ```
 
-The template has no USB of its own, so `make flash` asks you to switch the board off
-and on, and catches the bootloader as it starts ([Flashing](/sdk/guides/flashing/)).
-If the onboard LED blinks, the toolchain, the board and the flash path all work.
+The first time, while the board still runs something without USB, `make flash` asks
+you to switch it off and on, and catches the bootloader as it starts; after that it
+reboots the app itself ([Flashing](/sdk/guides/flashing/)). The LED blinks slowly
+until the computer has set up the USB, then fast: the toolchain, the board, USB and
+the flash path all work.
 
 ## Where instrument code goes
 
