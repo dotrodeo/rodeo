@@ -11,7 +11,7 @@
 #                         filter stability, preset levels (tests/synth_test.cpp)
 TARGET       = rodeo-demo
 CPP_SOURCES  = src/main.cpp src/synth.cpp src/samples.cpp src/panel.cpp src/usb_audio.cpp src/disk.cpp src/presets.cpp \
-               src/params.cpp src/remote.cpp \
+               src/params.cpp src/remote.cpp src/cc.cpp src/preset_text.cpp src/trs.cpp \
                $(RODEO_ROOT)/common/audio_4x4.cpp \
                $(RODEO_ROOT)/common/sat_chain.cpp $(RODEO_ROOT)/common/sat_chain_port.cpp \
                $(RODEO_ROOT)/common/host.cpp

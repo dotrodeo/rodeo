@@ -7,7 +7,7 @@
 // params.cpp for the table, synth.cpp for the voices. The firmware is right.
 
 import type { Param, Snapshot } from '@dotrodeo/rodeo-host';
-import { demoState, loadPreset, presets, sounds } from '@dotrodeo/rodeo-host/rodeo-demo';
+import { demoState, loadPreset, presets, removePreset, savePreset, sounds } from '@dotrodeo/rodeo-host/rodeo-demo';
 import { describe as plain } from 'rodeo-console/describe';
 import { rodeo } from 'rodeo-console/link';
 import type { EncoderLabel, KeySpan, PanelBank, PanelControl, Profile, VoiceModel } from 'rodeo-console/profile';
@@ -220,7 +220,9 @@ function voiceModel(span: () => KeySpan | null): VoiceModel {
   };
 }
 
-/** The preset picker above the panel: loads on the Rodeo, as Program Change does. */
+/** The preset picker above the panel: loads on the Rodeo, as Program Change does.
+ *  Beside it, saving the sound as it is to the Rodeo's SD card (over the current
+ *  preset with no name given), and removing the current preset from the card. */
 function mountPresets(box: HTMLElement): () => void {
   const label = Object.assign(document.createElement('span'), { className: 'small dim', textContent: 'preset' });
   const sel = Object.assign(document.createElement('select'), {
@@ -228,7 +230,50 @@ function mountPresets(box: HTMLElement): () => void {
     title: 'loads it on the Rodeo (Program Change does the same)',
   });
   sel.onchange = () => loadPreset(rodeo, Number(sel.value));
-  box.replaceChildren(label, sel);
+  const name = Object.assign(document.createElement('input'), {
+    id: 'sound-preset-name',
+    type: 'text',
+    maxLength: 31,
+    size: 14,
+    placeholder: 'save as…',
+    title: 'a name for a new preset; empty saves over the current one',
+  });
+  const save = Object.assign(document.createElement('button'), {
+    id: 'sound-preset-save',
+    textContent: 'Save',
+    title: 'saves the sound as it is on the Rodeo to its SD card',
+  });
+  save.onclick = () => {
+    savePreset(rodeo, name.value.trim());
+    name.value = '';
+  };
+  name.onkeydown = (e) => {
+    if (e.key === 'Enter') save.click();
+  };
+  // Removing takes a second click, within a few seconds
+  const remove = Object.assign(document.createElement('button'), {
+    id: 'sound-preset-remove',
+    textContent: 'Remove',
+    title: 'deletes the current preset from the SD card',
+  });
+  let armed: ReturnType<typeof setTimeout> | null = null;
+  const disarm = () => {
+    if (armed) clearTimeout(armed);
+    armed = null;
+    remove.textContent = 'Remove';
+  };
+  remove.onclick = () => {
+    const d = demoState(rodeo.snapshot);
+    if (!d || d.preset < 0) return;
+    if (!armed) {
+      remove.textContent = `Remove “${d.name}”?`;
+      armed = setTimeout(disarm, 3000);
+      return;
+    }
+    disarm();
+    removePreset(rodeo, d.preset);
+  };
+  box.replaceChildren(label, sel, name, save, remove);
   let was = '';
   const paint = (s: Snapshot) => {
     const names = presets(s);
@@ -242,11 +287,18 @@ function mountPresets(box: HTMLElement): () => void {
     }
     const d = demoState(s);
     if (d && document.activeElement !== sel) sel.value = String(d.preset);
+    // The card must be the Rodeo's: not out, and not the computer's in disk mode
+    const card = d?.card === 1;
+    save.disabled = !card || (d.preset < 0 && !name.value.trim());
+    name.disabled = !card;
+    remove.disabled = !card || d.preset < 0;
   };
+  name.oninput = () => paint(rodeo.snapshot);
   const off = rodeo.subscribe(paint);
   paint(rodeo.snapshot);
   return () => {
     off();
+    disarm();
     box.replaceChildren();
   };
 }
