@@ -327,10 +327,8 @@ Three things the site must not get wrong:
    lives in `web/public/_redirects`. Point it somewhere new if the repository moves;
    never remove it.
 
-**One thing still pending:** the repository is private until launch, so the GitHub links
-on the site — and the `/source` redirect the boards carry — resolve to a 404 for
-visitors in the meantime. That resolves itself when the repo goes public, and needs no
-code change.
+The repository is public, so the GitHub links on the site and the `/source` redirect
+the boards carry both resolve.
 
 ## Sourcing caveat — two docs disagree
 
@@ -383,6 +381,7 @@ Specified here; implemented in a later phase. Five checks in `web/scripts/check-
    is permitted only when a root `LICENSE` exists. **This is the check that catches real
    drift**, because drift happens in hand-written prose, not in data files.
 5. **Cross-references.** Every `relatedSpecs` id in every log post resolves to a real claim.
+   (Moot while there are no posts: the build log was removed on 2026-12-01.)
 6. **Revision scope.** Every claim carries `rev`. A claim marked `rev: 'A'` whose subject
    appears in the Rev-B change list above must also carry `supersededBy` naming the Rev-B
    claim, and the renderer shows both. A `rev-b-intent` claim rendered without intent chrome

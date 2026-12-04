@@ -367,8 +367,8 @@ with no Seed (see its README). Then 05 with satellites in a ring.
    include it too; tests play both ends down to a simulated ring. Corrected the
    contract's pipelining lag (5 byte times a satellite, 17 for a bank, not 4).
 4. **`rodeo-satellite/`** on ch32v003fun: the logic is written and host-tested, and the
-   firmware builds (6.5 KB). Still to do: flash and test it on a CH32V003 dev board
-   with a WCH-LinkE (not yet bought).
+   firmware builds (6.5 KB). Since 2026-11-02 it runs on the Rev B pot and encoder
+   banks, flashed through a Pi Pico 2 running picorvd (05 above).
 5. ~~**Bring-up tests for every board**~~ written 2026-10-26: the Milestone 1 table
    above, 01–11, and the satellites' debug build. All build; none has run on Rev B.
 6. **The USB exploration** above, on a bare Daisy Seed.

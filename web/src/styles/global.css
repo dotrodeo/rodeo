@@ -38,7 +38,7 @@
   --font-sans: 'Barlow', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
-  /* Long-form reading: build-log posts and anything over ~3 lines. */
+  /* Long-form reading: anything over ~3 lines. */
   --font-read: 'Source Serif 4 Variable', Georgia, serif;
 }
 
@@ -114,7 +114,7 @@
     line-height: 1.6;
   }
 
-  /* Long-form: build-log posts and anything over ~3 lines. Mono is measurably
+  /* Long-form: anything over ~3 lines. Mono is measurably
    * slower to read at length and eats the measure on a phone. */
   .copy-read {
     font-family: var(--font-read);
@@ -129,9 +129,8 @@
     line-height: 1.65;
   }
 
-  /* Long-form reading: build-log posts and /privacy/. Lives here rather than
-   * scoped to one page because it has two consumers now, and a second copy
-   * would drift. Still opt-in — only elements inside .post are touched. */
+  /* Long-form reading: /privacy/ (and the build log's posts, until it was
+   * removed on 2026-12-01). Still opt-in — only elements inside .post are touched. */
   .post p {
     font-family: var(--font-read);
     color: var(--color-legend-prose);

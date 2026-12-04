@@ -1,7 +1,7 @@
 ---
 title: "Rodeo Satellite Chain — Wire Contract"
 tags: [rodeo, firmware, uart, satellites, contract]
-status: draft v1 — frame format in code (rodeo-sdk/common/sat_frame.h); not yet on hardware
+status: draft v1 — frame format in code (rodeo-sdk/common/sat_frame.h); running on Rev B since 2026-11-02
 created: 2026-10-08
 updated: 2026-10-26
 reviewers: [derek]

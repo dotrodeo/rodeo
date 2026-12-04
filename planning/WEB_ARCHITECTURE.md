@@ -11,17 +11,22 @@ updated: 2026-10-15
 **Owner:** Derek. The decision record for how the site is built and shipped. Reasons are
 recorded alongside decisions, because several of these look arbitrary without them.
 
+> **The build log was removed on 2026-12-01.** Its posts, pages and feed are in git
+> history, and `public/_redirects` sends the old URLs home. The sections below on log
+> posts, RSS and RSS-to-email describe it and are kept as the record; the live site
+> doesn't use them.
+
 ## Stack
 
 | Layer | Choice |
 |---|---|
 | Framework | **Astro 5**, `output: 'static'`, no adapter |
 | Styling | **Tailwind v4** via `@tailwindcss/vite` |
-| Content | Astro content collections (`glob()` loader), **MDX** for log posts |
+| Content | Astro content collections (`glob()` loader), **MDX** (was for the build log, removed 2026-12-01) |
 | Hosting | **Cloudflare Workers** with static assets (`web/wrangler.jsonc`) |
 | Deploy | **GitHub Actions** → `wrangler deploy` |
 | Dynamic | One route: `POST /api/subscribe` in `web/worker/index.ts` |
-| Email | **Buttondown**, with RSS-to-email |
+| Email | **Buttondown** (sign-ups; RSS-to-email went with the build log) |
 | Node | 22 (pinned in `web/.nvmrc`) |
 
 No UI framework. Nothing on this site needs hydration; adding React to a static marketing

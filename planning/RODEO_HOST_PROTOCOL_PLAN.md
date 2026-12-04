@@ -77,10 +77,10 @@ bit per control.
 
 ## Open questions
 
-- **The SysEx ID: decided 2026-11-12, buy before the Kickstarter.** `0x7D` is the
+- **The SysEx ID: decided 2026-11-12, buy before launch.** `0x7D` is the
   MIDI spec's non-commercial ID, and the MIDI Association's rules forbid it on a
   product released to the public, so DOT RODEO registers its own (a one-time
-  $240 "SysEx Id Holder" since Oct 2025) before the Kickstarter launches. The ID
+  $240 "SysEx Id Holder" since Oct 2025) before Rodeo launches. The ID
   belongs to the platform, not to each product: it's what lets the stock console
   recognise any firmware on the SDK, the way a builder's USB IDs (below) are
   theirs. Until then `0x7D` stays, set in one place each side (`Host::kHeader`,

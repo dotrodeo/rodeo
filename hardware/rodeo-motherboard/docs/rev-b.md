@@ -32,7 +32,7 @@ How it got here:
 * **2026-10-08:** connectors sheet; power input and switch moved to cabled
   daughterboards; first-draft placement from the [Layout notes](#layout-notes).
 * **2026-10-12:** fully routed, DRC-clean, first fab outputs.
-* **2026-10-16:** Kickstarter silkscreen (see
+* **2026-10-16:** production silkscreen (see
   [`silkscreen.md`](../../docs/silkscreen.md)), outputs regenerated and uploaded
   to JLC.
 

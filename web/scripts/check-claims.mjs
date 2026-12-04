@@ -3,7 +3,7 @@
 // Implemented here: check 1 (evidence resolves) and check 2 (TODO proximity),
 // over src/data/boards.ts and over the repo paths cited in planning/*.md.
 // Checks 3-6 (line-hash drift lockfile, banned phrases in built HTML,
-// relatedSpecs cross-refs, revision scope) come with the log and specs work.
+// relatedSpecs cross-refs, revision scope) are not built yet.
 //
 // Run from web/: node scripts/check-claims.mjs
 
