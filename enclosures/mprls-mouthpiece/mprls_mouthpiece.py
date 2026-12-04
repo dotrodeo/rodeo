@@ -62,15 +62,19 @@ DUCT_W = 5.0             # duct from the sensor to the mouthpiece
 DUCT_Z = (6.8, 9.8)
 
 STANDOFF_D = 3.8         # rests on the plated ring around each mounting hole
-PEG_D = 2.1              # loose in the 2.5 mm hole: the port bore does the locating
-PEG_LEN = 1.3
 
-ARM_T = 1.3              # snap arm thickness (X)
-ARM_Y = (6.0, 11.5)      # clear of the header (Y < 4) and the hole standoffs (Y > 12)
-ARM_GAP = 0.1            # arm's inner face to the board edge
-ARM_ROOT_H = 2.6         # arms join the cap only along this top band, so they flex long
-SLOT = 0.6               # cap is pulled in this far beside each arm
-HOOK = 0.7               # how far the hook reaches under the board
+# Snap clips: a tall, thin plate down each long edge, fixed at the mouthpiece end and free
+# at the header end, with the hook under the board at the free end. The plate bends
+# sideways (about Z), so it bends along the print layers, never across them.
+CLIP_Y_FREE = 5.2        # free end, clear of the header row (pads end at Y = 3.4)
+CLIP_Y_ROOT = 16.9       # the plate is fused to the mouthpiece's side from here...
+CLIP_Y_END = 20.0        # ...to here
+CLIP_T_FREE = 1.2        # plate thickness (X) at the free end
+CLIP_T_ROOT = 1.7        # and at the root: the taper spreads the strain
+CLIP_GAP = 0.1           # plate's inner face to the board edge
+SLOT = 0.6               # the cap is pulled in this far beside each plate
+HOOK = 0.5               # how far the hook reaches under the board
+HOOK_Y = (CLIP_Y_FREE, 7.6)
 HOOK_SLACK = 0.05        # catch face below the board's underside
 HOOK_RAMP_H = 1.4
 
@@ -115,40 +119,43 @@ def loft_y(y0, sections, cx, ruled=False):
     return wp.loft(ruled=ruled)
 
 
+def add_clips(body):
+    """Cut the slots beside the cap and add the two clip plates with their hooks."""
+    hook_catch = -PCB_T - HOOK_SLACK
+    z0 = hook_catch - HOOK_RAMP_H
+    zh = TOP_Z - z0
+    for side in (-1, 1):
+        # Work on the left side (board edge at X = 0) and mirror for the right.
+        slot = box(-10, SLOT, CAP_Y0 - 1, CLIP_Y_ROOT, -10, TOP_Z + 1)
+        xi = -CLIP_GAP
+        plate = (cq.Workplane("XY")
+                 .polyline([(xi, CLIP_Y_FREE), (xi, CLIP_Y_END),
+                            (xi - CLIP_T_ROOT, CLIP_Y_END), (xi - CLIP_T_ROOT, CLIP_Y_ROOT),
+                            (xi - CLIP_T_FREE, CLIP_Y_FREE)]).close()
+                 .extrude(zh).translate((0, 0, z0)))
+        root = box(xi - 0.01, SLOT + 1.0, CLIP_Y_ROOT, CLIP_Y_END, z0, TOP_Z)
+        # Round the inside corner where the slot ends, so the root has no notch.
+        fillet = (cyl_z(xi + (SLOT - xi) / 2, CLIP_Y_ROOT, SLOT - xi, z0, TOP_Z))
+        hook = (cq.Workplane("XZ")
+                .polyline([(xi, hook_catch), (HOOK, hook_catch), (xi, z0)]).close()
+                .extrude(-(HOOK_Y[1] - HOOK_Y[0])).translate((0, HOOK_Y[0], 0)))
+        clip = plate.union(root).union(hook)
+        if side > 0:
+            slot = slot.mirror("YZ", (BOARD_W / 2, 0, 0))
+            clip = clip.mirror("YZ", (BOARD_W / 2, 0, 0))
+            fillet = fillet.mirror("YZ", (BOARD_W / 2, 0, 0))
+        body = body.cut(slot.cut(fillet)).union(clip)
+    return body
+
+
 def build():
     cx = BOARD_W / 2
     # --- cap over the sensor -----------------------------------------------------------
     cap = box(0, BOARD_W, CAP_Y0, BOARD_H, CAP_Z0, TOP_Z)
-    for xl, xr in ((0, SLOT), (BOARD_W - SLOT, BOARD_W)):
-        cap = cap.cut(box(xl, xr, ARM_Y[0] - 0.5, ARM_Y[1] + 0.5, CAP_Z0 - 1, TOP_Z - ARM_ROOT_H))
 
-    # Standoffs on the mounting-hole rings, with locating pegs.
+    # Feet on the mounting-hole rings. They set the height; the port bore locates.
     for hx, hy in HOLES:
         cap = cap.union(cyl_z(hx, hy, STANDOFF_D, 0, CAP_Z0 + 0.01))
-        peg = (cq.Workplane("XY").circle(PEG_D / 2).extrude(PEG_LEN)
-               .faces("<Z").chamfer(0.3)
-               .translate((hx, hy, -PEG_LEN)))
-        cap = cap.union(peg)
-
-    # --- snap arms --------------------------------------------------------------------
-    hook_catch = -PCB_T - HOOK_SLACK
-    arm_bottom = hook_catch - HOOK_RAMP_H
-    for side in (-1, 1):
-        if side < 0:
-            ax0, ax1 = -ARM_GAP - ARM_T, -ARM_GAP
-            hook_in = HOOK          # hook tip X
-            root = box(ax0, SLOT + 0.5, ARM_Y[0], ARM_Y[1], TOP_Z - ARM_ROOT_H, TOP_Z)
-        else:
-            ax0, ax1 = BOARD_W + ARM_GAP, BOARD_W + ARM_GAP + ARM_T
-            hook_in = BOARD_W - HOOK
-            root = box(BOARD_W - SLOT - 0.5, ax1, ARM_Y[0], ARM_Y[1], TOP_Z - ARM_ROOT_H, TOP_Z)
-        arm = box(ax0, ax1, ARM_Y[0], ARM_Y[1], arm_bottom, TOP_Z)
-        # Hook: flat catch face at hook_catch, ramp down to the arm's tip.
-        inner = ax1 if side < 0 else ax0
-        pts = [(inner, hook_catch), (hook_in, hook_catch), (inner, arm_bottom)]
-        hook = (cq.Workplane("XZ").polyline(pts).close()
-                .extrude(-(ARM_Y[1] - ARM_Y[0])).translate((0, ARM_Y[0], 0)))
-        cap = cap.union(arm).union(root).union(hook)
 
     # --- mouthpiece ---------------------------------------------------------------------
     start_h = TOP_Z - CAP_Z0
@@ -168,6 +175,7 @@ def build():
     lip[-1] = (MP_LEN, "slot", (MP_TIP_W - 2 * r * 0.85, MP_TIP_H - 2 * r * 0.85), tip_zc)
     outer = outer.union(loft_y(BOARD_H, lip, cx, ruled=True))
     body = cap.union(outer)
+    body = add_clips(body)
 
     duct_zc = sum(DUCT_Z) / 2
     inner = loft_y(BOARD_H - 0.01, [
@@ -242,10 +250,10 @@ def check(body, board):
     print(f"port engagement: {PORT_TOP_Z - CAP_Z0:.2f} mm, port tip to bore end: "
           f"{PORT_BORE_TOP - PORT_TOP_Z:.2f} mm")
     print(f"cap edge to header pad edge: {CAP_Y0 - (HEADER_Y + HEADER_PAD_D / 2):.2f} mm")
-    flex = TOP_Z - ARM_ROOT_H - (-PCB_T - HOOK_SLACK - HOOK_RAMP_H)
-    strain = 1.5 * ARM_T * HOOK / flex ** 2
-    print(f"snap arm: free length {flex:.1f} mm, peak strain {strain * 100:.1f} % "
-          f"(PETG is fine below ~4 %)")
+    flex = CLIP_Y_ROOT - sum(HOOK_Y) / 2
+    strain = 1.5 * CLIP_T_ROOT * (HOOK + CLIP_GAP) / flex ** 2
+    print(f"snap clip: {flex:.1f} mm from root to hook, peak strain {strain * 100:.1f} %, "
+          f"along the layers (PETG is fine below ~4 %)")
     bb = body.val().BoundingBox()
     print(f"adapter size: {bb.xlen:.1f} x {bb.ylen:.1f} x {bb.zlen:.1f} mm")
     return vol < 1e-3

@@ -27,10 +27,12 @@ mouthpiece to blow into. One part, no screws, no supports.
 - **Bleed vents.** Two 1.5 mm holes through the mouthpiece's underside, 7 mm past the
   board's edge, let the player blow a steady stream instead of pressurising a closed
   volume. They also drain condensation away from the board.
-- **Snap clips.** Two cantilever arms run down the board's long edges, between the header
-  row and the mounting holes. Their hooks reach 0.7 mm under the board. Two standoffs press
-  down on the plated rings around the mounting holes, with pegs that sit loosely in the
-  holes. The port bore does the locating.
+- **Snap clips.** A tall, thin plate runs down each long edge of the board. It's fused to
+  the mouthpiece at one end and free at the header end, where a 0.5 mm hook catches under
+  the board. The plate bends sideways as it snaps on, so it flexes along the print layers,
+  not across them. It tapers from 1.2 to 1.7 mm toward its root, and the slot beside it
+  ends in a radius, which spreads the strain. Two feet rest on the plated rings around the
+  mounting holes and set the height. The port bore does the locating.
 - **Pin headers.** The cap stops 1.4 mm short of the header pads, so the whole 7-pin row is
   open on both faces. Pins up, pins down and jumper housings all fit.
 
@@ -63,8 +65,8 @@ cap over sensor body: 0.80 mm
 cap over tallest SMD: 1.70 mm
 port engagement: 2.80 mm, port tip to bore end: 0.40 mm
 cap edge to header pad edge: 1.37 mm
-snap arm: free length 12.1 mm, peak strain 0.9 % (PETG is fine below ~4 %)
-adapter size: 20.6 x 43.7 x 14.7 mm
+snap clip: 10.5 mm from root to hook, peak strain 1.4 %, along the layers (PETG is fine below ~4 %)
+adapter size: 21.4 x 43.7 x 14.7 mm
 ```
 
 ## Printing
@@ -74,9 +76,9 @@ adapter size: 20.6 x 43.7 x 14.7 mm
 - **Orientation:** the STL and 3MF are already oriented, flat top on the bed. Print without
   supports.
 - **Settings:** 0.4 mm nozzle, 0.2 mm layers (0.12 mm gives a better port bore), 3 walls.
-  Use 100 % infill or enough walls that the arms come out solid.
+  Use enough walls that the clip plates come out solid.
 - **Overhangs:** the duct and the mouthpiece channel are short bridges. The catch face of
-  each hook is a 0.7 mm flat overhang.
+  each hook is a 0.5 mm flat overhang.
 
 ## Fitting and tuning
 
@@ -85,7 +87,7 @@ adapter size: 20.6 x 43.7 x 14.7 mm
    short sleeve of thin silicone tube over the port seals it. To change the print instead,
    set `PORT_BORE_D`.
 2. **Press it on.** Press it straight down onto the board, port first, until both hooks
-   click under the board's edges. To remove it, spread the arms outward.
+   click under the board's edges. To remove it, spread the plates outward at the header end.
 3. **Tune the resistance with the vents.** Two 1.5 mm vents give about the open area of one
    2.1 mm hole. That's roughly 3 kPa of back pressure at a comfortable 0.15 L/s of breath,
    which is well inside the sensor's range.
@@ -102,11 +104,13 @@ python3 mprls_mouthpiece.py --check    # plus the clearance check against the bo
 python3 mprls_mouthpiece.py --render   # plus renders/*.png
 ```
 
-## Not yet tried
+## Print history
 
-This hasn't been printed yet. Check these on the first print:
-
-- The port press fit.
-- How well the hooks catch on the actual board's thickness.
-- The datasheet's 2.2 mm body height. If the cap sits proud of the standoffs, raise
-  `CAP_Z0`.
+- **First print (PETG, 2026-12-04).**
+  - The port fit was good, and the blow resistance felt right.
+  - The locating pegs in the mounting holes didn't print. They were too small, so they're
+    gone now.
+  - The snap arms broke off at once. They hung straight down from the top and bent across
+    the layer lines. They're replaced by the side plates described above, which bend along
+    the layers.
+- **Not yet tried:** the side-plate clips.
