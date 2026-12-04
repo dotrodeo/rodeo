@@ -6,9 +6,15 @@ plugged into this computer, the way the console and the phone app use it.
     pip3 install mido python-rtmidi
     python3 instruments/rodeo-demo/firmware/tools/midi_protocol_test.py          # the checks
     python3 instruments/rodeo-demo/firmware/tools/midi_protocol_test.py --watch  # print the stream
+    ... --card            also save a preset to the SD card, load it and remove it
+    ... --trs "<port>"    also ask for hello through the TRS jack, from a MIDI
+                          interface whose ports' names contain <port>
+
+--watch also prints the CCs and Program Changes Rodeo sends as its panel moves.
 
 The checks leave the synth much as they found it: they reload the preset that was
-loaded and put back the shape and detune they change.
+loaded and put back the shape and detune they change. --card leaves the card as it
+found it, unless a preset called "protocol test" was already there.
 """
 import json
 import os
@@ -20,14 +26,23 @@ import mido
 HEADER = [0x7D, 0x52, 0x44, 0x02]  # mido leaves out F0 and F7
 
 # rodeo-demo's own commands; a reply is the command plus 0x40
-PRESETS, LOAD, SOUNDS = 0x20, 0x21, 0x22
+PRESETS, LOAD, SOUNDS, SAVE, REMOVE = 0x20, 0x21, 0x22, 0x23, 0x24
 
 
-def port_name(names):
+def port_name(names, want=None):
     for n in names:
-        if 'rodeo' in n.lower() or 'daisy' in n.lower():
+        if want and want.lower() in n.lower():
             return n
-    sys.exit(f'no Rodeo among the MIDI ports: {names}')
+        if not want and ('rodeo' in n.lower() or 'daisy' in n.lower()):
+            return n
+    sys.exit(f'no {want or "Rodeo"} among the MIDI ports: {names}')
+
+
+def arg(name):
+    if name in sys.argv:
+        i = sys.argv.index(name)
+        return sys.argv[i + 1] if i + 1 < len(sys.argv) else ''
+    return None
 
 
 def send(out, cmd, data=()):
@@ -67,6 +82,70 @@ def u14(v):
     return [v & 0x7F, (v >> 7) & 0x7F]
 
 
+def watch(inp, out):
+    """The stream, and what Rodeo sends as its panel moves, until ctrl-C."""
+    print('streaming; turn things on the Rodeo (ctrl-C to stop)')
+    last = 0
+    while True:
+        if time.time() - last > 2:
+            send(out, 0x03, [1])
+            last = time.time()
+        for m in inp.iter_pending():
+            if m.type in ('control_change', 'program_change'):
+                print('  sent:', m)
+                continue
+            if m.type != 'sysex' or list(m.data[:4]) != HEADER:
+                continue
+            cmd, body = m.data[4], json.loads(bytes(m.data[5:]).decode('ascii'))
+            if cmd == 0x42:
+                p = body['p']
+                print(f"preset {body['preset']} {body['name']!r}  cutoff {p['cutoff']} res "
+                      f"{p['resonance']} env {p['env']} rel {p['release']} atk {p['attack']} "
+                      f"hold {body['hold']} voices {body['voices']} cpu {body['cpu']}")
+            elif cmd == 0x43:
+                print('  said:', body['said'])
+        time.sleep(0.02)
+
+
+def card(inp, out, before):
+    """Save the sound as a preset, find it current and the same, remove it."""
+    name = 'protocol test'
+    flush(inp)
+    send(out, SAVE, [ord(c) for c in name])
+    got = one(inp, PRESETS + 0x40, timeout=3.0)
+    assert name in got['presets'], got
+    at = got['presets'].index(name)
+    assert got['current'] == at, got
+    flush(inp)
+    send(out, 0x02)
+    state = one(inp, 0x42)
+    assert state['preset'] == at and state['name'] == name, state
+    assert state['hold'] == 0xFF, 'a saved preset holds every pot'
+    for key in ('shape', 'detune', 'octave', 'layer', 'fx'):
+        assert state['p'][key] == before[key], (key, state['p'][key], before[key])
+    send(out, SAVE, [ord(c) for c in 'a/b'])
+    assert any(c == 0x7F for c, _ in replies(inp, 0x7F)), 'a name with / should be refused'
+    flush(inp)
+    send(out, REMOVE, u14(at))
+    got = one(inp, PRESETS + 0x40, timeout=3.0)
+    assert name not in got['presets'], got
+    print(f'saved "{name}" as preset {at + 1}, loaded as saved, refused "a/b", removed: ok')
+
+
+def trs(port):
+    """Hello through the TRS jack: out of a MIDI interface into Rodeo's TRS in,
+    and back from Rodeo's TRS out. At 31250 baud the reply takes about a second."""
+    inp = mido.open_input(port_name(mido.get_input_names(), port))
+    out = mido.open_output(port_name(mido.get_output_names(), port))
+    flush(inp)
+    send(out, 0x01)
+    hello = one(inp, 0x41, timeout=4.0)
+    assert hello['fw'] == 'rodeo-demo', hello
+    send(out, PRESETS)
+    presets = one(inp, PRESETS + 0x40, timeout=2.0)
+    print(f"TRS: hello from {hello['fw']} build {hello['build']}, {len(presets['presets'])} presets: ok")
+
+
 def main():
     inp = mido.open_input(port_name(mido.get_input_names()))
     out = mido.open_output(port_name(mido.get_output_names()))
@@ -82,20 +161,7 @@ def main():
     assert params['cutoff']['def'] == 600 and params['fx']['def'] == 2, 'defaults: synth.h'
 
     if '--watch' in sys.argv:
-        print('streaming; turn things on the Rodeo (ctrl-C to stop)')
-        last = 0
-        while True:
-            if time.time() - last > 2:
-                send(out, 0x03, [1])
-                last = time.time()
-            for cmd, body in replies(inp, timeout=0.1):
-                if cmd == 0x42:
-                    p = body['p']
-                    print(f"preset {body['preset']} {body['name']!r}  cutoff {p['cutoff']} res "
-                          f"{p['resonance']} env {p['env']} rel {p['release']} atk {p['attack']} "
-                          f"hold {body['hold']} voices {body['voices']} cpu {body['cpu']}")
-                elif cmd == 0x43:
-                    print('  said:', body['said'])
+        watch(inp, out)
 
     flush(inp)
     send(out, 0x02)
@@ -183,7 +249,19 @@ def main():
         restore += [p['id']] + u14(before[key] - p['min'])
     send(out, 0x04, restore)
     send(out, 0x03, [0])
-    print('put back; all checks passed')
+    print('put back')
+
+    if '--card' in sys.argv:
+        # after the put-back, so the saved sound is the one the checks found
+        time.sleep(0.2)
+        flush(inp)
+        send(out, 0x02)
+        card(inp, out, one(inp, 0x42)['p'])
+        if state['preset'] >= 0:
+            send(out, LOAD, u14(state['preset']))
+    if arg('--trs') is not None:
+        trs(arg('--trs'))
+    print('all checks passed')
 
 
 if __name__ == '__main__':

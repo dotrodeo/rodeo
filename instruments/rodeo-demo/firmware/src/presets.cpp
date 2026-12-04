@@ -7,6 +7,7 @@
 #include <string.h>
 #include "daisy_seed.h"
 #include "fatfs.h"
+#include "preset_text.h"
 #include "samples.h"
 
 namespace presets
@@ -16,12 +17,10 @@ namespace
 constexpr int    kMax      = 64;
 constexpr size_t kFileSize = 2048; // more than any preset needs; the rest is ignored
 
-struct Preset
+struct Preset : Text
 {
-    char          name[32];
-    synth::Params p;         // from the defaults, with what the file sets
-    char          sound[32]; // by name, or empty
-    unsigned      pots;      // PotBits the file sets
+    char name[32]; // the file's name without .txt, cut to fit
+    char file[64]; // the file's name, for saving over it or removing it
 };
 
 Preset presets[kMax];
@@ -35,182 +34,34 @@ DIR      dir DSY_SDRAM_BSS;
 FILINFO  info DSY_SDRAM_BSS;
 alignas(32) char text[kFileSize + 1] DSY_SDRAM_BSS;
 
-void Problem(const char* fmt, const char* a, int b, const char* c)
+void Problem(int line, const char* s, void* ctx)
 {
     size_t n = strlen(problems);
     if(n < sizeof problems - 1)
-        snprintf(problems + n, sizeof problems - n, fmt, a, b, c);
+        snprintf(problems + n, sizeof problems - n, "  %s, line %d: can't read \"%s\"\r\n",
+                 (const char*)ctx, line, s);
 }
 
-// Lower case, without spaces: "Saw + Sub" matches "saw+sub"
-void Squash(char* to, const char* from, size_t n)
+// In name order, as the kits are. Returns where `follow` ended up.
+int Sort(int follow = -1)
 {
-    size_t k = 0;
-    for(; *from && k < n - 1; from++)
-        if(!isspace((unsigned char)*from))
-            to[k++] = (char)tolower((unsigned char)*from);
-    to[k] = 0;
-}
-
-bool Number(const char* v, float lo, float hi, float* out)
-{
-    char* end;
-    float x = strtof(v, &end);
-    if(end == v || *end)
-        return false;
-    *out = x < lo ? lo : (x > hi ? hi : x);
-    return true;
-}
-
-// One `key = value`; false if it means nothing.
-bool Set(Preset& pr, const char* key, const char* value)
-{
-    char k[16], v[32];
-    Squash(k, key, sizeof k);
-    Squash(v, value, sizeof v);
-    synth::Params& p = pr.p;
-    float          x;
-    if(!strcmp(k, "layer"))
-    {
-        if(!strcmp(v, "synth"))
-            p.layer = synth::Layer::Synth;
-        else if(!strcmp(v, "sampler"))
-            p.layer = synth::Layer::Sampler;
-        else if(!strcmp(v, "both"))
-            p.layer = synth::Layer::Both;
-        else
-            return false;
-        return true;
-    }
-    if(!strcmp(k, "shape"))
-    {
-        for(int s = 0; s < synth::kShapes; s++)
+    for(int i = 1; i < n_presets; i++)
+        for(int j = i; j > 0 && strcasecmp(presets[j - 1].name, presets[j].name) > 0; j--)
         {
-            char name[16];
-            Squash(name, synth::ShapeName(s), sizeof name);
-            if(!strcmp(v, name))
-            {
-                p.shape = s;
-                return true;
-            }
+            Preset t       = presets[j];
+            presets[j]     = presets[j - 1];
+            presets[j - 1] = t;
+            if(follow == j)
+                follow = j - 1;
+            else if(follow == j - 1)
+                follow = j;
         }
-        return false;
-    }
-    if(!strcmp(k, "sound"))
-    {
-        // the name as written (spaces and case kept for the message), trimmed
-        strncpy(pr.sound, value, sizeof pr.sound - 1);
-        pr.sound[sizeof pr.sound - 1] = 0;
-        return pr.sound[0] != 0;
-    }
-    if(!strcmp(k, "lfo"))
-    {
-        if(strcmp(v, "on") && strcmp(v, "off"))
-            return false;
-        p.lfo = !strcmp(v, "on");
-        return true;
-    }
-    if(!strcmp(k, "fx"))
-    {
-        if(!strcmp(v, "chorus"))
-            p.fx = synth::Fx::Chorus;
-        else if(!strcmp(v, "reverb"))
-            p.fx = synth::Fx::Reverb;
-        else if(!strcmp(v, "both"))
-            p.fx = synth::Fx::Both;
-        else
-            return false;
-        return true;
-    }
-    if(!strcmp(k, "mono"))
-    {
-        if(strcmp(v, "on") && strcmp(v, "off"))
-            return false;
-        p.mono = !strcmp(v, "on");
-        return true;
-    }
-    if(!strcmp(k, "filter"))
-    {
-        if(!strcmp(v, "svf"))
-            p.filter = synth::Filter::Svf;
-        else if(!strcmp(v, "ladder"))
-            p.filter = synth::Filter::Ladder;
-        else if(!strcmp(v, "ladder12"))
-            p.filter = synth::Filter::Ladder12;
-        else
-            return false;
-        return true;
-    }
-    if(!strcmp(k, "decay") && Number(v, 1.f, 10000.f, &x))
-        return p.decay = x / 1000.f, pr.pots |= kDecay, true;
-    if(!strcmp(k, "sustain") && Number(v, 0.f, 100.f, &x))
-        return p.sustain = x / 100.f, pr.pots |= kSustain, true;
-    if(!strcmp(k, "fattack") && Number(v, 1.f, 4000.f, &x))
-        return p.fattack = x / 1000.f, true;
-    if(!strcmp(k, "fdecay") && Number(v, 1.f, 10000.f, &x))
-        return p.fdecay = x / 1000.f, true;
-    if(!strcmp(k, "fsustain") && Number(v, 0.f, 100.f, &x))
-        return p.fsustain = x / 100.f, true;
-    if(!strcmp(k, "drive") && Number(v, 0.f, 100.f, &x))
-        return p.drive = x / 100.f, pr.pots |= kDrive, true;
-    if(!strcmp(k, "hpf") && Number(v, 0.f, 2000.f, &x))
-        return p.hpf = x, true;
-    if(!strcmp(k, "keytrack") && Number(v, 0.f, 100.f, &x))
-        return p.keytrack = x / 100.f, true;
-    if(!strcmp(k, "glide") && Number(v, 0.f, 2000.f, &x))
-        return p.glide = x / 1000.f, true;
-    if(!strcmp(k, "detune") && Number(v, 0.f, 50.f, &x))
-        return p.detune = x / 100.f, true;
-    if(!strcmp(k, "octave") && Number(v, -2.f, 2.f, &x))
-        return p.octave = (int)lroundf(x), true;
-    if(!strcmp(k, "attack") && Number(v, 1.f, 4000.f, &x))
-        return p.attack = x / 1000.f, pr.pots |= kAttack, true;
-    if(!strcmp(k, "release") && Number(v, 5.f, 4000.f, &x))
-        return p.release = x / 1000.f, pr.pots |= kRelease, true;
-    if(!strcmp(k, "cutoff") && Number(v, 0.f, 100.f, &x))
-        return p.cutoff = x / 100.f, pr.pots |= kCutoff, true;
-    if(!strcmp(k, "resonance") && Number(v, 0.f, 100.f, &x))
-        return p.resonance = x / 100.f, pr.pots |= kResonance, true;
-    if(!strcmp(k, "env") && Number(v, 0.f, 100.f, &x))
-        return p.env_amount = x / 100.f, pr.pots |= kEnv, true;
-    if(!strcmp(k, "mix") && Number(v, 0.f, 100.f, &x))
-        return p.fx_mix = x / 100.f, true;
-    return false;
+    return follow;
 }
 
-char* Trim(char* s)
+void Dir(char* path, size_t n)
 {
-    while(isspace((unsigned char)*s))
-        s++;
-    char* e = s + strlen(s);
-    while(e > s && isspace((unsigned char)e[-1]))
-        *--e = 0;
-    return s;
-}
-
-void Parse(Preset& pr)
-{
-    int   line = 0;
-    char* next = text;
-    while(next && *next)
-    {
-        char* s = next;
-        next    = strchr(s, '\n');
-        if(next)
-            *next++ = 0;
-        line++;
-        char* c = strpbrk(s, "#;");
-        if(c)
-            *c = 0;
-        s = Trim(s);
-        if(!*s)
-            continue;
-        char* eq = strchr(s, '=');
-        if(eq)
-            *eq = 0;
-        if(!eq || !Set(pr, Trim(s), Trim(eq + 1)))
-            Problem("  %s, line %d: can't read \"%s\"\r\n", pr.name, line, s);
-    }
+    snprintf(path, n, "%spresets", samples::Root());
 }
 
 bool IsTxt(const char* name)
@@ -225,7 +76,7 @@ int Load()
     n_presets   = 0;
     problems[0] = 0;
     char path[160];
-    snprintf(path, sizeof path, "%spresets", samples::Root());
+    Dir(path, sizeof path);
     if(f_opendir(&dir, path) != FR_OK)
         return 0;
     while(f_readdir(&dir, &info) == FR_OK && info.fname[0] && n_presets < kMax)
@@ -236,6 +87,8 @@ int Load()
         pr         = Preset();
         strncpy(pr.name, info.fname, sizeof pr.name - 1);
         pr.name[sizeof pr.name - 1] = 0;
+        strncpy(pr.file, info.fname, sizeof pr.file - 1);
+        pr.file[sizeof pr.file - 1] = 0;
         char* dot = strrchr(pr.name, '.');
         if(dot && !strcasecmp(dot, ".txt"))
             *dot = 0;
@@ -250,19 +103,11 @@ int Load()
         if(!ok)
             continue;
         text[got] = 0;
-        Parse(pr);
+        Parse(text, pr, Problem, pr.name);
         n_presets++;
     }
     f_closedir(&dir);
-
-    // In name order, as the kits are
-    for(int i = 1; i < n_presets; i++)
-        for(int j = i; j > 0 && strcasecmp(presets[j - 1].name, presets[j].name) > 0; j--)
-        {
-            Preset t       = presets[j];
-            presets[j]     = presets[j - 1];
-            presets[j - 1] = t;
-        }
+    Sort();
     return n_presets;
 }
 
@@ -322,6 +167,117 @@ unsigned Apply(int i, synth::Params& p, unsigned live)
     if(samples::Sounds() == 0)
         p.layer = synth::Layer::Synth; // nothing to sample
     return pr.pots;
+}
+
+int Find(const char* name)
+{
+    for(int i = 0; i < n_presets; i++)
+        if(!strcasecmp(presets[i].name, name))
+            return i;
+    return -1;
+}
+
+int Save(const char* name, const synth::Params& p, const char** error)
+{
+    const char* e = nullptr;
+    int         at = Find(name);
+    char        dir_path[160], tmp[200], path[200];
+    size_t      len = 0;
+    UINT        wrote = 0;
+    if(!ValidName(name))
+        e = "a preset's name is 1 to 31 characters, none of \\ / : * ? \" < > | # ;";
+    else if(!samples::GetStats().card)
+        e = "no SD card";
+    else if(at < 0 && n_presets >= kMax)
+        e = "the card has as many presets as Rodeo reads (64)";
+    if(e)
+    {
+        if(error)
+            *error = e;
+        return -1;
+    }
+
+    const char* sound = p.sound < samples::Sounds() ? samples::GetSound(p.sound).name : "";
+    len = Format(p, sound, text, kFileSize);
+    if(len == 0)
+        e = "the preset didn't fit in its file";
+    if(!e)
+    {
+        Dir(dir_path, sizeof dir_path);
+        f_mkdir(dir_path); // there already, most times
+        // Written beside it first, so a failed write leaves the old one whole.
+        // A name starting with a dot is never read as a preset.
+        snprintf(tmp, sizeof tmp, "%s/.saving", dir_path);
+        snprintf(path, sizeof path, "%s/%s", dir_path, at >= 0 ? presets[at].file : name);
+        if(at < 0)
+            strncat(path, ".txt", sizeof path - strlen(path) - 1);
+        if(f_open(&file, tmp, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+            e = "can't write to the card";
+        else
+        {
+            bool ok = f_write(&file, text, (UINT)len, &wrote) == FR_OK && wrote == len;
+            if(f_close(&file) != FR_OK || !ok)
+                e = "can't write to the card (full?)";
+        }
+    }
+    if(!e)
+    {
+        f_unlink(path); // there, if this saves over a preset
+        if(f_rename(tmp, path) != FR_OK)
+            e = "can't name the preset's file";
+    }
+    if(e)
+    {
+        f_unlink(tmp);
+        if(error)
+            *error = e;
+        return -1;
+    }
+
+    // The list as Load() would have it, without reading the card again
+    if(at < 0)
+    {
+        at = n_presets++;
+        presets[at] = Preset();
+        snprintf(presets[at].file, sizeof presets[at].file, "%s.txt", name);
+    }
+    Preset& pr = presets[at];
+    char    file_name[64];
+    strcpy(file_name, pr.file);
+    pr = Preset();
+    strcpy(pr.file, file_name);
+    strncpy(pr.name, name, sizeof pr.name - 1);
+    text[len] = 0;
+    Parse(text, pr, nullptr, nullptr);
+    return Sort(at);
+}
+
+bool Remove(int i, const char** error)
+{
+    const char* e = nullptr;
+    char        path[200];
+    if(i < 0 || i >= n_presets)
+        e = "no such preset";
+    else if(!samples::GetStats().card)
+        e = "no SD card";
+    else
+    {
+        Dir(path, sizeof path);
+        size_t k = strlen(path);
+        snprintf(path + k, sizeof path - k, "/%s", presets[i].file);
+        if(f_unlink(path) != FR_OK)
+            e = "can't remove its file";
+    }
+    if(e)
+    {
+        if(error)
+            *error = e;
+        return false;
+    }
+    for(int j = i; j < n_presets - 1; j++)
+        presets[j] = presets[j + 1];
+    n_presets--;
+    return true;
 }
 
 const char* MissingSound()

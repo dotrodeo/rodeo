@@ -1,16 +1,21 @@
-// rodeo-demo over MIDI: rodeo-demo's side of the SDK's host protocol, and its
-// CC map. See remote.h and planning/RODEO_DEMO_MIDI_PROTOCOL.md.
+// rodeo-demo over MIDI: rodeo-demo's side of the SDK's host protocol, its CC map
+// both ways, and the TRS jack's share of it. See remote.h and
+// planning/RODEO_DEMO_MIDI_PROTOCOL.md.
 #include "remote.h"
-#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "daisy_seed.h"
 #include "host.h"
-#include "host_usb.h"
+#include "tusb.h"
+#include "usb_port.h"
+#include "cc.h"
 #include "disk.h"
 #include "panel.h"
 #include "params.h"
 #include "presets.h"
 #include "samples.h"
+#include "trs.h"
 
 #ifndef BUILD_ID
 #define BUILD_ID "unknown"
@@ -26,19 +31,54 @@ enum Cmd : uint8_t
     kPresets = 0x20, // the preset list
     kLoad    = 0x21, // load preset n: two 7-bit bytes, low first
     kSounds  = 0x22, // the sounds on the card
+    kSave    = 0x23, // save the sound as a preset: its name, ASCII; none: over the current one
+    kRemove  = 0x24, // delete preset n from the card: two 7-bit bytes, low first
 };
+
+// The channel Rodeo's CCs and Program Changes go out on: 1. It listens on all.
+constexpr uint8_t kChannel = 0;
 
 void (*say)(const char*) = nullptr;
 synth::Params* params    = nullptr;
 
-rodeo::Host host;
-uint8_t     memory[rodeo::Host::kMemory] DSY_SDRAM_BSS; // out of DTCM, which holds the stack
+// One Host for USB and one for the TRS jack, each answering where it was asked
+rodeo::Host usb, jack;
+uint8_t     usb_memory[rodeo::Host::kMemory] DSY_SDRAM_BSS; // out of DTCM, which holds the stack
+uint8_t     jack_memory[rodeo::Host::kMemory] DSY_SDRAM_BSS;
+
+char said[96];
 
 // What a set did, to the serial port and back to the computer
 void Tell(const char* s)
 {
     if(s)
         say(s);
+}
+
+// The preset list, as the reply to cmd: 0x60 for the list, a save and a removal
+// alike, so a computer keeps one copy of it
+void PresetList(rodeo::Host& h, uint8_t cmd)
+{
+    rodeo::HostWriter& w = h.Begin(cmd | rodeo::Host::kReply);
+    w.Add("{\"presets\":[");
+    for(int i = 0; i < presets::Count(); i++)
+    {
+        w.Add("%s\"", i ? "," : "");
+        w.Name(presets::Name(i));
+        w.Add("\"");
+    }
+    w.Add("],\"current\":%d}", panel::Preset());
+    h.End();
+}
+
+// Why the card can't be written now, or null
+const char* CardBusy()
+{
+    if(disk::Active())
+        return "the card is the computer's (disk mode)";
+    if(!samples::GetStats().card)
+        return "no SD card";
+    return nullptr;
 }
 
 struct App : rodeo::HostApp
@@ -66,26 +106,13 @@ struct App : rodeo::HostApp
     {
         switch(cmd)
         {
-            case kPresets:
-            {
-                rodeo::HostWriter& w = h.Begin(cmd | rodeo::Host::kReply);
-                w.Add("{\"presets\":[");
-                for(int i = 0; i < presets::Count(); i++)
-                {
-                    w.Add("%s\"", i ? "," : "");
-                    w.Name(presets::Name(i));
-                    w.Add("\"");
-                }
-                w.Add("],\"current\":%d}", panel::Preset());
-                h.End();
-                return true;
-            }
+            case kPresets: PresetList(h, cmd); return true;
             case kLoad:
                 if(len >= 2)
                 {
                     int i = data[0] | (data[1] << 7);
-                    if(const char* said = panel::LoadPreset(i, *params))
-                        say(said);
+                    if(const char* s = panel::LoadPreset(i, *params))
+                        say(s);
                     else
                         h.Error("no preset %d", i);
                 }
@@ -105,16 +132,180 @@ struct App : rodeo::HostApp
                 h.End();
                 return true;
             }
+            case kSave:
+            {
+                char name[32];
+                size_t n = len < sizeof name - 1 ? len : sizeof name - 1;
+                memcpy(name, data, n);
+                name[n] = 0;
+                const char* error = nullptr;
+                if(!Save(name, &error))
+                    h.Error("%s", error);
+                else
+                    PresetList(h, kPresets); // the new list as 0x60, the saved one current
+                return true;
+            }
+            case kRemove:
+                if(len >= 2)
+                {
+                    int         i     = data[0] | (data[1] << 7);
+                    const char* error = CardBusy();
+                    char        name[32];
+                    snprintf(name, sizeof name, "%s", presets::Name(i));
+                    if(!error && presets::Remove(i, &error))
+                    {
+                        panel::Removed(i);
+                        snprintf(said, sizeof said, "removed preset: %s", name);
+                        say(said);
+                        PresetList(h, kPresets);
+                    }
+                    else
+                        h.Error("%s", error ? error : "can't remove it");
+                }
+                return true;
         }
         return false;
     }
 } app;
+
+//------------- Channel messages out: CCs and Program Change -------------//
+
+// What's waiting for one way out. A CC waiting is replaced by a newer value of
+// the same CC, so a pot turned while the line is busy sends where it ended up.
+// They go between the Host's messages, never inside one: a channel message in
+// the middle of SysEx would end it.
+struct Out
+{
+    int8_t cc[128];
+    int    pc       = -1;
+    bool   any      = false;
+    bool   in_sysex = false; // part way through a Host message
+
+    Out() { Clear(); }
+    void Clear()
+    {
+        memset(cc, -1, sizeof cc);
+        pc  = -1;
+        any = false;
+    }
+    void Cc(int n, int v)
+    {
+        cc[n] = (int8_t)v;
+        any   = true;
+    }
+
+    // Send what's waiting through put(bytes, n), which says whether it took
+    // them. False if it stopped for want of room; the rest waits.
+    template <typename Put>
+    bool Flush(Put put)
+    {
+        if(!any)
+            return true;
+        if(pc >= 0)
+        {
+            uint8_t m[2] = {(uint8_t)(0xC0 | kChannel), (uint8_t)pc};
+            if(!put(m, 2))
+                return false;
+            pc = -1;
+        }
+        for(int n = 0; n < 128; n++)
+            if(cc[n] >= 0)
+            {
+                uint8_t m[3] = {(uint8_t)(0xB0 | kChannel), (uint8_t)n, (uint8_t)cc[n]};
+                if(!put(m, 3))
+                    return false;
+                cc[n] = -1;
+            }
+        any = false;
+        return true;
+    }
+};
+Out to_usb, to_jack;
+
+// The last value each CC was sent with, and which way it last moved, so a pot
+// resting on the edge between two values doesn't send them by turns
+int8_t last[128];
+int8_t last_way[128];
+
+bool UsbPut(const uint8_t* m, size_t n)
+{
+    uint8_t packet[4] = {(uint8_t)(m[0] >> 4), m[0], m[1], n > 2 ? m[2] : (uint8_t)0};
+    return tud_midi_packet_write(packet);
+}
+
+bool JackPut(const uint8_t* m, size_t n)
+{
+    return trs::Write(m, n);
+}
+
+// The USB side: the Host's messages and ours, as fast as the computer takes them
+void UsbTask(uint32_t now, int cpu)
+{
+    bool mounted = tud_midi_mounted();
+    usb.Connected(mounted);
+    usb.Task(now, cpu);
+    if(!mounted)
+    {
+        to_usb.Clear();
+        to_usb.in_sysex = false;
+    }
+    else
+        for(;;)
+        {
+            if(!to_usb.in_sysex && to_usb.any)
+            {
+                if(!to_usb.Flush(UsbPut))
+                    break;
+                continue;
+            }
+            uint8_t packet[4];
+            if(!usb.Peek(packet) || !tud_midi_packet_write(packet))
+                break;
+            usb.Pop();
+            to_usb.in_sysex = (packet[0] & 0x0F) == 0x4;
+        }
+    if(usb.DfuRequested())
+        rodeo::RebootToBootloader(); // lets the reply leave first
+}
+
+// The jack's side: the same, at 31250 baud. The Host only writes the state for
+// the stream when what it wrote last has gone, so the line carries the newest
+// state rather than a queue of old ones.
+void JackTask(uint32_t now, int cpu)
+{
+    uint8_t packet[4];
+    jack.Connected(true); // no way to know who's listening: the Host only answers
+    if(!jack.Peek(packet))
+        jack.Task(now, cpu);
+    for(;;)
+    {
+        if(!to_jack.in_sysex && to_jack.any)
+        {
+            if(!to_jack.Flush(JackPut))
+                break;
+            continue;
+        }
+        if(!jack.Peek(packet))
+            break;
+        uint8_t cin = packet[0] & 0x0F;
+        size_t  n   = cin == 0x4 ? 3 : cin - 0x4;
+        if(!trs::Write(packet + 1, n))
+            break;
+        jack.Pop();
+        to_jack.in_sysex = cin == 0x4;
+    }
+    trs::Pump();
+    if(jack.DfuRequested())
+        rodeo::RebootToBootloader();
+}
 } // namespace
 
 void Init(void (*s)(const char*), synth::Params& p, const rodeo::SatChain& chain)
 {
     say    = s;
     params = &p;
+    memset(last, -1, sizeof last);
+    memset(last_way, 0, sizeof last_way);
     params::Init();
     rodeo::Host::Config cfg;
     cfg.firmware    = "rodeo-demo";
@@ -123,51 +314,111 @@ void Init(void (*s)(const char*), synth::Params& p, const rodeo::SatChain& chain
     cfg.count       = params::Count();
     cfg.app         = &app;
     cfg.chain       = &chain;
-    cfg.memory      = memory;
-    cfg.memory_size = sizeof memory;
-    host.Init(cfg);
+    cfg.memory      = usb_memory;
+    cfg.memory_size = sizeof usb_memory;
+    usb.Init(cfg);
+    cfg.memory      = jack_memory;
+    cfg.memory_size = sizeof jack_memory;
+    jack.Init(cfg);
 }
 
 bool Packet(const uint8_t packet[4])
 {
-    return host.Receive(packet, daisy::System::GetNow());
+    return usb.Receive(packet, daisy::System::GetNow());
 }
 
-bool Cc(int cc, int v)
+void JackSysex(const uint8_t* m, size_t n)
 {
-    float x  = v / 127.f;
-    int   id = -1, value = 0;
-    // Choices: the 128 values split evenly over them
-    auto pick = [&](int n) { return n > 0 ? (v * n) / 128 : 0; };
-    switch(cc)
+    // As USB-MIDI packets, which is what the Host reads
+    uint32_t now = daisy::System::GetNow();
+    for(size_t i = 0; i < n; i += 3)
     {
-        case 74: id = 0, value = (int)lroundf(x * 1000.f); break;
-        case 71: id = 1, value = (int)lroundf(x * 1000.f); break;
-        case 79: id = 2, value = (int)lroundf(x * 1000.f); break;
-        case 72: id = 3, value = (int)lroundf(5.f * powf(800.f, x)); break; // as pot 8
-        case 73: id = 4, value = (int)lroundf(powf(4000.f, x)); break;      // as pot 5
-        case 75: id = 16, value = (int)lroundf(powf(10000.f, x)); break; // as pot 6
-        case 94: id = 5, value = (int)lroundf(x * 50.f); break;
-        case 91: id = 7, value = (int)lroundf(x * 100.f); break;
-        case 102: id = 6, value = pick(5) - 2; break;
-        case 103: id = 11, value = pick(synth::kShapes); break;
-        case 104: id = 10, value = pick(3); break;
-        case 105: id = 12, value = pick(samples::Sounds()); break;
-        case 106: id = 8, value = v >= 64; break;
-        case 107: id = 9, value = pick(3); break;
-        default: return false;
+        size_t  k         = n - i < 3 ? n - i : 3;
+        bool    end       = i + k == n;
+        uint8_t packet[4] = {(uint8_t)(end ? 0x4 + k : 0x4), m[i], k > 1 ? m[i + 1] : (uint8_t)0,
+                             k > 2 ? m[i + 2] : (uint8_t)0};
+        jack.Receive(packet, now);
     }
-    Tell(panel::Set(id, value, *params));
+}
+
+bool Cc(int n, int v)
+{
+    const cc::Map* m = cc::ForCc(n);
+    if(!m)
+        return false;
+    Tell(panel::Set(m->id, cc::ToValue(*m, v, m->id == 12 ? samples::Sounds() : -1), *params));
     return true;
+}
+
+void Panel(const synth::Params& was, const synth::Params& now, bool loaded)
+{
+    if(loaded)
+    {
+        // A held E1 turn loaded a preset: its Program Change says all of it
+        if(panel::Preset() >= 0 && panel::Preset() < 128)
+            to_usb.pc = to_jack.pc = panel::Preset(), to_usb.any = to_jack.any = true;
+        return;
+    }
+    for(int i = 0; i < cc::Count(); i++)
+    {
+        const cc::Map&      m    = cc::At(i);
+        const params::Info* info = params::Find(m.id);
+        if(!info)
+            continue;
+        int a = params::Get(*info, was), b = params::Get(*info, now);
+        if(a == b)
+            continue;
+        int v = cc::ToCc(m, b, m.id == 12 ? samples::Sounds() : -1);
+        int d = v - last[m.cc];
+        if(d == 0)
+            continue;
+        int way = d > 0 ? 1 : -1;
+        // A pot's last step back the way it came waits for a second one
+        if(info->pot && last[m.cc] >= 0 && abs(d) == 1 && way != last_way[m.cc])
+            continue;
+        last[m.cc]     = (int8_t)v;
+        last_way[m.cc] = (int8_t)way;
+        to_usb.Cc(m.cc, v);
+        to_jack.Cc(m.cc, v);
+    }
 }
 
 void Task(int cpu)
 {
-    rodeo::HostUsbTask(host, daisy::System::GetNow(), cpu);
+    uint32_t now = daisy::System::GetNow();
+    UsbTask(now, cpu);
+    JackTask(now, cpu);
 }
 
 void Said(const char* s)
 {
-    host.Say(s);
+    usb.Say(s);
+    jack.Say(s);
+}
+
+bool Save(const char* name, const char** error)
+{
+    const char* e = CardBusy();
+    if(!e && !name[0])
+    {
+        if(panel::Preset() >= 0)
+            name = presets::Name(panel::Preset());
+        else
+            e = "no preset loaded to save over: give it a name";
+    }
+    // Copied: saving over the current preset rewrites the list's own name
+    char keep[32];
+    snprintf(keep, sizeof keep, "%s", name);
+    int i = e ? -1 : presets::Save(keep, *params, &e);
+    if(i < 0)
+    {
+        if(error)
+            *error = e;
+        return false;
+    }
+    panel::LoadPreset(i, *params); // the saved one is current, its pots held as a preset's
+    snprintf(said, sizeof said, "saved preset %d: %s", i + 1, presets::Name(i));
+    say(said);
+    return true;
 }
 } // namespace remote

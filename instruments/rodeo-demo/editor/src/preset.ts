@@ -1,6 +1,7 @@
-// Preset files: `key = value` text the Rodeo only ever reads.
+// Preset files: `key = value` text, written here or by the Rodeo itself when
+// it saves a preset (preset_text.cpp's Format(), every key).
 //
-// Mirrors `instruments/rodeo-demo/firmware/src/presets.cpp`. Quirks reproduced
+// Mirrors `instruments/rodeo-demo/firmware/src/preset_text.cpp`. Quirks reproduced
 // on purpose, because a console that is more forgiving than the firmware is
 // worse than no console:
 //
