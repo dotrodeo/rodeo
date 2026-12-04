@@ -325,10 +325,7 @@ nothing else, and is the reference for how an instrument uses it.
 | 11 | `spi_header` | The expansion header's SPI as a MOSI-to-MISO loop at each clock divider; CS pull-up | a wire | **passed on Rev B 2026-11-01**: CS idles high on its pull-up; 1 KiB looped MOSI to MISO (J7 pins 3 and 4) byte-exact at every divider from /256 to /4 (6.2 Mbit/s effective with the blocking transfer's gaps). With the wire pulled MISO reads a steady 0xFF and nothing comes back |
 
 Bring-up started 2026-10-28 with a USB-C power board. Rows still marked written haven't
-run on Rev B hardware yet.
-The setups not yet tried (breaks, 5+ satellites, button boards, 06, USB audio off
-macOS, a modern SD card) are a bench checklist in
-[`REV_B_BENCH_TESTS.md`](REV_B_BENCH_TESTS.md).
+run on Rev B hardware yet. The setups not yet tried are a bench checklist in [`REV_B_BENCH_TESTS.md`](REV_B_BENCH_TESTS.md).
 
 **Bootloader, 2026-10-30:** the Daisy bootloader (`extdfu-2000ms`) is installed and
 `rodeo.mk` builds every example for it (`BOOT_SRAM`). DFU answers on the USB-C, and only
