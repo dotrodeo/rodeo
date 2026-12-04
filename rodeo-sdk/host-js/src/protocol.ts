@@ -6,7 +6,7 @@
 /** F0, the SysEx manufacturer ID, then "RD": the one place the ID is set on
  *  this side (common/host.h's Host::kHeader is the firmware's). 7D is the MIDI
  *  spec's non-commercial ID, for development; DOT RODEO registers its own
- *  before the Kickstarter, with a protocol version bump. Nothing below assumes
+ *  before launch, with a protocol version bump. Nothing below assumes
  *  the ID is one byte. */
 export const HEADER = [0xf0, 0x7d, 0x52, 0x44] as const;
 export const VERSION = 2;

@@ -104,7 +104,7 @@ freely available. Self-host them (`@fontsource-variable/barlow`,
 | Display / wordmark | **Barlow Black** (900) | `(face "Barlow Black")` — the `RODEO` wordmark and every section label on all six boards |
 | UI / short copy | **Barlow** 400–600 | `(face "Barlow")` — motherboard and hub secondary labels |
 | Technical | **IBM Plex Mono** 400/500 | `(face "IBM Plex Mono")` — designators on the satellite boards |
-| Long-form reading | **Source Serif 4** | Not from the board. Chosen 2026-10-05 from three candidates, for build-log posts |
+| Long-form reading | **Source Serif 4** | Not from the board. Chosen 2026-10-05 from three candidates, for long-form pages (first for the build log, removed 2026-12-01) |
 
 **Source Serif 4, chosen 2026-10-05** from three candidates rendered side by side with real
 copy. It is the sturdiest of the three in reverse — the stems hold where lighter serifs thin

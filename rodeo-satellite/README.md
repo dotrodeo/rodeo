@@ -11,11 +11,13 @@ and its byte layout is [`rodeo-sdk/common/sat_frame.h`](../rodeo-sdk/common/sat_
 which this firmware and the Seed's chain driver both include. Neither end
 defines a frame on its own.
 
-## Status (2026-10-19)
+## Status (2026-12-04)
 
-**Written and building; not yet run on a CH32V003.** The logic is host-tested;
-the hardware glue (`firmware/satellite.c`) builds to 6.5 KB of the 16 KB flash
-and 1 KB of the 2 KB RAM, and waits for a dev board and a WCH-LinkE.
+**Running on Rev B pot banks and encoder banks** since 2026-11-02, flashed through
+a Pi Pico 2 running picorvd (below): a ring of four satellites runs the Seed's
+`examples/host` (`planning/REV_B_PLAN.md`, example 05). The button bank and the
+single boards haven't been made, so their paths are host-tested only. The logic is
+host-tested.
 
 | Part | | |
 |---|---|---|
@@ -27,7 +29,7 @@ and 1 KB of the 2 KB RAM, and waits for a dev board and a WCH-LinkE.
 | `src/lights.*` | done, tested | The button bank's four RGB LEDs: output slots to colours, blink and `IDENTIFY`, and a current cap on chain power |
 | `src/pot.h` | done, tested | 10-bit reading to the POT slot's 0–65535, lightly smoothed |
 | `src/boards.h` | done | Each board's pins, from its schematic |
-| `firmware/satellite.c` | **builds, not run** | GPIO, ADC, USART1 on DMA with its pin remap, PRESENT, the LED, commands; on [ch32v003fun](https://github.com/cnlohr/ch32v003fun), a submodule here |
+| `firmware/satellite.c` | runs on pot and encoder banks | GPIO, ADC, USART1 on DMA with its pin remap, PRESENT, the LED, commands; on [ch32v003fun](https://github.com/cnlohr/ch32v003fun), a submodule here |
 
 To check on the first board: that the main loop keeps a byte out for every byte
 in (nothing in it may block for more than a few microseconds), that the return

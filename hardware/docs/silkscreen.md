@@ -1,18 +1,18 @@
 # Rev B silkscreen checklist and audit
 
 What every Rev B board should carry on its silkscreen, split into **needed for the
-Kickstarter run** (the boards backers receive) and **fine to add after**. Then an
+first production run** (the boards builders receive) and **fine to add after**. Then an
 audit of each board as committed on 2026-10-15.
 
 The silkscreen is for the person assembling, wiring and repairing the synth, which
-for Rodeo's backers is the backer. Labels a player needs (MIDI IN, knob names) belong
+for Rodeo's kits is the builder. Labels a player needs (MIDI IN, knob names) belong
 on the panel.
 
 ## Checklist
 
 ### Every board
 
-| Item | Text | Kickstarter? | Why |
+| Item | Text | First run? | Why |
 |---|---|---|---|
 | Board name | `RODEO <BOARD NAME>` | **Needed** | Builders sort ~23 boards per kit; support starts with "which board is this?" |
 | Revision and date | `Rev B1 · 2026-10` | **Needed** | Rev A and Rev B boards will coexist; firmware and docs are per revision. Letter and number: [`versioning.md`](versioning.md) |
@@ -28,7 +28,7 @@ on the panel.
 
 ### By board type
 
-| Board | Item | Kickstarter? |
+| Board | Item | First run? |
 |---|---|---|
 | Satellites | `CHAIN IN` / `CHAIN OUT` with an arrow showing direction | **Needed**: a swapped pair leaves the ring open, and a 30-satellite chain makes it likely |
 | Satellites | Board kind (`KIND 5`), so a discovery report can be matched to a board | **Needed** |
@@ -44,13 +44,12 @@ on the panel.
 | Motherboard | Connector group names | Done |
 | Motherboard | Battery polarity and cell type at the battery connector | **Needed** |
 
-## Regulatory, for the Kickstarter run
+## Regulatory, for the first production run
 
 Not legal advice; this is what to settle before launch, because it decides what
 else goes on the boards and in the manual.
 
-* **Decide the shipping region first** (`kickstarter/docs/OPEN_QUESTIONS.md` still
-  has it open). US-only is far simpler than adding the EU and UK.
+* **Decide the shipping region first** (still open). US-only is far simpler than adding the EU and UK.
 * **US (FCC Part 15).** Rodeo is a digital device (480 MHz Seed, 350–400 kHz bucks).
   Assembled boards sold to builders as parts of a kit may be treated as
   subassemblies or as a kit that must comply as a finished device; which applies
@@ -72,7 +71,7 @@ else goes on the boards and in the manual.
 
 ## Audit (2026-10-15)
 
-| Board | Has | Needed for Kickstarter | After |
+| Board | Has | Needed for the first run | After |
 |---|---|---|---|
 | **Motherboard** | `RODEO`, `MOTHERBOARD`, connector group names (`MAIN POWER`, `BATT`, `AUDIO INTERFACE`, `I2C TAPS`, `GPIO TAPS`, `SPI`, `SATT`, `MIDI`, `SWITCH`), QR code to the getting-started page | Revision and date; licence and source location; `SATT` → `CHAIN OUT` with an arrow; battery polarity and cell type at `BATT`; JLC marker | Copyright; QC box; OSHWA |
 | **USB-C power** | `RODEO`, `USB-C POWER` (back) | Revision and date; licence and source; J2 pin names; JLC marker | `PWR`/`CHG` LED labels; copyright; QR; QC box |
@@ -113,9 +112,8 @@ Decided and deferred:
 * **No JLC order-number marker** (Derek, 2026-10-17): JLC now leaves its order
   number off by default, and it can be removed entirely when ordering, so no
   board needs a `JLCJLCJLCJLC` placeholder.
-* **Source links** print the future GitHub organisation (`github.com/dotrodeo/rodeo`
-  on the motherboard) and `rodeooh.rodeo/source` on the daughterboards. Before the
-  first Rev B production order: rename the organisation, set up the
-  `rodeooh.rodeo/source` redirect, and update `LICENSE` / `LICENSES/MIT.txt` to
-  DOT RODEO LLC and the new source location once the LLC is formed.
+* **Source links** print `github.com/dotrodeo/rodeo` on the motherboard and
+  `rodeooh.rodeo/source` on the daughterboards. Both are live: the repository is
+  public under `dotrodeo`, the redirect is in `web/public/_redirects`, and
+  `LICENSES/MIT.txt` names DOT RODEO LLC.
 
