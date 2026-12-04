@@ -326,6 +326,9 @@ nothing else, and is the reference for how an instrument uses it.
 
 Bring-up started 2026-10-28 with a USB-C power board. Rows still marked written haven't
 run on Rev B hardware yet.
+The setups not yet tried (breaks, 5+ satellites, button boards, 06, USB audio off
+macOS, a modern SD card) are a bench checklist in
+[`REV_B_BENCH_TESTS.md`](REV_B_BENCH_TESTS.md).
 
 **Bootloader, 2026-10-30:** the Daisy bootloader (`extdfu-2000ms`) is installed and
 `rodeo.mk` builds every example for it (`BOOT_SRAM`). DFU answers on the USB-C, and only
