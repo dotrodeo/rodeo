@@ -96,13 +96,21 @@
 // Oscillator::Init never initialises its state, so on the host two factory
 // presets produced NaN from the first sample. BSS zeroing hid it on the board.
 
+// v6.0.0 moves rodeo-002 to Rev B: the pots and encoders are satellites on the
+// chain rather than ADC channels and a hub (common/panel_map.h), the OLED is on
+// the motherboard's own I2C bus, and the USB-C carries MIDI and the serial log
+// beside the TRS jack. MAJOR because the panel is a different panel. Presets,
+// gestures and instrument state keep their formats and flash addresses, so a
+// bank saved on Rev A loads unchanged; the Rev A wiring map is gone with the
+// ADCs it described. The last Rev A build is the rodeo-002/v5.0.0 tag.
+
 #pragma once
 
 namespace rodeo002
 {
-constexpr int  kVersionMajor = 5;
+constexpr int  kVersionMajor = 6;
 constexpr int  kVersionMinor = 0;
 constexpr int  kVersionPatch = 0;
-constexpr char kVersionString[] = "5.0.0";
+constexpr char kVersionString[] = "6.0.0";
 
 } // namespace rodeo002

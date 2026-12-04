@@ -405,6 +405,14 @@ class Ui
      *  For the CC layer, which has to send what the panel just did. */
     float Value(ParamId p) const { return ReadParam(p); }
 
+    /** Is this pot (panel order) still waiting to catch its parameter on the
+     *  layer it addresses now? For the satellites' LEDs: a row that blinks is
+     *  a row whose knobs do nothing until they are turned to the patch. */
+    bool WaitingForPickup(int pot) const
+    {
+        return !caught_[static_cast<int>(PotParam(pot, shift_))];
+    }
+
     const Patch&   patch() const { return patch_; }
     const Globals& globals() const { return globals_; }
     Patch&         mutable_patch() { return patch_; }
