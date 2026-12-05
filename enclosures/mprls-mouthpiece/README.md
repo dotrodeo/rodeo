@@ -113,4 +113,4 @@ python3 mprls_mouthpiece.py --render   # plus renders/*.png
   - The snap arms broke off at once. They hung straight down from the top and bent across
     the layer lines. They're replaced by the side plates described above, which bend along
     the layers.
-- **Not yet tried:** the side-plate clips.
+- **Second print (PETG, 2026-12-04):** the side-plate clips snap on and hold, and the whole part fits well.
