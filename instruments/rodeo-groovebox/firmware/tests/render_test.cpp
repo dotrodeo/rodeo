@@ -167,7 +167,23 @@ void TestStore()
     a.SetStep(seq::kChords, 3, 5, c);
     seq::Step d;
     d.note = 0b10000001, d.gate = 3, d.gates[7] = 200;
+    a.SetLength(seq::kDrums, 2, seq::kSteps); // four bars, a hit in the last
     a.SetStep(seq::kDrums, 2, 15, d);
+    a.SetStep(seq::kDrums, 2, 62, d);
+    for(int t = 0; t < seq::kTracks; t++) // and every pattern four bars, full: the most there is
+        for(int k = 4; k < seq::kPatterns; k++)
+        {
+            a.SetLength(t, k, seq::kSteps);
+            for(int i = 0; i < seq::kSteps; i++)
+            {
+                seq::Step f;
+                f.note = t == seq::kDrums ? 255 : 100, f.vel = 127, f.gate = seq::kGateMax;
+                f.more[0] = f.more[1] = 101;
+                for(int l = 0; l < seq::kLanes; l++)
+                    f.vels[l] = 127, f.gates[l] = seq::kGateMax;
+                a.SetStep(t, k, i, f);
+            }
+        }
     a.SetLength(seq::kBass, 1, 12);
     a.Select(seq::kLead, 4);
     a.SetMute(seq::kChords, true);

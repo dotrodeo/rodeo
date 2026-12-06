@@ -1,4 +1,5 @@
-// The sequencer: four tracks of 16 steps, 8 patterns each, its clock, and the
+// The sequencer: four tracks of patterns up to four bars (64 steps), 8 patterns
+// each, its clock, and the
 // notes and MIDI clock it plays. ../../../../planning/RODEO_GROOVEBOX_PLAN.md
 // has the design.
 //
@@ -19,12 +20,13 @@
 namespace seq
 {
 constexpr int kTracks   = 4;
-constexpr int kSteps    = 16;
+constexpr int kSteps    = 64; // a pattern's most: four bars of sixteenths
+constexpr int kBarSteps = 16; // a 4/4 bar, a new pattern's length
 constexpr int kPatterns = 8;
 constexpr int kLanes    = 8;  // the drum track's: kit notes 36..43
 constexpr int kPulsesPerStep = 6;
 constexpr int kGateUnits     = 8; // a step's gate is counted in eighths of a step
-constexpr int kGateMax       = 4 * kSteps * kGateUnits; // four bars of 16 steps
+constexpr int kGateMax       = 4 * kBarSteps * kGateUnits; // four bars of 16 steps
 constexpr int kGateDefault   = 4;  // half a step
 constexpr int kKitFirstNote  = 36;
 
@@ -95,7 +97,7 @@ int StepNotes(int track, const Step& s, int* out);
 
 struct Pattern
 {
-    uint8_t len = kSteps; // 1..16
+    uint8_t len = kBarSteps; // 1..kSteps
     Step    s[kSteps];
 };
 
@@ -133,7 +135,10 @@ struct Output
 class Sequencer
 {
   public:
-    void Init(Output* out);
+    /** `patterns`: where the patterns live, kTracks of them (64 KB: on the
+     *  board, the SDRAM), or null to take them from the heap (the host tests).
+     *  Cleared here. */
+    void Init(Output* out, Pattern (*patterns)[kPatterns] = nullptr);
 
     // ---- the patterns, from the main loop --------------------------------
 
@@ -197,11 +202,14 @@ class Sequencer
     float bpm   = 120.f; // 40..240, the internal tempo
     float swing = 0.f;   // 0..0.75 of a step, on every second step
     int   chord = kMajor;
-    int   bar   = kSteps; // steps in a bar (the time signature): queued patterns start on one
+    int   bar   = kBarSteps; // steps in a bar (the time signature): queued patterns start on one
 
     /** The step a track is on now (its own, within its pattern's length), and the
      *  global count since Play(). -1 before the first. */
     int      TrackStep(int track) const;
+    /** The global step the track's pattern started on: its step now is
+     *  (GlobalStep() - From(track)) % its length. */
+    int32_t  From(int track) const { return from_[track]; }
     int32_t  GlobalStep() const { return step_ - 1; }
 
     // ---- time, from the audio callback ------------------------------------
@@ -249,11 +257,12 @@ class Sequencer
     volatile uint8_t req_ = kReqNone;
 
     Output*  out_ = nullptr;
-    Pattern  pat_[kTracks][kPatterns];
+    Pattern (*pat_)[kPatterns] = nullptr; // [kTracks][kPatterns]
     uint32_t rev_[kTracks]  = {};
     int8_t   cur_[kTracks]  = {};
     int8_t   next_[kTracks] = {-1, -1, -1, -1};
     bool     mute_[kTracks] = {};
+    int32_t  from_[kTracks] = {};                // the step each track's pattern started on
     int8_t   skip_[kTracks] = {-1, -1, -1, -1}; // a recorded step not to play again
     uint8_t  skip_lanes_[kTracks] = {};          // on the drum track, only these lanes
 

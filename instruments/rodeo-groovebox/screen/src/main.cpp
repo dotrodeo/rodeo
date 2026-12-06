@@ -55,7 +55,8 @@
 
 namespace
 {
-constexpr int   W = 1280, H = 720, STEPS = 16;
+constexpr int   W = 1280, H = 720, STEPS = 16; // steps shown: a bar
+constexpr int   MAXSTEPS = 64;                 // a pattern's most: four bars
 constexpr float PI2 = 6.283185307f;
 
 // ------------------------------------------------------------------ palette
@@ -411,7 +412,7 @@ struct Step
 struct Pattern
 {
     int  len = 16;
-    Step s[STEPS];
+    Step s[MAXSTEPS];
 };
 struct Item
 {
@@ -424,6 +425,7 @@ struct Model
     bool    live = false, playing = true, rec = false;
     int     bpm = 120, track = 1, page = 0;
     int     pat[4] = {}, next[4] = {-1, -1, -1, -1};
+    int     from[4] = {}; // the step since Start each track's pattern started on (link.h)
     int     mute = 0, cursor = -1, lane = 0, step = -1;
     int     view = 0, chord = 1; // the sequencer: 0 steps, 1 the piano roll; the chord track's shape
     bool    main = false;        // the Main page is up, not the track's
@@ -444,7 +446,26 @@ struct Model
 } model;
 
 float energy[4];
-float flash[4][STEPS];
+float flash[4][MAXSTEPS];
+
+// The step track t's pattern is on, or -1
+int Here(int t)
+{
+    if(model.step < 0)
+        return -1;
+    int len = std::max(1, model.steps[t].len), k = model.step - model.from[t];
+    return ((k % len) + len) % len;
+}
+
+// The first of the 16 steps showing: the bar the cursor is in (or, with no
+// cursor, the one playing on the selected track)
+int Window()
+{
+    int t = model.track, len = model.steps[t].len;
+    int at = model.live && model.cursor >= 0 ? model.cursor : std::max(0, Here(t));
+    at     = std::min(at, std::max(0, len - 1));
+    return at / STEPS * STEPS;
+}
 
 const char* kDrumPages[5][5]  = {{"KIT", "KIT", "TUNE", "DECAY", "LEVEL"}, {"FILTER", "CUTOFF", "RES", "DRIVE", "SEND"},
                                  {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"}, {"FX", "TYPE", "TIME", "FEEDBK", "MIX"},
@@ -544,8 +565,8 @@ void Hit(int t, int note, float vel)
     if(g < 0.02f)
         return;
     energy[t] = fminf(1.3f, energy[t] + g * (0.45f + 0.6f * vel));
-    if(model.step >= 0)
-        flash[t][model.step % model.steps[t].len] = fmaxf(flash[t][model.step % model.steps[t].len], g);
+    if(int h = Here(t); h >= 0)
+        flash[t][h] = fmaxf(flash[t][h], g);
     if(t == 0)
     {
         int lane = note - 36;
@@ -939,8 +960,12 @@ void DrawRoll(float dt);
 
 void DrawSequencer(float dt)
 {
+    for(auto& track : flash)
+        for(float& f : track)
+            f *= powf(0.03f, dt);
     if(model.view == 1)
         return DrawRoll(dt);
+    int w0 = Window();
     for(int t = 0; t < 4; t++)
     {
         float y = SEQ_Y + t * ROW_H;
@@ -950,16 +975,19 @@ void DrawSequencer(float dt)
         if(sel)
             Fill(SEQ_X, y + 34, 22, 2, Col(t));
         Fill(SEQ_X + 100, y + 18, 3, 12 * fminf(1, energy[t]) + 1, Tint(t, 0.8f));
-        int here = model.step >= 0 ? model.step % p.len : -1;
+        int here = Here(t) - w0;
+        if(p.len > STEPS) // which of its bars is showing
+            Text(("BAR " + std::to_string(w0 / STEPS + 1) + "/" + std::to_string((p.len + STEPS - 1) / STEPS)).c_str(),
+                 SEQ_X, y + 46, 9, w0 < p.len ? DIM : FAINT, 0, 1);
         for(int i = 0; i < STEPS; i++)
         {
-            const Step& st = p.s[i];
-            bool  on = st.note > 0 && i < p.len;
-            float f = flash[t][i], size = STEP_W - 6 + 6 * f;
+            const Step& st = p.s[w0 + i];
+            bool  on = st.note > 0 && w0 + i < p.len;
+            float f = flash[t][w0 + i], size = STEP_W - 6 + 6 * f;
             float cx = StepX(i) + STEP_W / 2, cy = y + 22;
             float bx = cx - size / 2, by = cy - size / 2 + 4, bw = size, bh = size - 8;
             float a = muted ? 0.35f : 1.f;
-            if(i >= p.len)
+            if(w0 + i >= p.len)
                 RectLines(bx, by, bw, bh, Tint(t, 0.06f), 1);
             else if(on)
             {
@@ -977,9 +1005,8 @@ void DrawSequencer(float dt)
             }
             else
                 RectLines(bx, by, bw, bh, model.playing && i == here ? Tint(t, 0.6f) : Tint(t, 0.18f), 1.5f);
-            flash[t][i] *= powf(0.03f, dt);
         }
-        if(model.playing && here >= 0)
+        if(model.playing && here >= 0 && here < STEPS)
             Fill(StepX(here) + 4, y + 42, STEP_W - 8, 2, Tint(t, 0.9f));
         if(muted)
             Fill(SEQ_X, y + 22, 72, 1.5f, DIM);
@@ -988,7 +1015,7 @@ void DrawSequencer(float dt)
     if(model.live && model.cursor >= 0)
     {
         float y = SEQ_Y + model.track * ROW_H;
-        RectLines(StepX(model.cursor) - 3, y + 2, STEP_W + 6, 38, INK, 1.5f);
+        RectLines(StepX(model.cursor - w0) - 3, y + 2, STEP_W + 6, 38, INK, 1.5f);
         if(model.track == 0)
             Text(("LANE " + std::to_string(model.lane + 1)).c_str(), SEQ_X + 100, y + 46, 10, DIM, 2, 1);
     }
@@ -1063,14 +1090,14 @@ void DrawRoll(float dt)
     const Pattern& p = model.steps[t];
     Color col = Col(t);
     float x0 = StepX(0), x1 = StepX(15) + STEP_W, top = ROLL_Y, bot = ROLL_Y + ROLL_H;
-    int   here = model.step >= 0 ? model.step % p.len : -1;
+    int   w0 = Window(), here = Here(t) - w0; // the bar showing, and the playhead in it
     int   buf[8];
 
     int lo = 0, hi = 7;
     if(t != 0)
     {
         lo = 127, hi = 0;
-        for(int i = 0; i < p.len; i++)
+        for(int i = w0; i < std::min(p.len, w0 + STEPS); i++) // the bar showing's
         {
             int n = NotesOf(t, p.s[i], buf);
             for(int k = 0; k < n; k++)
@@ -1119,21 +1146,26 @@ void DrawRoll(float dt)
         Fill(i < 16 ? StepX(i) - 5 : x1 + 4, top, 1, ROLL_H, i % MeterBar() == 0 && i < 16 ? DIM : FAINT);
     if(MeterBar() < 16)
         Fill(StepX(MeterBar()) - 5, top, 1, ROLL_H, DIM);
-    if(p.len < 16)
-        Fill(StepX(p.len) - 4, top, x1 - StepX(p.len) + 8, ROLL_H, Color{0, 0, 0, 176});
+    if(p.len - w0 < 16)
+        Fill(StepX(p.len - w0) - 4, top, x1 - StepX(p.len - w0) + 8, ROLL_H, Color{0, 0, 0, 176});
+    if(p.len > STEPS)
+        Text(("BAR " + std::to_string(w0 / STEPS + 1) + "/" + std::to_string((p.len + STEPS - 1) / STEPS)).c_str(),
+             SEQ_X, top + 58, 10, DIM, 0, 2);
 
     float cur_x = 0, cur_y = 0;
     bool  cursor = model.live && model.cursor >= 0;
     if(cursor) // its row and column faint (its cell is outlined over the notes)
     {
-        cur_y = rowY(t == 0 ? model.lane : model.pitch), cur_x = StepX(model.cursor);
+        cur_y = rowY(t == 0 ? model.lane : model.pitch), cur_x = StepX(model.cursor - w0);
         Fill(x0, cur_y, x1 - x0, rh, Color{255, 255, 255, 13});
         Fill(cur_x - 3, top, STEP_W + 6, ROLL_H, Color{255, 255, 255, 13});
     }
-    if(model.playing && here >= 0)
+    if(model.playing && here >= 0 && here < STEPS)
         Fill(StepX(here) + STEP_W / 2 - 1, top, 2, ROLL_H, Tint(t, 0.35f));
 
-    for(int i = 0; i < p.len; i++)
+    // Every note sounding in the bar showing: those starting in it, and those
+    // from earlier bars still held into it
+    for(int i = 0; i < std::min(p.len, w0 + STEPS); i++)
     {
         const Step& st = p.s[i];
         float f = flash[t][i];
@@ -1144,10 +1176,15 @@ void DrawRoll(float dt)
             if(buf[k] < lo || buf[k] > hi)
                 continue;
             // each note as long as its own gate, to the roll's end (an arrow if longer)
-            float x = StepX(i), y = rowY(buf[k]) + 1.5f, h = std::max(3.f, rh - 3);
+            float y = rowY(buf[k]) + 1.5f, h = std::max(3.f, rh - 3);
             float w = std::max(6.f, NoteGate(t, st, buf[k]) / 8.f * STEP_PITCH - GAP);
             if(tie)
                 w = std::max(w, STEP_PITCH + 2);
+            float x = i >= w0 ? StepX(i - w0) : x0 + (i - w0) * STEP_PITCH; // from before: off the left
+            if(x + w <= x0)
+                continue;
+            if(x < x0) // held in from an earlier bar
+                w -= x0 - x, x = x0;
             bool more = x + w > x1 + 4;
             if(more)
                 w = x1 + 4 - x;
@@ -1160,10 +1197,9 @@ void DrawRoll(float dt)
                 To(x + w + 3, y + 1), To(x + w + 3 + h / 2, y + h / 2), To(x + w + 3, y + h - 1);
                 Stroke(col, 1.5f);
             }
-            if(st.flags & 1)
+            if(st.flags & 1 && i >= w0)
                 Fill(x, y - 3, 6, 2, INK);
         }
-        flash[t][i] *= powf(0.03f, dt);
     }
 
     if(cursor)
@@ -1184,16 +1220,16 @@ void DrawRoll(float dt)
         float y = bot + 10 + k++ * STRIP;
         const Pattern& q = model.steps[o];
         bool muted = model.mute & (1 << o);
-        int  h2 = model.step >= 0 ? model.step % q.len : -1;
+        int  h2 = Here(o) - w0;
         Text(kTrackName[o], SEQ_X, y + 10, 10, muted ? FAINT : DIM, 0, 2);
         for(int i = 0; i < 16; i++)
         {
-            bool on = i < q.len && q.s[i].note > 0;
+            int  j  = w0 + i;
+            bool on = j < q.len && q.s[j].note > 0;
             Fill(StepX(i), y + 3, STEP_W, 6,
-                 !on ? Tint(o, i < q.len ? 0.08f : 0.03f) : Tint(o, (muted ? 0.3f : 0.75f) + 0.25f * flash[o][i]));
+                 !on ? Tint(o, j < q.len ? 0.08f : 0.03f) : Tint(o, (muted ? 0.3f : 0.75f) + 0.25f * flash[o][j]));
             if(model.playing && i == h2)
                 Fill(StepX(i), y + 10, STEP_W, 1.5f, INK);
-            flash[o][i] *= powf(0.03f, dt);
         }
     }
 }
@@ -1474,7 +1510,7 @@ int CursorGate(int t, const Step& st)
 void DrawStep(float x, float y, int t)
 {
     const Pattern& p = model.steps[t];
-    int  i  = model.live && model.cursor >= 0 ? model.cursor : model.step >= 0 ? model.step % p.len : 0;
+    int  i  = model.live && model.cursor >= 0 ? model.cursor : std::max(0, Here(t));
     const Step& st = p.s[i];
     bool on = st.note > 0;
     Text(("STEP " + std::to_string(i + 1)).c_str(), x, y - 26, 11, DIM, 0, 2);

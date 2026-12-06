@@ -178,7 +178,7 @@ const char* MeterName(int meter)
 int MeterBar(int meter)
 {
     static const uint8_t kBars[kMeters] = {16, 12, 8, 12, 10, 14};
-    return meter >= 0 && meter < kMeters ? kBars[meter] : kSteps;
+    return meter >= 0 && meter < kMeters ? kBars[meter] : kBarSteps;
 }
 
 int MeterBeat(int meter)
@@ -187,12 +187,16 @@ int MeterBeat(int meter)
     return meter >= 0 && meter < kMeters ? kBeats[meter] : 4;
 }
 
-void Sequencer::Init(Output* out)
+void Sequencer::Init(Output* out, Pattern (*patterns)[kPatterns])
 {
     out_ = out;
-    for(auto& track : pat_)
-        for(auto& p : track)
-            p = Pattern();
+    if(patterns)
+        pat_ = patterns;
+    else if(!pat_)
+        pat_ = new Pattern[kTracks][kPatterns];
+    for(int t = 0; t < kTracks; t++)
+        for(int k = 0; k < kPatterns; k++)
+            pat_[t][k] = Pattern();
     for(int t = 0; t < kTracks; t++)
     {
         rev_[t]  = 0;
@@ -201,6 +205,7 @@ void Sequencer::Init(Output* out)
         mute_[t] = false;
         skip_[t] = -1;
         skip_lanes_[t] = 0;
+        from_[t] = 0;
     }
     pos_ = next_clock_ = origin_ = 0.0;
     step_     = 0;
@@ -210,6 +215,7 @@ void Sequencer::Init(Output* out)
     bpm       = 120.f;
     swing     = 0.f;
     chord     = kMajor;
+    bar       = kBarSteps;
 }
 
 // ---- editing -------------------------------------------------------------------
@@ -651,6 +657,8 @@ void Sequencer::TakeRequest()
     step_    = 0;
     for(auto& k : skip_)
         k = -1;
+    for(auto& f : from_)
+        f = 0;
     if(r == kReqPlayAtPulse)
         origin_ = next_clock_;
     else
@@ -679,7 +687,7 @@ int Sequencer::TrackStep(int track) const
 {
     if(step_ == 0)
         return -1;
-    return (int)((step_ - 1) % pat_[track][cur_[track]].len);
+    return (int)((step_ - 1 - from_[track]) % pat_[track][cur_[track]].len);
 }
 
 // ---- time --------------------------------------------------------------------------
@@ -745,10 +753,10 @@ void Sequencer::FireStep()
 {
     int32_t k = step_++;
     int b = bar < 1 ? 1 : bar > kSteps ? kSteps : bar;
-    if(k % b == 0) // the bar: queued patterns start
+    if(k % b == 0) // the bar: queued patterns start, from their first step
         for(int t = 0; t < kTracks; t++)
             if(next_[t] >= 0)
-                cur_[t] = next_[t], next_[t] = -1;
+                cur_[t] = next_[t], next_[t] = -1, from_[t] = k;
     if(out_)
         out_->StepStarted((uint32_t)k);
 
@@ -757,7 +765,7 @@ void Sequencer::FireStep()
     for(int t = 0; t < kTracks; t++)
     {
         const Pattern& p   = pat_[t][cur_[t]];
-        int            idx = (int)(k % p.len);
+        int            idx = (int)((k - from_[t]) % p.len);
         Step s = p.s[idx];
         if(skip_[t] == idx)
         {
@@ -849,7 +857,7 @@ int Sequencer::Record(int track, int note, int velocity)
     int32_t k    = late ? step_ : last;
     int     pat  = cur_[track];
     Pattern& p   = pat_[track][pat];
-    int      idx = (int)(k % p.len);
+    int      idx = (int)((k - from_[track]) % p.len);
     Step     s   = p.s[idx];
     if(track == kDrums)
     {

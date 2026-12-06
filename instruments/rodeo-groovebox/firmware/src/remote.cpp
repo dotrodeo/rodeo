@@ -39,7 +39,9 @@ void (*say)(const char*) = nullptr;
 seq::Sequencer* sq       = nullptr;
 
 rodeo::Host host;
-uint8_t     memory[rodeo::Host::kMemory] DSY_SDRAM_BSS;
+// Three times the SDK's: a pattern of 64 drum steps is about 5 KB, and the screen
+// asks for all four tracks' at once
+uint8_t memory[3 * rodeo::Host::kMemory] DSY_SDRAM_BSS;
 
 // The MIDI out, from the audio callback: single producer, single consumer
 struct Msg
@@ -116,6 +118,8 @@ struct App : rodeo::HostApp
         int mute = 0;
         for(int t = 0; t < seq::kTracks; t++)
             mute |= sq->Muted(t) << t;
+        w.Add(",\"from\":[%ld,%ld,%ld,%ld]", (long)sq->From(0), (long)sq->From(1), (long)sq->From(2),
+              (long)sq->From(3));
         w.Add(",\"mute\":%d,\"rev\":[%lu,%lu,%lu,%lu],\"kit\":\"", mute, (unsigned long)sq->Rev(0),
               (unsigned long)sq->Rev(1), (unsigned long)sq->Rev(2), (unsigned long)sq->Rev(3));
         int kit = params::Get(params::Id(seq::kDrums, params::kShape));

@@ -502,6 +502,34 @@ void TestNudge()
           "nudge: a whole step, swapped with the one before");
 }
 
+// Patterns to four bars: a long one plays through, starts from its top when it
+// comes in at a bar, and holds a note four bars long
+void TestLongPatterns()
+{
+    Fresh(S);
+    S.SetLength(seq::kBass, 0, 32);
+    S.SetStep(seq::kBass, 0, 0, St(36));
+    S.SetStep(seq::kBass, 0, 20, St(48));
+    S.SetLength(seq::kLead, 1, 64);
+    S.SetStep(seq::kLead, 1, 0, St(60, 100, seq::kGateMax));
+    S.Play();
+    Run(S, 1.0);
+    S.Select(seq::kLead, 1); // in at the next bar, beat 4
+    Run(S, 18.9);             // to beat 19.9
+    auto bass = Of(Ev::On, seq::kBass);
+    Check(bass.size() >= 3 && bass[1].note == 48 && Near(bass[1].at, 5.0) && Near(bass[2].at, 8.0),
+          "long patterns: a two-bar pattern plays its second bar, then comes round");
+    auto lead = Of(Ev::On, seq::kLead);
+    Check(lead.size() == 1 && Near(lead[0].at, 4.0) && S.TrackStep(seq::kLead) == 63,
+          "long patterns: a queued one starts from its first step");
+    Check(Of(Ev::Off, seq::kLead).empty(), "long patterns: a note four bars long still sounding");
+    Run(S, 0.2);
+    auto off = Of(Ev::Off, seq::kLead);
+    Check(off.size() == 1 && Near(off[0].at, 20.0), "long patterns: and ending four bars on");
+    S.Stop();
+    Run(S, 0.01);
+}
+
 void TestFuzz()
 {
     srand(7);
@@ -523,7 +551,7 @@ void TestFuzz()
                         st.more[1] = rand() % 2 ? 30 + rand() % 50 : 0;
                         S.SetStep(t, p, i, st);
                     }
-                S.SetLength(t, p, 1 + rand() % 16);
+                S.SetLength(t, p, 1 + rand() % seq::kSteps);
             }
         S.swing = (rand() % 8) / 10.f;
         S.chord = rand() % seq::kChordShapes;
@@ -559,6 +587,7 @@ int main()
     TestLongAndOwnGates();
     TestMeter();
     TestNudge();
+    TestLongPatterns();
     TestFuzz();
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;

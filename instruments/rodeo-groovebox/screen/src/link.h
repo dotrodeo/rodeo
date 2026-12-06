@@ -321,6 +321,8 @@ struct Link
                     model.pat[t] = pat;
                     rev[t]       = r;
                 }
+            for(int t = 0; t < 4; t++) // an older firmware sends none: its patterns start together
+                model.from[t] = j.Has("from") ? j["from"][t].Int() : 0;
             if(j.Has("next"))
                 for(int t = 0; t < 4; t++)
                     model.next[t] = j["next"][t].Int(-1);
@@ -337,8 +339,8 @@ struct Link
             if(t >= 0 && t < 4 && n == model.pat[t])
             {
                 Pattern& pt = model.steps[t];
-                pt.len      = j["len"].Int(16);
-                for(int i = 0; i < STEPS; i++)
+                pt.len      = std::min(MAXSTEPS, std::max(1, j["len"].Int(16)));
+                for(int i = 0; i < MAXSTEPS; i++) // all of them, whatever the length (an older firmware sends 16)
                 {
                     const Json& s = j["s"][i];
                     pt.s[i]       = {s[(size_t)0].Int(), s[1].Int(100), s[2].Int(4), s[3].Int(), {0, 0}, {}};

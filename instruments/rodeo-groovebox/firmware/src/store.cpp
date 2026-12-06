@@ -15,7 +15,7 @@ namespace
 // The SD card's DMA reaches the SDRAM but not DTCM, where statics live. The
 // autosave has its own buffer and file, so a save by hand can come while it's
 // part way through.
-constexpr size_t kBuf = 96 * 1024;
+constexpr size_t kBuf = 160 * 1024; // 32 patterns of up to 64 steps
 alignas(32) char buf[kBuf] DSY_SDRAM_BSS;
 alignas(32) char auto_buf[kBuf] DSY_SDRAM_BSS;
 FIL              file DSY_SDRAM_BSS;

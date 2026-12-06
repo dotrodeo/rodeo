@@ -56,6 +56,9 @@ CpuLoadMeter        cpu;
 float               sample_rate = 48000.f;
 
 seq::Sequencer sequencer;
+// The patterns: 64 KB, too much for the DTCM where statics live. Raw bytes, so
+// nothing writes them before the SDRAM is up; Sequencer::Init() clears them.
+alignas(seq::Pattern) uint8_t pattern_bytes[seq::kTracks * seq::kPatterns * sizeof(seq::Pattern)] DSY_SDRAM_BSS;
 
 volatile uint32_t ext_pulses = 0; // MIDI clock pulses: the main loop counts them
 uint32_t          ext_taken  = 0; // and the callback takes them
@@ -364,7 +367,7 @@ int main(void)
     cpu.Init(sample_rate, kBlock);
     sound::prof.Init(System::GetTick, System::GetTickFreq(), sample_rate, kBlock);
 
-    sequencer.Init(sound::SeqOutput());
+    sequencer.Init(sound::SeqOutput(), reinterpret_cast<seq::Pattern (*)[seq::kPatterns]>(pattern_bytes));
     samples::Mount(); // lists the kits; Step() loads them
     if(!store::LoadCurrent(sequencer)) // what was playing when the power went
         starter::Load(sequencer);

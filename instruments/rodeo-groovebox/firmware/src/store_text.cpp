@@ -151,7 +151,7 @@ void Parse(char* text, seq::Sequencer& s)
             s.Load(t, k, seq::Pattern());
     for(int t = 0; t < seq::kTracks; t++)
         s.SetMute(t, false);
-    static char line[2048]; // a pattern of 64 drum steps, each with its gates
+    static char line[8192]; // a pattern of 64 drum steps, each with its gates
     char*       at = text;
     while(*at)
     {

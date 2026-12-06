@@ -36,7 +36,9 @@
 // chord track's carry two more notes, 0 for none, then the three notes'
 // velocities and gates. A velocity or gate of 0 follows the step's. The state's `cur`, `lane` and
 // `pitch` are the panel's cursor: its step, the drum lane, and the note (the
-// piano roll's row) on the selected track.
+// piano roll's row) on the selected track. A pattern has up to 64 steps, all of
+// them sent whatever its length; `from` is the global step each track's pattern
+// started on, so a track's step is (the step since Start - from) % its length.
 //
 // The MIDI out: what the sequencer plays, as notes on channels 1-4 (a track
 // each), and MIDI clock, Start and Stop. Queued by the audio callback (Note*,

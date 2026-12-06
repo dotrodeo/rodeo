@@ -279,7 +279,9 @@ E4 turn  page; held, view  hold 1 s save
   note at the roll's cursor (in the steps view, the step) a step; in the roll E6
   held and turned moves it a semitone or a drum lane.
 - **Gates** go to four bars, and each chord note and drum lane has its own
-  (firmware/src/seq.h).
+  (firmware/src/seq.h). **Patterns** go to four bars too (64 steps; Derek,
+  2026-12-06): one that comes in at a bar starts from its first step, and the
+  screen shows the bar the cursor is in.
 - **The meter** (4/4, 3/4, 2/4, 6/8, 5/8, 7/8) sets the bar: queued patterns start
   on it, and changing it changes every pattern a bar long to the new bar.
 - **Everything survives a reboot:** the Rodeo autosaves to the card a couple of
