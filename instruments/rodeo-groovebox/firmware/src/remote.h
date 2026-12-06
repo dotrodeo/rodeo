@@ -22,6 +22,10 @@
 //                  selected track's own output, from a rising zero crossing, in
 //                  thousandths of full scale; v the voices sounding (all tracks);
 //                  lp and lv the selected track's LFO, its phase and value (thousandths)
+//   28 profile     none                                  -> 68 where the audio
+//                  callback's time went over the last second (sound.h): {"mhz":480,
+//                  "avg":612,"peak":803,"s":{"drums":95,...}}, thousandths of a block
+//                  (tools/cpu_profile.py)
 //
 // A pattern is {"t":1,"n":0,"rev":3,"len":16,"s":[[36,100,4,0],[0],...]}: each step
 // note, velocity, gate (eighths of a step), flags (1 accent, 2 tie), or [0] when

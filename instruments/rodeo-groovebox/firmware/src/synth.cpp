@@ -445,6 +445,7 @@ void Engine::Process(const Params& p, float* left, float* right, size_t frames, 
     float hp_a     = p.hpf > 0.f ? expf(-2.f * (float)M_PI * p.hpf / sr_) : 0.f;
     float glide    = p.glide > 0.f ? expf(-block / p.glide) : 0.f;
     float body_idx = p.env_amount * 0.6f;
+    float det_up   = powf(2.f, p.detune / 24.f), det_down = 1.f / det_up; // once a block, not a voice
     const float env[7] = {p.attack, p.decay, p.sustain, p.release,
                           p.fattack < 0.f ? p.attack : p.fattack, p.fdecay, p.fsustain};
 
@@ -479,7 +480,7 @@ void Engine::Process(const Params& p, float* left, float* right, size_t frames, 
         float note = v.pitch + 12.f * p.octave + vib_semi + mod.pitch_semi;
         v.speed    = v.speed0 * speed_by;
         float f    = mtof(note);
-        float f0 = f * powf(2.f, -p.detune / 24.f), f1 = f * powf(2.f, p.detune / 24.f);
+        float f0 = f * det_down, f1 = f * det_up;
         v.osc[0].SetFreq(f0);
         v.osc[1].SetFreq(f1);
         v.sub.SetFreq(f * 0.5f);

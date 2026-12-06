@@ -32,6 +32,7 @@ enum Cmd : uint8_t
     kLoad      = 0x25,
     kTransport = 0x26,
     kScope     = 0x27,
+    kProfile   = 0x28,
 };
 
 void (*say)(const char*) = nullptr;
@@ -219,6 +220,20 @@ struct App : rodeo::HostApp
                 for(int k = 0; k < n; k++)
                     w.Add("%s%d", k ? "," : "", points[k]);
                 w.Add("]}");
+                h.End();
+                return true;
+            }
+            case kProfile:
+            {
+                auto               p = sound::prof.Latest();
+                rodeo::HostWriter& w = h.Begin(reply);
+                w.Add("{\"mhz\":%d,\"avg\":%d,\"peak\":%d,\"blocks\":%lu,\"shed\":%d,\"s\":{",
+                      (int)(daisy::System::GetSysClkFreq() / 1000000), (int)lroundf(p.total * 1000.f),
+                      (int)lroundf(p.peak * 1000.f), (unsigned long)p.blocks, sound::Shedding() ? 1 : 0);
+                for(int i = 0; i < sound::kSections; i++)
+                    w.Add("%s\"%s\":%d", i ? "," : "", sound::SectionName(i),
+                          (int)lroundf(p.share[i] * 1000.f));
+                w.Add("}}");
                 h.End();
                 return true;
             }

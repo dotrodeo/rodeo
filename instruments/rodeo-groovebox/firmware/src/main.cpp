@@ -66,9 +66,11 @@ void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, s
 {
     (void)in;
     cpu.OnBlockStart();
+    sound::prof.Start();
     float* pc[usb_audio::kChannels]
         = {from_computer[0], from_computer[1], from_computer[2], from_computer[3]};
     usb_audio::Receive(pc, frames);
+    sound::prof.Mark(sound::kUsbIn);
 
     // The clock: MIDI's, when sync says so, else the tempo
     if(params::Get(params::kSync))
@@ -82,6 +84,7 @@ void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, s
     }
     else
         sequencer.Advance(frames / sample_rate * sequencer.bpm / 60.0);
+    sound::prof.Mark(sound::kSeq);
 
     float* l = out[0];
     float* r = out[1];
@@ -95,6 +98,8 @@ void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, s
     static float silence[kBlock] = {};
     const float* to_computer[usb_audio::kChannels] = {l, r, silence, silence};
     usb_audio::Send(to_computer, frames);
+    sound::prof.Mark(sound::kOut);
+    sound::prof.EndBlock();
     cpu.OnBlockEnd();
     sound::Load(cpu.GetAvgCpuLoad());
 }
@@ -240,6 +245,26 @@ void TrsSend(const uint8_t* bytes, int n)
 
 //------------- The serial port -------------//
 
+// The audio callback's time by section, over the last second (sound.h)
+void PrintProfile()
+{
+    auto s = sound::prof.Latest();
+    if(!s.blocks)
+        return;
+    char buf[400];
+    int  n = snprintf(buf, sizeof buf, "audio callback, %d MHz: %d %% average, %d %% the longest block;",
+                      (int)(System::GetSysClkFreq() / 1000000), (int)(s.total * 100.f + 0.5f),
+                      (int)(s.peak * 100.f + 0.5f));
+    for(int i = 0; i < sound::kSections && n < (int)sizeof buf; i++)
+    {
+        int tenths = (int)(s.share[i] * 1000.f + 0.5f); // newlib-nano's printf has no %f
+        n += snprintf(buf + n, sizeof buf - n, "%s %s %d.%d", i ? "," : "", sound::SectionName(i),
+                      tenths / 10, tenths % 10);
+    }
+    Print(buf);
+    Print(" (%)\r\n");
+}
+
 void PrintState()
 {
     char             buf[800];
@@ -280,6 +305,7 @@ void PrintState()
                  r.sample ? "sample" : "synth", r.cutoff, r.res, r.drive);
         Print(buf);
     }
+    PrintProfile();
     cpu.Reset();
 }
 
@@ -305,7 +331,9 @@ void SerialTask()
 
 int main(void)
 {
-    hw.Init();
+    // 480 MHz, not libDaisy's default 400: a fifth more time for the sound. The
+    // Seed's STM32H750 is rated for it (libDaisy's "boost")
+    hw.Init(true);
     for(auto& k : key_track)
         k = -1;
     params::Init();
@@ -313,6 +341,7 @@ int main(void)
     sample_rate = hw.AudioSampleRate();
     sound::Init(sample_rate);
     cpu.Init(sample_rate, kBlock);
+    sound::prof.Init(System::GetTick, System::GetTickFreq(), sample_rate, kBlock);
 
     sequencer.Init(sound::SeqOutput());
     samples::Mount(); // lists the kits; Step() loads them
