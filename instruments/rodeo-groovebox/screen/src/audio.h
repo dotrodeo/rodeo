@@ -12,6 +12,20 @@
 // and tries again every two seconds; meanwhile Get() says nothing is fresh and the
 // world runs on the notes alone.
 //
+// HDMI out (optional, off unless HDMI_AUDIO=1, or `hdmi` set at run time): the
+// same thread plays the mix out of the Pi's HDMI as well, for a display or TV
+// with speakers. The Zero W's HDMI takes only IEC958 subframes, so it opens
+// plughw, which converts (HDMI_AUDIO_DEVICE overrides it). Not the "hdmi:" alias:
+// that comes from the card's own config, which ALSA reads once, at the first
+// open; the screen starts before the card is there, so it would never be found
+// (2026-12-06). About 3 % of
+// the core. The Rodeo's USB clock and the Pi's HDMI clock differ by some ppm, so
+// a linear resampler, trimmed by how full the HDMI buffer is, keeps the fill at
+// kHdmiTarget instead of drifting into an underrun every few minutes. Latency
+// from the Rodeo is ~40 ms plus the display's own (often more, outside a game
+// mode). While it's on, the thread runs SCHED_FIFO (the service's LimitRTPRIO)
+// above the drawing, which it can afford: ~1 ms in every 11.
+//
 // Included by main.cpp, inside its namespace (main.cpp includes the standard
 // headers first). Without ALSA (a Mac) it never opens.
 #pragma once
@@ -40,6 +54,14 @@ struct Audio
     std::atomic<long> analysis_us{0};   // their total cost, CPU time
     std::atomic<long> thread_us{0};     // the thread's own CPU time, all told
 
+    // HDMI out: `hdmi` asks for it (the screen or the Rodeo can flip it at any
+    // time); the rest says how it's going
+    static constexpr int kHdmiTarget = 1024, kHdmiBuffer = 4096; // frames, before each write
+    std::atomic<bool>  hdmi{false}, hdmi_open{false};
+    std::atomic<int>   hdmi_xruns{0};   // underruns, since the last report
+    std::atomic<int>   hdmi_fill{0};    // frames queued, smoothed
+    std::atomic<float> hdmi_ppm{0};     // the resampler's trim
+
     static long CpuUs() // this thread's CPU time
     {
 #ifdef __linux__
@@ -63,6 +85,8 @@ struct Audio
     {
         if(getenv("NOAUDIO"))
             return;
+        const char* h = getenv("HDMI_AUDIO");
+        hdmi = h && atoi(h) != 0;
         th = std::thread([this] { Run(); });
     }
     void Stop()
@@ -200,11 +224,154 @@ struct Audio
         return nullptr;
     }
 
+
+    // ---- HDMI out, on the capture thread
+
+    snd_pcm_t* out = nullptr;
+    float      out_fill = kHdmiTarget; // frames queued before a write, smoothed
+    float      rs_pos = 0, rs_prev[2] = {}; // the resampler: where between prev and the next frame
+    std::vector<int16_t> out_buf;
+    std::chrono::steady_clock::time_point out_retry{};
+    bool       out_said_missing = false;
+
+    void Priority(bool high) // above the drawing while HDMI plays, below it otherwise
+    {
+        sched_param sp{};
+        if(high)
+        {
+            sp.sched_priority = 10;
+            if(pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp) == 0)
+                return;
+            printf("audio: no SCHED_FIFO (%s); HDMI may underrun while the screen is busy\n", strerror(errno)), fflush(stdout);
+        }
+        pthread_setschedparam(pthread_self(), SCHED_OTHER, &sp);
+        // below the drawing: it needs half a millisecond in every 16, and ALSA holds 85 ms
+        setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);
+    }
+
+    void OutPrefill()
+    {
+        std::vector<int16_t> zeros(kHdmiTarget * 2, 0);
+        snd_pcm_writei(out, zeros.data(), kHdmiTarget);
+        out_fill = kHdmiTarget;
+    }
+
+    void OutOpen()
+    {
+        if(std::chrono::steady_clock::now() < out_retry)
+            return;
+        out_retry           = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        const char* env     = getenv("HDMI_AUDIO_DEVICE");
+        std::string dev     = env ? env : "plughw:CARD=vc4hdmi,DEV=0";
+        snd_pcm_t*  pcm     = nullptr;
+        int         err     = snd_pcm_open(&pcm, dev.c_str(), SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK);
+        if(err >= 0)
+        {
+            snd_pcm_hw_params_t* hw;
+            snd_pcm_hw_params_alloca(&hw);
+            unsigned          rate = 48000;
+            snd_pcm_uframes_t period = 256, buffer = kHdmiBuffer;
+            snd_pcm_sw_params_t* sw;
+            snd_pcm_sw_params_alloca(&sw);
+            bool ok = (err = snd_pcm_hw_params_any(pcm, hw)) >= 0
+                      && (err = snd_pcm_hw_params_set_access(pcm, hw, SND_PCM_ACCESS_RW_INTERLEAVED)) >= 0
+                      && (err = snd_pcm_hw_params_set_format(pcm, hw, SND_PCM_FORMAT_S16_LE)) >= 0
+                      && (err = snd_pcm_hw_params_set_channels(pcm, hw, 2)) >= 0
+                      && (err = snd_pcm_hw_params_set_rate(pcm, hw, rate, 0)) >= 0
+                      && (err = snd_pcm_hw_params_set_period_size_near(pcm, hw, &period, nullptr)) >= 0
+                      && (err = snd_pcm_hw_params_set_buffer_size_near(pcm, hw, &buffer)) >= 0
+                      && (err = snd_pcm_hw_params(pcm, hw)) >= 0
+                      && (err = snd_pcm_sw_params_current(pcm, sw)) >= 0
+                      && (err = snd_pcm_sw_params_set_start_threshold(pcm, sw, kHdmiTarget)) >= 0
+                      && (err = snd_pcm_sw_params(pcm, sw)) >= 0
+                      && (err = snd_pcm_prepare(pcm)) >= 0 && (int)buffer >= kHdmiTarget + 2 * kPeriod;
+            if(ok)
+            {
+                out = pcm;
+                OutPrefill();
+                rs_pos = 0, rs_prev[0] = rs_prev[1] = 0;
+                out_said_missing = false;
+                hdmi_open = true;
+                Priority(true);
+                printf("audio: playing to %s too, buffer %d frames, period %d\n", dev.c_str(), (int)buffer, (int)period);
+                fflush(stdout);
+                return;
+            }
+            snd_pcm_close(pcm);
+        }
+        if(!out_said_missing)
+            printf("audio: can't play to %s (%s); trying every 2 s\n", dev.c_str(), snd_strerror(err)), fflush(stdout);
+        out_said_missing = true;
+    }
+
+    void OutClose()
+    {
+        if(!out)
+            return;
+        snd_pcm_drop(out);
+        snd_pcm_close(out);
+        out       = nullptr;
+        hdmi_open = false;
+        Priority(false);
+        printf("audio: HDMI off\n"), fflush(stdout);
+    }
+
+    // One capture period's frames (interleaved, `channels` each; inputs 1 and 2
+    // are the mix) to HDMI, resampled by a hair to hold the queue at kHdmiTarget
+    void OutWrite(const int16_t* in, int frames, int channels)
+    {
+        snd_pcm_sframes_t avail = snd_pcm_avail_update(out);
+        if(avail == -EPIPE || snd_pcm_state(out) == SND_PCM_STATE_XRUN)
+        {
+            hdmi_xruns++;
+            snd_pcm_prepare(out);
+            OutPrefill();
+            avail = snd_pcm_avail_update(out);
+        }
+        if(avail < 0)
+        {
+            if(avail == -ENODEV || snd_pcm_recover(out, (int)avail, 1) < 0)
+            {
+                printf("audio: HDMI lost (%s)\n", snd_strerror((int)avail)), fflush(stdout);
+                OutClose();
+            }
+            return;
+        }
+        float fill = (float)(kHdmiBuffer - avail);
+        out_fill += 0.02f * (fill - out_fill); // ~0.5 s at 94 writes a second
+        // more queued than wanted: step a little faster through the input, and
+        // the other way round; at most 2000 ppm (inaudible), 50 frames off: 100 ppm
+        float trim = fmaxf(-0.002f, fminf(0.002f, (out_fill - kHdmiTarget) * 2e-6f));
+        hdmi_fill  = (int)out_fill;
+        hdmi_ppm   = trim * 1e6f;
+        float step = 1.f + trim;
+
+        out_buf.resize((frames + 8) * 2);
+        int n = 0;
+        for(int f = 0; f < frames; f++)
+        {
+            const int16_t* x = &in[f * channels];
+            while(rs_pos < 1.f && n < frames + 8)
+            {
+                out_buf[n * 2]     = (int16_t)lrintf(rs_prev[0] + (x[0] - rs_prev[0]) * rs_pos);
+                out_buf[n * 2 + 1] = (int16_t)lrintf(rs_prev[1] + (x[1] - rs_prev[1]) * rs_pos);
+                n++;
+                rs_pos += step;
+            }
+            rs_pos -= 1.f;
+            rs_prev[0] = x[0], rs_prev[1] = x[1];
+        }
+        if(n > avail) // nearly full (the display stalled?): drop what doesn't fit
+            n = (int)avail;
+        snd_pcm_sframes_t w = snd_pcm_writei(out, out_buf.data(), n);
+        if(w == -EPIPE)
+            hdmi_xruns++, snd_pcm_prepare(out), OutPrefill();
+    }
+
     void Run()
     {
         Tables();
-        // below the drawing: it needs half a millisecond in every 16, and ALSA holds 85 ms
-        setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);
+        Priority(false);
         std::vector<int16_t> buf;
         bool                 said_missing = false;
         while(!quit)
@@ -248,6 +415,16 @@ struct Audio
                     continue;
                 }
                 last_data = std::chrono::steady_clock::now();
+                if(hdmi && !out)
+                {
+                    OutOpen();
+                    // opening HDMI can take longer than the stall check allows
+                    last_data = std::chrono::steady_clock::now();
+                }
+                else if(!hdmi && out)
+                    OutClose();
+                if(out)
+                    OutWrite(buf.data(), (int)got, channels);
                 thread_us = CpuUs();
                 for(int f = 0; f + 1 < got; f += 2) // two frames to one: 24 kHz
                 {
@@ -263,6 +440,7 @@ struct Audio
                 }
             }
             snd_pcm_close(pcm);
+            OutClose(); // with no Rodeo, nothing to play
             open = false;
             for(int i = 0; i < 20 && !quit; i++)
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -271,4 +449,14 @@ struct Audio
 #else
     void Run() {}
 #endif
+    // A line for the frame-rate report (F): how HDMI out is going, or nothing
+    std::string HdmiReport()
+    {
+        if(!hdmi_open)
+            return hdmi ? "  hdmi: asked for, not open\n" : "";
+        char line[96];
+        snprintf(line, sizeof line, "  hdmi: queue %d frames, trim %+.0f ppm, %d underruns\n", (int)hdmi_fill,
+                 (float)hdmi_ppm, hdmi_xruns.exchange(0));
+        return line;
+    }
 } audio;

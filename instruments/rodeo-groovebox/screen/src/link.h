@@ -297,6 +297,7 @@ struct Link
             model.chord  = values.count("chords.chord") ? values["chords.chord"] : model.chord;
             model.main   = values.count("main") && values["main"]; // an older firmware has no Main page
             model.meter  = values.count("meter") ? values["meter"] : 0;
+            model.hdmi   = values.count("hdmi") ? values["hdmi"] : -1;
             model.rec    = j["rec"].Int() != 0;
             model.cursor = j["cur"].Int(-1);
             model.lane   = j["lane"].Int();
@@ -522,7 +523,7 @@ struct Link
         if(model.main) // the globals' pages: firmware/src/params.h
         {
             static const char* main[2][5] = {{"PLAY", "tempo", "swing", "meter", "master"},
-                                             {"SETUP", "sync", "mirror", "fx", "fxtime"}};
+                                             {"SETUP", "sync", "mirror", "fx", "hdmi"}};
             int pg           = model.page == 1 ? 1 : 0;
             model.page_title = main[pg][0];
             for(int k = 0; k < 4; k++)

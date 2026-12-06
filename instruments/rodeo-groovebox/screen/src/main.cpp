@@ -15,11 +15,12 @@
 //   SPLASH=0                      no splash: straight to the world
 //   SPLASH_SHOT=splash.png        render the splash (the boot splash's picture) and quit
 //   NOAUDIO=1                     don't capture the Rodeo's sound (audio.h)
+//   HDMI_AUDIO=1                  play the Rodeo's sound out of HDMI too (audio.h; H flips it)
 //   VIEW=1, MAIN=n                the demo in the roll; on the Main page, in meter n
 //
 // Keys: space plays and stops, 1-4 select a track, 5 the Main page, Tab the next page, R record,
 // V the piano roll
-// (with a Rodeo they go to it), Esc quits.
+// (with a Rodeo they go to it), H the Rodeo's sound on HDMI, Esc quits.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -38,6 +39,9 @@
 #ifdef __linux__
 #include <alsa/asoundlib.h> // link.h, which is included inside the namespace below
 #include <sys/resource.h>   // audio.h's thread
+#include <pthread.h>        // audio.h: SCHED_FIFO while it plays to HDMI
+#include <sched.h>
+#include <errno.h>
 #include <stddef.h>     // NotifyReady: offsetof
 #include <sys/socket.h> // NotifyReady
 #include <sys/syscall.h>
@@ -430,6 +434,7 @@ struct Model
     int     view = 0, chord = 1; // the sequencer: 0 steps, 1 the piano roll; the chord track's shape
     bool    main = false;        // the Main page is up, not the track's
     int     meter = 0;           // the time signature, as firmware/src/seq.h's Meter
+    int     hdmi  = -1;          // the Rodeo's `hdmi` setting: sound out of HDMI too; -1 none (audio.h's own)
     int     pitch = 60;          // the panel's cursor row in the roll
     float   levels[4] = {0.8f, 0.8f, 0.8f, 0.8f}; // pot bank 2, 0..1 (link.h)
     float   master    = 0.8f;                     // the master volume, 0..1 (0.8 about unity)
@@ -1857,6 +1862,15 @@ int main()
         }
         if(IsKeyPressed(KEY_F))
             report = !report;
+        if(IsKeyPressed(KEY_H)) // with a Rodeo that has the setting, flipped there (the Main page's SETUP)
+        {
+            if(model.live && model.hdmi >= 0)
+                link_.SetParam("hdmi", audio.hdmi ? 0 : 1);
+            else
+                audio.hdmi = !audio.hdmi;
+        }
+        if(model.live && model.hdmi >= 0 && audio.hdmi != (model.hdmi != 0))
+            audio.hdmi = model.hdmi != 0;
         link_.Tick();
         Listen(dt);
         if(splash_until < 0 && (link_.answered || GetTime() > kSplashWait || splash == 0))
@@ -1923,6 +1937,7 @@ int main()
                     printf("  heard: drums %.2f bass %.2f lead %.2f chords %.2f (levels, master %.2f, mutes)\n", Loudness(0),
                            Loudness(1), Loudness(2), Loudness(3), model.master);
                 }
+                printf("%s", audio.HdmiReport().c_str());
                 fflush(stdout);
             }
             if(report && getenv("PROFILE"))

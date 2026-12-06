@@ -17,6 +17,11 @@
 # and SSH (drop-ins from pi-boot-tune.sh) start after that, so on the Zero W's one
 # core they don't slow the first frame down. If it never draws, they start
 # anyway when TimeoutStartSec runs out.
+#
+# HDMI_AUDIO=1 plays the Rodeo's sound out of HDMI too (src/audio.h; 0 turns it
+# off, H on a keyboard flips it). While it plays, the audio thread runs
+# SCHED_FIFO above the drawing so the display never runs dry: LimitRTPRIO
+# allows that.
 [Unit]
 Description=rodeo-groovebox screen
 DefaultDependencies=no
@@ -30,6 +35,8 @@ TimeoutStartSec=60
 User=synthtv
 WorkingDirectory=/home/synthtv/screen
 Nice=-5
+LimitRTPRIO=20
+Environment=HDMI_AUDIO=1
 ExecStartPre=-+/bin/sh -c 'chgrp video /dev/dri/card0 && chmod g+rw /dev/dri/card0; chgrp render /dev/dri/renderD128 && chmod g+rw /dev/dri/renderD128'
 ExecStartPre=-+/usr/bin/plymouth quit --retain-splash
 ExecStart=/home/synthtv/screen/groovebox-screen

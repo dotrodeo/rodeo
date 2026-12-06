@@ -66,6 +66,7 @@ enum : uint8_t
     kView   = kGlobal + 9, // the screen's sequencer: 0 steps, 1 a piano roll of the selected track
     kMeter  = kGlobal + 10, // the time signature (seq::Meter)
     kMain   = kGlobal + 11, // 1: the panel and the screen are on the Main page, not a track's
+    kHdmi   = kGlobal + 12, // 1: the screen plays the Rodeo's sound out of HDMI too (its audio.h)
 };
 
 /** Where the panel and the screen are, not part of the song: not saved, and not
@@ -130,7 +131,8 @@ const insert::Settings& Insert(int track);
 // On the Main page (`main` 1) they're the globals' instead of the track's:
 //
 //   PLAY   tempo, swing, meter, master
-//   SETUP  sync, mirror, the send effect, its size
+//   SETUP  sync, mirror, the send effect, HDMI audio (the send's size is on
+//          each track's MIX page)
 
 /** How many pages track t has (5 or 6: the LFO, the effect and the mix last). */
 int Pages(int track);
