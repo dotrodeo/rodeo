@@ -7,6 +7,8 @@ profile command's sections (src/remote.h, 28), in % of a block's time.
     pip3 install mido python-rtmidi
     python3 instruments/rodeo-groovebox/firmware/tools/cpu_profile.py           # every effect
     python3 instruments/rodeo-groovebox/firmware/tools/cpu_profile.py --now     # just as it is
+    python3 cpu_profile.py --raw /dev/snd/midiC1D0    # no mido: ALSA's raw MIDI device
+                                                      # (the Pi; stop the screen first)
 
 It puts back what it changes: the effects, the send effect, the transport. Over
 95 % average the firmware drops the track effects (`shed`), so a row with shed
@@ -17,7 +19,50 @@ import os
 import sys
 import time
 
-import mido
+
+class Raw:
+    """An ALSA raw MIDI device, for where mido isn't installed (the Pi): the same
+    send() and iter_pending() as mido's ports, for SysEx only."""
+
+    class Msg:
+        type = 'sysex'
+
+        def __init__(self, data):
+            self.data = data
+
+    def __init__(self, path):
+        self.fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+        self.buf, self.inside = [], False
+
+    def send(self, m):
+        os.write(self.fd, bytes([0xF0] + list(m.data) + [0xF7]))
+
+    def iter_pending(self):
+        try:
+            got = os.read(self.fd, 4096)
+        except BlockingIOError:
+            got = b''
+        for b in got:
+            if b >= 0xF8:
+                continue  # clock and the like, even in the middle of SysEx
+            if b == 0xF0:
+                self.buf, self.inside = [], True
+            elif b == 0xF7 and self.inside:
+                self.inside = False
+                yield Raw.Msg(self.buf)
+            elif self.inside:
+                self.buf.append(b)
+
+
+class _Sysex:
+    def __init__(self, data):
+        self.data = data
+
+
+try:
+    import mido
+except ImportError:
+    mido = None
 
 HEADER = [0x7D, 0x52, 0x44, 0x02]
 PROFILE, TRANSPORT = 0x28, 0x26
@@ -32,7 +77,8 @@ def port_name(names):
 
 
 def send(out, cmd, data=()):
-    out.send(mido.Message('sysex', data=HEADER + [cmd] + list(data)))
+    out.send(_Sysex(HEADER + [cmd] + list(data)) if isinstance(out, Raw)
+             else mido.Message('sysex', data=HEADER + [cmd] + list(data)))
 
 
 def one(inp, want, timeout=1.5):
@@ -49,8 +95,11 @@ def one(inp, want, timeout=1.5):
 
 
 def main():
-    inp = mido.open_input(port_name(mido.get_input_names()))
-    out = mido.open_output(port_name(mido.get_output_names()))
+    if '--raw' in sys.argv:
+        inp = out = Raw(sys.argv[sys.argv.index('--raw') + 1])
+    else:
+        inp = mido.open_input(port_name(mido.get_input_names()))
+        out = mido.open_output(port_name(mido.get_output_names()))
     send(out, 0x01)
     params = {p['key']: p for p in one(inp, 0x41)['params']}
     send(out, 0x02)
