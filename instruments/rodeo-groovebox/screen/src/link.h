@@ -485,17 +485,19 @@ struct Link
     // The selected track's page, from the values
     void Page()
     {
-        static const char* drums[4][5] = {{"KIT", "kit", "tune", "decay", "level"},
+        static const char* drums[5][5] = {{"KIT", "kit", "tune", "decay", "level"},
                                           {"FILTER", "cutoff", "resonance", "drive", "send"},
                                           {"LFO", "lfodest", "lfoshape", "lforate", "lfodepth"},
-                                          {"FX", "fxtype", "fxa", "fxb", "fxmix"}};
-        static const char* synth[5][5] = {{"ENVELOPE", "attack", "decay", "sustain", "release"},
+                                          {"FX", "fxtype", "fxa", "fxb", "fxmix"},
+                                          {"MIX", "level", "pan", "send", "fxtime"}};
+        static const char* synth[6][5] = {{"ENVELOPE", "attack", "decay", "sustain", "release"},
                                           {"FILTER", "cutoff", "resonance", "env", "drive"},
                                           {"OSC", "shape", "detune", "octave", "glide"},
                                           {"LFO", "lfodest", "lfoshape", "lforate", "lfodepth"},
-                                          {"FX", "fxtype", "fxa", "fxb", "fxmix"}};
+                                          {"FX", "fxtype", "fxa", "fxb", "fxmix"},
+                                          {"MIX", "level", "pan", "send", "fxtime"}};
         static const char* names[4]    = {"drums", "bass", "lead", "chords"};
-        int t = model.track, pages = t == 0 ? 4 : 5, pg = model.page < pages ? model.page : pages - 1;
+        int t = model.track, pages = t == 0 ? 5 : 6, pg = model.page < pages ? model.page : pages - 1;
         const char* const* row = t == 0 ? drums[pg] : synth[pg];
         model.page_title       = row[0];
         for(int k = 0; k < 4; k++)
@@ -503,7 +505,7 @@ struct Link
             std::string n = row[k + 1];
             if(t == 3 && pg == 2 && k == 3)
                 n = "chord";
-            std::string key = std::string(names[t]) + "." + n;
+            std::string key = n == "fxtime" ? n : std::string(names[t]) + "." + n; // fxtime is shared
             int         v   = values.count(key) ? values[key] : 0;
             Item&       it  = model.items[k];
             it.name         = Label(n);
@@ -526,6 +528,8 @@ struct Link
             return "TYPE";
         if(n == "fxmix")
             return "MIX";
+        if(n == "fxtime")
+            return "SIZE";
         std::string s = n.rfind("lfo", 0) == 0 ? n.substr(3) : n; // lfodest: DEST
         for(char& c : s)
             c = (char)toupper(c);
@@ -562,6 +566,8 @@ struct Link
             return "";
         const Param& p = it->second;
         std::string  s;
+        if(key.size() > 4 && key.compare(key.size() - 4, 4, ".pan") == 0)
+            return v == 0 ? "C" : v < 0 ? "L" + std::to_string(-v) : "R" + std::to_string(v);
         if(key.size() > 4 && key.compare(key.size() - 4, 4, ".fxa") == 0)
         {
             // the delay's time (as the LFO's rate), or the rate in Hz (insert.cpp's RateHz)

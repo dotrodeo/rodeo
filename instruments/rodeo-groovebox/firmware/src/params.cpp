@@ -109,7 +109,7 @@ const GlobalDef kGlobals[] = {
     {kFxTime, "fxtime", 0, 1000, 500, PERMILLE, nullptr},
     {kMaster, "master", 0, 1000, 800, PERMILLE, nullptr},
     {kTrack, "track", 0, 3, 0, "", kTrackNames},
-    {kPage, "page", 0, 4, 0, "", nullptr},
+    {kPage, "page", 0, 5, 0, "", nullptr},
     {kSync, "sync", 0, 1, 0, "", kSyncNames},
     {kMirror, "mirror", 0, 1, 0, "", kOffOn},
     {kView, "view", 0, 1, 0, "", kViewNames},
@@ -454,13 +454,13 @@ const insert::Settings& Insert(int track)
 
 int Pages(int track)
 {
-    return track == seq::kDrums ? 4 : 5;
+    return track == seq::kDrums ? 5 : 6;
 }
 
 const char* PageName(int track, int page)
 {
-    static const char* const kDrumPages[]  = {"KIT", "FILTER", "LFO", "FX"};
-    static const char* const kSynthPages[] = {"ENVELOPE", "FILTER", "OSC", "LFO", "FX"};
+    static const char* const kDrumPages[]  = {"KIT", "FILTER", "LFO", "FX", "MIX"};
+    static const char* const kSynthPages[] = {"ENVELOPE", "FILTER", "OSC", "LFO", "FX", "MIX"};
     if(page < 0 || page >= Pages(track))
         return "?";
     return track == seq::kDrums ? kDrumPages[page] : kSynthPages[page];
@@ -479,6 +479,11 @@ int PageParam(int track, int page, int k)
                                               {kInsType, kInsA, kInsB, kInsMix}};
     if(page < 0 || page >= Pages(track) || k < 0 || k > 3)
         return -1;
+    if(page == Pages(track) - 1) // MIX, the last: level, pan, the reverb send, and its size (shared)
+    {
+        static const uint8_t kMix[3] = {kLevel, kPan, kSend};
+        return k < 3 ? Id(track, kMix[k]) : kFxTime;
+    }
     int offset = track == seq::kDrums ? kDrumPages[page][k] : kSynthPages[page][k];
     if(track == seq::kChords && page == 2 && k == 3)
         offset = kChord; // chords glide nowhere: the slider is the chord's shape

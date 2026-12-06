@@ -17,6 +17,7 @@
 // V the piano roll
 // (with a Rodeo they go to it), Esc quits.
 #include <algorithm>
+#include <complex>
 #include <stdint.h>
 #include <math.h>
 #include <stdio.h>
@@ -417,14 +418,16 @@ struct Model
 float energy[4];
 float flash[4][STEPS];
 
-const char* kDrumPages[4][5]  = {{"KIT", "KIT", "TUNE", "DECAY", "LEVEL"}, {"FILTER", "CUTOFF", "RES", "DRIVE", "SEND"},
-                                 {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"}, {"FX", "TYPE", "TIME", "FEEDBK", "MIX"}};
-const char* kSynthPages[5][5] = {{"ENVELOPE", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
+const char* kDrumPages[5][5]  = {{"KIT", "KIT", "TUNE", "DECAY", "LEVEL"}, {"FILTER", "CUTOFF", "RES", "DRIVE", "SEND"},
+                                 {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"}, {"FX", "TYPE", "TIME", "FEEDBK", "MIX"},
+                                 {"MIX", "LEVEL", "PAN", "SEND", "SIZE"}};
+const char* kSynthPages[6][5] = {{"ENVELOPE", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
                                  {"FILTER", "CUTOFF", "RES", "ENV", "DRIVE"},
                                  {"OSC", "SHAPE", "DETUNE", "OCTAVE", "GLIDE"},
                                  {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"},
-                                 {"FX", "TYPE", "TIME", "FEEDBK", "MIX"}};
-int Pages(int t) { return t == 0 ? 4 : 5; }
+                                 {"FX", "TYPE", "TIME", "FEEDBK", "MIX"},
+                                 {"MIX", "LEVEL", "PAN", "SEND", "SIZE"}};
+int Pages(int t) { return t == 0 ? 5 : 6; }
 const char* const* PageNames(int t, int page) { return t == 0 ? kDrumPages[page] : kSynthPages[page]; }
 
 // ------------------------------------------------------------------ the world
@@ -1094,24 +1097,68 @@ void DrawGraph(float x, float y, float w, float h, int t)
             return;
         }
         float ph = clk * 0.05f * powf(100.f, std::max(0, std::min(1000, a)) / 1000.f) * PI2;
-        for(int pass = 0; pass < (type == 2 ? 2 : 1); pass++)
+        if(type == 3)
         {
+            // the phaser's response, as insert.cpp computes it: the dry plus four
+            // allpasses with feedback, its notches swept by the rate; 20 Hz to 20 kHz
+            // on a log scale, 100 Hz, 1 kHz and 10 kHz marked
+            using C       = std::complex<float>;
+            float sweep   = 0.5f + 0.5f * sinf(ph), fc = 200.f * powf(2.f, 4.f * b * sweep);
+            float k       = tanf(3.14159265f * fc / 48000.f), ap = (1 - k) / (1 + k);
+            for(float mark : {100.f, 1000.f, 10000.f})
+                Fill(x + logf(mark / 20) / logf(1000) * w, y + 6, 1, h - 6, FAINT);
             Begin();
             for(int i = 0; i <= 160; i++)
             {
-                float f = i / 160.f, val = 0;
-                if(type == 2)
-                    val = sinf(f * PI2 * 3 + (pass ? 1 : -1) * b * 1.2f * sinf(ph + pass * 2)) * 0.7f;
-                else if(type == 3)
-                {
-                    float c1 = 0.25f + 0.2f * b * sinf(ph), c2 = c1 + 0.3f;
-                    val = 0.7f - mix * 0.9f * (expf(-powf((f - c1) / 0.05f, 2)) + expf(-powf((f - c2) / 0.05f, 2)));
-                    val = val * 2 - 0.7f;
-                }
-                To(x + f * w, y + h / 2 - val * (h / 2 - 12));
+                float f  = 20.f * powf(1000.f, i / 160.f);
+                C     z  = std::polar(1.f, -PI2 * f / 48000.f); // e^-jw
+                C     a1 = (C(-ap) + z) / (C(1) - ap * z);
+                C     a4 = a1 * a1 * a1 * a1;
+                C     o  = 0.5f * (C(1) + a4 / (C(1) - 0.5f * a4));
+                float mag = (1 - mix) + mix * std::abs(o);
+                To(x + i / 160.f * w, y + h - 8 - std::min(1.4f, mag) / 1.4f * (h - 16));
             }
-            Stroke(type ? (pass ? Tint(t, 0.5f) : Col(t)) : Tint(t, 0.3f), 2.5f);
+            Stroke(Col(t), 2.5f);
+            return;
         }
+        if(type == 2)
+        {
+            // a chorus: the sound, and a copy a few milliseconds behind it whose delay
+            // sways with the rate, as far as the depth; the copy as bright as the mix
+            float shift = 0.12f * b * sinf(ph);
+            for(int pass = 0; pass < 2; pass++)
+            {
+                float off = pass ? shift + 0.06f : 0;
+                Begin();
+                for(int i = 0; i <= 160; i++)
+                {
+                    float f = i / 160.f;
+                    To(x + f * w, y + h / 2 - sinf((f - off) * PI2 * 3) * 0.75f * (h / 2 - 12));
+                }
+                Stroke(pass ? Tint(t, 0.35f + 0.65f * mix) : Tint(t, 0.4f), pass ? 2.5f : 2.f);
+            }
+            return;
+        }
+        Line(x, y + h / 2, x + w, y + h / 2, 2.5f, Tint(t, 0.3f)); // off: the sound passes untouched
+        return;
+    }
+    else if(title == "MIX")
+    {
+        // the track in the stereo field (a ring at its pan, as big as its level) and its
+        // send into the shared reverb (a tail as tall as the send, as long as the size)
+        float lvl = v(0), pan = model.items[1].value / 100.f, send = v(2), size = v(3);
+        Line(x, y + h / 2, x + w, y + h / 2, 1, FAINT);
+        Text("L", x, y + h / 2 - 8, 11, DIM, 0);
+        Text("R", x + w, y + h / 2 - 8, 11, DIM, 2);
+        float cx = x + w / 2 + pan * (w / 2 - 20), r = 6 + 26 * lvl * (0.85f + 0.15f * e);
+        Circle(cx, y + h / 2, r, Col(t), 2.5f);
+        Begin();
+        for(int i = 0; i <= 80; i++)
+        {
+            float f = i / 80.f, tail = send * expf(-f / (0.08f + 0.5f * size));
+            To(cx + f * (w / 2), y + h - 6 - tail * (h / 2 - 16));
+        }
+        Stroke(Tint(t, 0.6f), 2);
         return;
     }
     else if(title == "LFO")

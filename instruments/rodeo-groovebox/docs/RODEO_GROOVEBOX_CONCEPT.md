@@ -69,6 +69,10 @@ And then **FX**, an effect on the track before its level, pan and reverb send: T
 each division, as the LFO's rate) and FEEDBK, for a chorus or phaser RATE (0.05 to
 5 Hz) and DEPTH, and MIX. The reverb stays one, shared, on each track's send.
 
+The last page, **MIX**: LEVEL, PAN, SEND (to the shared reverb) and SIZE (the reverb's,
+shared by every track). The screens draw the track in the stereo field and its
+reverb tail.
+
 CPU, measured on the Rodeo with one type on all four tracks while the starter
 patterns play (2026-12-05): none about 64 %, delay 80 %, chorus 85 %, phaser 76 %. If
 the average passes 95 % the effects are skipped until it's under 80 % again, so the

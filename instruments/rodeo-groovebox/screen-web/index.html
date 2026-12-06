@@ -87,13 +87,14 @@ const flash = Array.from({ length: 4 }, () => new Float32Array(STEPS));
 
 const LFO_PAGE = ['LFO', ['lfodest', 'lfoshape', 'lforate', 'lfodepth']];
 const FX_PAGE = ['FX', ['fxtype', 'fxa', 'fxb', 'fxmix']]; // firmware/src/insert.h
+const MIX_PAGE = ['MIX', ['level', 'pan', 'send', 'fxtime']]; // fxtime: the shared reverb's size
 const PAGES = {
-  drums:  [['KIT', ['kit', 'tune', 'decay', 'level']], ['FILTER', ['cutoff', 'resonance', 'drive', 'send']], LFO_PAGE, FX_PAGE],
-  synth:  [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'glide']], LFO_PAGE, FX_PAGE],
-  chords: [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'chord']], LFO_PAGE, FX_PAGE],
+  drums:  [['KIT', ['kit', 'tune', 'decay', 'level']], ['FILTER', ['cutoff', 'resonance', 'drive', 'send']], LFO_PAGE, FX_PAGE, MIX_PAGE],
+  synth:  [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'glide']], LFO_PAGE, FX_PAGE, MIX_PAGE],
+  chords: [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'chord']], LFO_PAGE, FX_PAGE, MIX_PAGE],
 };
 const LABEL = { resonance: 'RES', lfodest: 'DEST', lfoshape: 'SHAPE', lforate: 'RATE', lfodepth: 'DEPTH',
-                fxtype: 'TYPE', fxa: 'RATE', fxb: 'DEPTH', fxmix: 'MIX' };
+                fxtype: 'TYPE', fxa: 'RATE', fxb: 'DEPTH', fxmix: 'MIX', fxtime: 'SIZE' };
 const fxRateHz = a => 0.05 * Math.pow(100, Math.max(0, Math.min(1000, a)) / 1000); // insert.cpp's RateHz
 const label = n => LABEL[n] || n.toUpperCase();
 // firmware/src/lfo.cpp's rates: a cycle's length in beats at each division, and
@@ -127,6 +128,7 @@ function show(key, v) {
   const p = params[key];
   if(!p) return '';
   if(key === 'drums.kit') return (kits[v] || model.kit || '-').toUpperCase().slice(0, 6);
+  if(key.endsWith('.pan')) return v === 0 ? 'C' : v < 0 ? `L${-v}` : `R${v}`;
   if(key.endsWith('.fxa')) {      // the delay's time (as the LFO's rate), or the rate in Hz
     const type = values[key.replace('.fxa', '.fxtype')] | 0;
     if(type === 1) return v % 100 === 0 ? LFO_NAMES[v / 100] : `${Math.round(lfoBeatsAt(v) * 60000 / model.bpm)}MS`;
@@ -144,7 +146,7 @@ function livePage() {
   return {
     title: pg[0],
     items: pg[1].map(n => {
-      const key = `${TRACKS[t].key}.${n}`, v = values[key] ?? 0;
+      const key = n === 'fxtime' ? 'fxtime' : `${TRACKS[t].key}.${n}`, v = values[key] ?? 0; // fxtime is shared
       let name = label(n);
       const delay = (values[`${TRACKS[t].key}.fxtype`] | 0) === 1;
       if(n === 'fxa' && delay) name = 'TIME';
@@ -783,22 +785,70 @@ function drawGraph(x, y, w, h, t, title, items) {
       return;
     }
     const rate = fxRateHz(a), ph = clock * rate * Math.PI * 2;
-    for(let pass = 0; pass < (type === 2 ? 2 : 1); pass++) {
+    if(type === 3) {
+      // the phaser's response, as insert.cpp computes it: the dry plus four
+      // allpasses with feedback, its notches swept by the rate; frequency on a
+      // log scale, 20 Hz to 20 kHz, with 100 Hz, 1 kHz and 10 kHz marked
+      const sweep = 0.5 + 0.5 * Math.sin(ph), fc = 200 * Math.pow(2, 4 * b * sweep);
+      const k = Math.tan(Math.PI * fc / 48000), ap = (1 - k) / (1 + k);
+      for(const mark of [100, 1000, 10000]) {
+        const px = x + Math.log(mark / 20) / Math.log(1000) * w;
+        ctx.fillStyle = FAINT; ctx.fillRect(px, y + 6, 1, h - 6);
+      }
       ctx.beginPath();
       for(let i = 0; i <= 160; i++) {
-        const f = i / 160;
-        let val;
-        if(type === 2) val = Math.sin(f * Math.PI * 6 + (pass ? 1 : -1) * b * 1.2 * Math.sin(ph + pass * 2)) * 0.7;
-        else if(type === 3) { // a response with notches that sweep
-          const c1 = 0.25 + 0.2 * b * Math.sin(ph), c2 = c1 + 0.3;
-          val = 0.7 - mix * 0.9 * (Math.exp(-Math.pow((f - c1) / 0.05, 2)) + Math.exp(-Math.pow((f - c2) / 0.05, 2)));
-          val = val * 2 - 0.7;
-        } else val = 0;
-        const px = x + f * w, py = y + h / 2 - val * (h / 2 - 12);
+        const f = 20 * Math.pow(1000, i / 160), wv = 2 * Math.PI * f / 48000;
+        // one allpass at e^-jw: (-a + e^-jw) / (1 - a e^-jw), as a complex number
+        const cr = Math.cos(wv), ci = -Math.sin(wv);
+        const nr = -ap + cr, ni = ci, dr = 1 - ap * cr, di = -ap * ci;
+        const dd = dr * dr + di * di;
+        let hr = (nr * dr + ni * di) / dd, hi = (ni * dr - nr * di) / dd;
+        let pr = 1, pi = 0;
+        for(let s4 = 0; s4 < 4; s4++) { const tr = pr * hr - pi * hi; pi = pr * hi + pi * hr; pr = tr; }
+        // with feedback 0.5: A / (1 - 0.5 A); the output is 0.5 (1 + that), crossfaded by mix
+        const qr = 1 - 0.5 * pr, qi = -0.5 * pi, qd = qr * qr + qi * qi;
+        const yr = (pr * qr + pi * qi) / qd, yi = (pi * qr - pr * qi) / qd;
+        const or = 0.5 * (1 + yr), oi = 0.5 * yi;
+        const mag = (1 - mix) + mix * Math.sqrt(or * or + oi * oi);
+        const px = x + (i / 160) * w, py = y + h - 8 - Math.min(1.4, mag) / 1.4 * (h - 16);
         if(i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
       }
-      stroke(type ? (pass ? tint(t, 0.5) : TRACKS[t].color) : tint(t, 0.3), 2.5);
+      stroke(TRACKS[t].color, 2.5);
+      return;
     }
+    if(type === 2) {
+      // a chorus: the sound, and a copy a few milliseconds behind it whose delay
+      // sways with the rate, as far as the depth; the copy as bright as the mix
+      const shift = 0.12 * b * Math.sin(ph);
+      for(const [off, col, width] of [[0, tint(t, 0.4), 2], [shift + 0.06, tint(t, 0.35 + 0.65 * mix), 2.5]]) {
+        ctx.beginPath();
+        for(let i = 0; i <= 160; i++) {
+          const f = i / 160, val = Math.sin((f - off) * Math.PI * 6) * 0.75;
+          const px = x + f * w, py = y + h / 2 - val * (h / 2 - 12);
+          if(i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+        }
+        stroke(col, width);
+      }
+      return;
+    }
+    ctx.beginPath(); ctx.moveTo(x, y + h / 2); ctx.lineTo(x + w, y + h / 2);
+    stroke(tint(t, 0.3), 2.5); // off: the sound passes untouched
+    return;
+  } else if(title === 'MIX') {
+    // the track in the stereo field (a ring at its pan, as big as its level) and
+    // its send into the shared reverb (a tail as tall as the send, as long as the size)
+    const lvl = v(0), pan = items[1].value / 100, send = v(2), size = v(3);
+    ctx.beginPath(); ctx.moveTo(x, y + h / 2); ctx.lineTo(x + w, y + h / 2); stroke(FAINT, 1);
+    text('L', x, y + h / 2 - 8, 11, DIM, 'left', 600); text('R', x + w, y + h / 2 - 8, 11, DIM, 'right', 600);
+    const cx = x + w / 2 + pan * (w / 2 - 20), r = 6 + 26 * lvl * (0.85 + 0.15 * Math.min(1, e));
+    ctx.beginPath(); ctx.arc(cx, y + h / 2, r, 0, Math.PI * 2); stroke(TRACKS[t].color, 2.5);
+    ctx.beginPath();
+    for(let i = 0; i <= 80; i++) {
+      const f = i / 80, tail = send * Math.exp(-f / (0.08 + 0.5 * size));
+      const px = cx + f * (w / 2), py = y + h - 6 - tail * (h / 2 - 16);
+      if(i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+    }
+    stroke(tint(t, 0.6), 2);
     return;
   } else if(title === 'LFO') {
     // two cycles of the wave at its depth, and a dot where the LFO is now
