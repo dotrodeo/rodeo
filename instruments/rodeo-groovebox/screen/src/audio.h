@@ -14,8 +14,11 @@
 //
 // HDMI out (optional, off unless HDMI_AUDIO=1, or `hdmi` set at run time): the
 // same thread plays the mix out of the Pi's HDMI as well, for a display or TV
-// with speakers. The Zero W's HDMI takes only IEC958 subframes, so it opens the
-// "hdmi:" plugin (HDMI_AUDIO_DEVICE overrides it), which converts. About 3 % of
+// with speakers. The Zero W's HDMI takes only IEC958 subframes, so it opens
+// plughw, which converts (HDMI_AUDIO_DEVICE overrides it). Not the "hdmi:" alias:
+// that comes from the card's own config, which ALSA reads once, at the first
+// open; the screen starts before the card is there, so it would never be found
+// (2026-12-06). About 3 % of
 // the core. The Rodeo's USB clock and the Pi's HDMI clock differ by some ppm, so
 // a linear resampler, trimmed by how full the HDMI buffer is, keeps the fill at
 // kHdmiTarget instead of drifting into an underrun every few minutes. Latency
@@ -259,7 +262,7 @@ struct Audio
             return;
         out_retry           = std::chrono::steady_clock::now() + std::chrono::seconds(2);
         const char* env     = getenv("HDMI_AUDIO_DEVICE");
-        std::string dev     = env ? env : "hdmi:CARD=vc4hdmi,DEV=0";
+        std::string dev     = env ? env : "plughw:CARD=vc4hdmi,DEV=0";
         snd_pcm_t*  pcm     = nullptr;
         int         err     = snd_pcm_open(&pcm, dev.c_str(), SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK);
         if(err >= 0)
@@ -413,7 +416,11 @@ struct Audio
                 }
                 last_data = std::chrono::steady_clock::now();
                 if(hdmi && !out)
+                {
                     OutOpen();
+                    // opening HDMI can take longer than the stall check allows
+                    last_data = std::chrono::steady_clock::now();
+                }
                 else if(!hdmi && out)
                     OutClose();
                 if(out)
