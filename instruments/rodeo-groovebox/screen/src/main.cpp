@@ -410,6 +410,10 @@ struct Model
     std::vector<int> scope;      // the selected track's own output (link.h), thousandths
     int     scope_track = -1;
     double  scope_at    = -10;
+    float   lfo_phase = 0, lfo_value = 0; // the selected track's LFO, from the scope (link.h)
+    double  lfo_at    = -10;
+    int     lfo_track = -1;
+    std::vector<float> lfo_hist;          // the random shape's last levels
     Pattern steps[4];
     std::string page_title, kit;
     Item        items[4];
@@ -1163,31 +1167,57 @@ void DrawGraph(float x, float y, float w, float h, int t)
     }
     else if(title == "LFO")
     {
-        // two cycles of the wave at its depth, and a dot where the LFO is now
-        int   dest = model.items[0].value, shape = model.items[1].value;
-        int   rate = model.items[2].value;
-        float depth = dest ? 0.15f + 0.85f * v(3) : 0.15f;
-        auto  held  = [](int c) { float z = sinf(c * 12.9898f + 4.1f) * 43758.5453f; return (z - floorf(z)) * 2 - 1; };
-        auto  val   = [&](float f) {
-            if(shape == 4)
-                return held((int)floorf(f * 2));
-            float ph = f * 2 - floorf(f * 2);
+        // the wave at its depth, and a dot where the LFO really is (the Rodeo says, about
+        // 15 times a second; between, it moves on at the rate). Random: its last levels.
+        int   dest = model.items[0].value, shape = model.items[1].value, rate = model.items[2].value;
+        float depth = dest ? 0.15f + 0.85f * v(3) : 0.15f, beats = Link::LfoBeats(rate);
+        bool  fresh = model.live && model.lfo_track == t && GetTime() - model.lfo_at < 0.5;
+        float ph    = fresh ? fmodf(model.lfo_phase + (float)(GetTime() - model.lfo_at) * model.bpm / 60.f / beats, 1.f)
+                            : fmodf(lfo_beats / beats, 1.f);
+        auto  yOf   = [&](float val) { return y + h / 2 - val * depth * (h / 2 - 10); };
+        Line(x, y + h / 2, x + w, y + h / 2, 1, FAINT);
+        Color col = dest ? Col(t) : Tint(t, 0.35f);
+        if(shape == 4)
+        {
+            // four cycles: three held levels gone by, and the one now
+            auto  held = [](int c) { float z = sinf(c * 12.9898f + 4.1f) * 43758.5453f; return (z - floorf(z)) * 2 - 1; };
+            int   cyc  = (int)floorf(lfo_beats / beats);
+            float levels[4];
+            if(fresh)
+            {
+                int n = (int)model.lfo_hist.size();
+                for(int k = 0; k < 3; k++)
+                    levels[k] = k - (3 - n) >= 0 ? model.lfo_hist[k - (3 - n)] : 0.f;
+                levels[3] = model.lfo_value;
+            }
+            else
+                for(int k = 0; k < 4; k++)
+                    levels[k] = held(cyc - 3 + k);
+            Begin();
+            for(int k = 0; k < 4; k++)
+            {
+                To(x + k / 4.f * w, yOf(levels[k]));
+                To(x + (k + 1) / 4.f * w, yOf(levels[k]));
+            }
+            Stroke(col, 2.5f);
+            Disc(x + (3 + ph) / 4.f * w, yOf(levels[3]), 5 + 2 * e, dest ? INK : DIM);
+            return;
+        }
+        auto wave = [&](float p) {
+            p -= floorf(p);
             switch(shape)
             {
-                case 0: return sinf(ph * PI2);
-                case 1: return ph < 0.25f ? 4 * ph : ph < 0.75f ? 2 - 4 * ph : 4 * ph - 4;
-                case 2: return 1 - 2 * ph;
-                case 3: return ph < 0.5f ? 1.f : -1.f;
-                default: return 0.f;
+                case 0: return sinf(p * PI2);
+                case 1: return p < 0.25f ? 4 * p : p < 0.75f ? 2 - 4 * p : 4 * p - 4;
+                case 2: return 1 - 2 * p;
+                default: return p < 0.5f ? 1.f : -1.f;
             }
         };
-        Line(x, y + h / 2, x + w, y + h / 2, 1, FAINT);
         Begin();
         for(int i = 0; i <= 160; i++)
-            To(x + i / 160.f * w, y + h / 2 - val(i / 160.f) * depth * (h / 2 - 10));
-        Stroke(dest ? Col(t) : Tint(t, 0.35f), 2.5f);
-        float ph = fmodf(lfo_beats / Link::LfoBeats(rate), 1.f);
-        Disc(x + ph / 2 * w, y + h / 2 - val(ph / 2) * depth * (h / 2 - 10), 5 + 2 * e, dest ? INK : DIM);
+            To(x + i / 160.f * w, yOf(wave(i / 160.f * 2)));
+        Stroke(col, 2.5f);
+        Disc(x + ph / 2 * w, yOf(wave(ph)), 5 + 2 * e, dest ? INK : DIM);
         return;
     }
     else

@@ -361,6 +361,19 @@ struct Link
                 model.scope.push_back(v.Int());
             model.scope_track = j["t"].Int(-1);
             model.scope_at    = GetTime();
+            if(j.Has("lp")) // the selected track's LFO, as it really is
+            {
+                float lp = j["lp"].Int() / 1000.f, lv = j["lv"].Int() / 1000.f;
+                if(model.lfo_track == model.scope_track && lp < model.lfo_phase - 0.3f)
+                {
+                    // a cycle ended: keep its level, the last three
+                    model.lfo_hist.push_back(model.lfo_value);
+                    if(model.lfo_hist.size() > 3)
+                        model.lfo_hist.erase(model.lfo_hist.begin());
+                }
+                model.lfo_phase = lp, model.lfo_value = lv, model.lfo_at = GetTime();
+                model.lfo_track = model.scope_track;
+            }
         }
     }
 
@@ -475,7 +488,8 @@ struct Link
         }
         Page();
         // the scope, about 15 times a second, while a page that draws a waveform is up
-        if((model.page_title == "OSC" || model.page_title == "KIT") && now - last_scope > 0.066)
+        if((model.page_title == "OSC" || model.page_title == "KIT" || model.page_title == "LFO")
+           && now - last_scope > 0.066)
         {
             Send(0x27);
             last_scope = now;

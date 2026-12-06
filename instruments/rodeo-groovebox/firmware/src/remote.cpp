@@ -1,6 +1,7 @@
 // rodeo-groovebox over MIDI. See remote.h.
 #include "remote.h"
 
+#include <math.h>
 #include <stdio.h>
 #include "daisy_seed.h"
 #include "host.h"
@@ -211,7 +212,10 @@ struct App : rodeo::HostApp
                 static int points[256];
                 int        t = sound::Scope(points, n, span);
                 rodeo::HostWriter& w = h.Begin(reply);
-                w.Add("{\"t\":%d,\"v\":%d,\"s\":[", t, sound::Active());
+                // and the selected track's LFO: where in its cycle, and its value, in thousandths
+                int sel = params::Get(params::kTrack);
+                w.Add("{\"t\":%d,\"v\":%d,\"lp\":%d,\"lv\":%d,\"s\":[", t, sound::Active(),
+                      (int)(sound::LfoPhase(sel) * 1000.0), (int)lroundf(sound::LfoValue(sel) * 1000.f));
                 for(int k = 0; k < n; k++)
                     w.Add("%s%d", k ? "," : "", points[k]);
                 w.Add("]}");

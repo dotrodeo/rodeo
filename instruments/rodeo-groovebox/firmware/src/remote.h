@@ -20,7 +20,8 @@
 //   27 scope       optionally points and span (two 7-bit bytes each, low first;
 //                  128 over 1024 samples)        -> 67 {"t":1,"v":3,"s":[...]}: the
 //                  selected track's own output, from a rising zero crossing, in
-//                  thousandths of full scale; v the voices sounding (all tracks)
+//                  thousandths of full scale; v the voices sounding (all tracks);
+//                  lp and lv the selected track's LFO, its phase and value (thousandths)
 //
 // A pattern is {"t":1,"n":0,"rev":3,"len":16,"s":[[36,100,4,0],[0],...]}: each step
 // note, velocity, gate (eighths of a step), flags (1 accent, 2 tie), or [0] when
