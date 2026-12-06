@@ -46,6 +46,7 @@ struct Fx
     float    delay_l[kDelayFrames];
     float    delay_r[kDelayFrames];
     uint32_t w     = 0;
+    uint32_t fresh = 0;       // samples written since the delay came on: older is stale
     float    time  = 12000.f; // the delay in samples, gliding to the setting
     Chorus   chorus;
     Phase4   phaser;
@@ -118,11 +119,17 @@ void Process(int t, const Settings& s, float bpm, float* left, float* right, siz
             for(size_t i = 0; i < frames; i++)
             {
                 f.time += (target - f.time) * 0.0005f; // a change of time glides, no clicks
-                float l = Tap(f.delay_l, f.w, f.time), r = Tap(f.delay_r, f.w, f.time);
+                float l = 0.f, r = 0.f;
+                if(f.time + 1.f < (float)f.fresh) // what's older is from before it came on: silence
+                {
+                    l = Tap(f.delay_l, f.w, f.time);
+                    r = Tap(f.delay_r, f.w, f.time);
+                }
                 // the echoes cross over a little: wider than a mono repeat
                 f.delay_l[f.w] = left[i] + fb * (0.8f * l + 0.2f * r);
                 f.delay_r[f.w] = right[i] + fb * (0.8f * r + 0.2f * l);
                 f.w            = f.w + 1 >= kDelayFrames ? 0 : f.w + 1;
+                f.fresh += f.fresh < kDelayFrames;
                 left[i] += mix * l;
                 right[i] += mix * r;
             }
@@ -165,15 +172,11 @@ void Process(int t, const Settings& s, float bpm, float* left, float* right, siz
     }
     if(s.type != kDelay)
     {
-        // The delay line keeps listening while the delay is off, so switching it
-        // on starts with echoes of what just played, not a click from clearing
-        // two seconds of it in the audio callback
-        for(size_t i = 0; i < frames; i++)
-        {
-            f.delay_l[f.w] = left[i];
-            f.delay_r[f.w] = right[i];
-            f.w            = f.w + 1 >= kDelayFrames ? 0 : f.w + 1;
-        }
+        // The delay line isn't written while the delay is off: that was two SDRAM
+        // writes a sample for every track, effect or not. What's in it goes stale,
+        // so when the delay comes back on it reads silence until it has heard
+        // enough (fresh), rather than clearing two seconds of it in the callback
+        f.fresh = 0;
     }
 }
 } // namespace insert

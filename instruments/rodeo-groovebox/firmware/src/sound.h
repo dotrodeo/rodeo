@@ -10,6 +10,7 @@
 // the master level, and a soft clip at the end.
 #pragma once
 #include <stddef.h>
+#include "rodeo_prof.h"
 #include "seq.h"
 
 namespace sound
@@ -40,6 +41,23 @@ double LfoPhase(int track);
  *  the limit the tracks' effects are dropped until it falls back. */
 void Load(float cpu);
 bool Shedding();
+
+/** Where the audio callback's time goes, by section: main.cpp marks the USB
+ *  and the sequencer, Render() the rest. `s` on the serial port and the
+ *  protocol's profile command (remote.h) show it. */
+enum Section
+{
+    kUsbIn,
+    kSeq,
+    kEngine,                       // one a track: kEngine + t
+    kInsert = kEngine + seq::kTracks, // the track's effect: kInsert + t
+    kMix = kInsert + seq::kTracks, // the scope, levels and pans, the master
+    kBus,                          // the chorus and reverb send
+    kOut,                          // OUT 3/4, and the mix to USB
+    kSections,
+};
+const char* SectionName(int s);
+extern rodeo::AudioProfile<kSections> prof;
 
 /** Voices sounding, in all. */
 int Active();

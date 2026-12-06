@@ -218,6 +218,20 @@ int main()
             if(fabsf(l[i]) > fabsf(l[at]))
                 at = i;
         Check(at >= 23990 && at <= 24010 && fabsf(l[at]) > 0.5f, "delay: a 1/4 echo a beat later");
+        // Off, the line isn't written; back on, nothing stale comes out of it
+        {
+            insert::Settings off = d;
+            off.type             = insert::kOff;
+            std::vector<float> nl(4800, 0.5f), nr(4800, 0.5f), sl(48000), sr(48000);
+            for(size_t i = 0; i < nl.size(); i += kBlock)
+                insert::Process(1, off, 120.f, &nl[i], &nr[i], kBlock);
+            float most = 0.f;
+            for(size_t i = 0; i < sl.size(); i += kBlock)
+                insert::Process(1, d, 120.f, &sl[i], &sr[i], kBlock);
+            for(float x : sl)
+                most = fabsf(x) > most ? fabsf(x) : most;
+            Check(most == 0.f, "delay: back on, no stale echoes");
+        }
         insert::Settings c;
         c.type = insert::kPhaser, c.a = 500, c.b = 700, c.mix = 0.5f;
         bool fine = true;

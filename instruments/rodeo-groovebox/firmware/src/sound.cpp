@@ -60,6 +60,16 @@ struct Out : seq::Output
 
 } // namespace
 
+rodeo::AudioProfile<kSections> prof;
+
+const char* SectionName(int s)
+{
+    static const char* const kNames[kSections]
+        = {"usb in", "sequencer", "drums",  "bass",   "lead", "chords", "drums fx",
+           "bass fx", "lead fx",  "chords fx", "mix", "send fx", "out"};
+    return s >= 0 && s < kSections ? kNames[s] : "?";
+}
+
 void Init(float rate)
 {
     sample_rate = rate;
@@ -97,8 +107,10 @@ void Render(float* l, float* r, size_t frames)
         else if(ls.dest == lfo::kPitch)
             mod.pitch_semi = 12.f * amt;
         engines[t].Process(params::Synth(t), track_l, track_r, frames, mod);
+        prof.Mark(kEngine + t);
         if(!shedding)
             insert::Process(t, params::Insert(t), (float)params::Get(params::kTempo), track_l, track_r, frames);
+        prof.Mark(kInsert + t);
         if(t == params::Get(params::kTrack))
         {
             uint32_t w = scope_w;
@@ -126,9 +138,11 @@ void Render(float* l, float* r, size_t frames)
             r[i] += track_r[i] * gr;
             send[i] += (track_l[i] + track_r[i]) * gs;
         }
+        prof.Mark(kMix);
     }
     synth::fx::Process(params::Get(params::kFxType), params::Get(params::kFxTime) * 0.001f, send,
                        l, r, frames);
+    prof.Mark(kBus);
     float master = params::Get(params::kMaster) * 0.001f;
     master *= master * 1.6f; // the travel squared: 80 % is about unity
     for(size_t i = 0; i < frames; i++)
@@ -137,6 +151,7 @@ void Render(float* l, float* r, size_t frames)
         l[i]    = fabsf(a) < 64.f ? synth::SoftClip(a) : 0.f; // never NaN out of here
         r[i]    = fabsf(b) < 64.f ? synth::SoftClip(b) : 0.f;
     }
+    prof.Mark(kMix);
 }
 
 void KeyOn(int t, int note, int vel)
