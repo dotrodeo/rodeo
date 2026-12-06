@@ -4,17 +4,33 @@
 #   sudo systemctl enable --now groovebox-screen
 # It draws to the display directly, so nothing else may hold it (no desktop).
 #
-# It waits for nothing but the boot splash: not the network (NetworkManager alone
-# took 90 s of a 3-minute boot, 2026-12-05), not user sessions. It takes the
-# display from Plymouth, which leaves its picture up until the app's first frame
-# (the same picture: plymouth/).
+# It starts as early as it can: as soon as the journal is there, not after udev
+# or the rest of the system (DefaultDependencies=no). The card is up from the
+# initramfs (vc4 and Plymouth run there), but udev only gives it the video group
+# ~25 s later on the Zero W's one core, so ExecStartPre does that itself. The
+# Rodeo's MIDI and audio may come later; the app looks for both every 2 s. It
+# takes the display from Plymouth, which leaves its picture up until the app's
+# first frame (the same picture: plymouth/). pi-boot-tune.sh masks
+# plymouth-start.service, which would otherwise start Plymouth again over it.
+#
+# It's Type=notify: the app says READY=1 after its first frame, and the network
+# and SSH (drop-ins from pi-boot-tune.sh) start after that, so on the Zero W's one
+# core they don't slow the first frame down. If it never draws, they start
+# anyway when TimeoutStartSec runs out.
 [Unit]
 Description=rodeo-groovebox screen
-After=plymouth-start.service sound.target
+DefaultDependencies=no
+After=systemd-journald.socket plymouth-start.service
+Conflicts=shutdown.target
+Before=shutdown.target
 
 [Service]
+Type=notify
+TimeoutStartSec=60
 User=synthtv
 WorkingDirectory=/home/synthtv/screen
+Nice=-5
+ExecStartPre=-+/bin/sh -c 'chgrp video /dev/dri/card0 && chmod g+rw /dev/dri/card0; chgrp render /dev/dri/renderD128 && chmod g+rw /dev/dri/renderD128'
 ExecStartPre=-+/usr/bin/plymouth quit --retain-splash
 ExecStart=/home/synthtv/screen/groovebox-screen
 Restart=always

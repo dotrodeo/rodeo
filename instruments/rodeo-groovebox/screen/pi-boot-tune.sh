@@ -122,6 +122,41 @@ systemctl disable "${present[@]}" >/dev/null 2>&1 || true
 systemctl mask "${present[@]}" >/dev/null 2>&1
 echo "masked: ${present[*]}"
 
+# ---- 5. the screen first (2026-12-06: its first frame was still ~62 s in; with
+# this and groovebox-screen.service's early start, ~32 s, two boots with the
+# overlay on: the app starts at 23.4 s, the Rodeo's audio at ~32 s, Wi-Fi at
+# ~91 s, SSH at ~97 s, and the one reload is 15 s, not 33)
+# The swap generator spent ~13 s of every boot, and ~15 s of every daemon-reload,
+# working out a swap that the overlay then fails to set up anyway.
+install -d /etc/systemd/system-generators
+ln -sfn /dev/null /etc/systemd/system-generators/rpi-swap-generator
+# The Rodeo's USB MIDI and audio driver, loaded early rather than when udev's
+# coldplug gets to it (~58 s), so the screen finds the Rodeo sooner.
+echo snd-usb-audio >/etc/modules-load.d/groovebox.conf
+# Plymouth is already up from the initramfs; plymouth-start would only start it
+# again, after udev, over the screen (which now starts before udev is done).
+systemctl mask plymouth-start.service >/dev/null 2>&1
+# The network and SSH wait for the screen's first frame (it's Type=notify, and
+# gives up waiting after its TimeoutStartSec), then come up as before.
+for u in NetworkManager.service avahi-daemon.service ssh.service; do
+    install -d "/etc/systemd/system/$u.d"
+    printf '[Unit]\n# rodeo-groovebox: after the screen'"'"'s first frame (pi-boot-tune.sh)\nAfter=groovebox-screen.service\n' \
+        >"/etc/systemd/system/$u.d/10-after-groovebox-screen.conf"
+done
+# No fsck of /boot (vfat, read-only at run time): 2.6 s
+awk 'BEGIN{OFS="\t"} $2=="/boot/firmware" && NF>=6 && $6!="0" {$6="0"; changed=1} {print}' /etc/fstab >/etc/fstab.new
+if cmp -s /etc/fstab /etc/fstab.new; then rm /etc/fstab.new; else mv /etc/fstab.new /etc/fstab && echo "fstab: no fsck of /boot"; fi
+# No camera to look for, and no Bluetooth (its service is masked; the kernel still
+# loaded its firmware). /boot is writable here: pi-update.sh remounts it.
+C=/boot/firmware/config.txt
+if [ -w $C ]; then
+    sed -i 's/^camera_auto_detect=1$/camera_auto_detect=0/' $C
+    grep -q '^dtoverlay=disable-bt$' $C || printf '\n[all]\ndtoverlay=disable-bt\n' >>$C
+else
+    echo "config.txt: /boot is read-only; skipped"
+fi
+systemctl daemon-reload
+
 # ---- what still sets the box up without cloud-init
 echo "hostname: $(cat /etc/hostname); user: $(getent passwd synthtv | cut -d: -f1,7);" \
     "timezone: $(readlink /etc/localtime);" \

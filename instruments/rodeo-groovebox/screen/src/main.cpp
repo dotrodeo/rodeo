@@ -37,7 +37,10 @@
 #ifdef __linux__
 #include <alsa/asoundlib.h> // link.h, which is included inside the namespace below
 #include <sys/resource.h>   // audio.h's thread
+#include <stddef.h>     // NotifyReady: offsetof
+#include <sys/socket.h> // NotifyReady
 #include <sys/syscall.h>
+#include <sys/un.h>
 #include <unistd.h>
 #endif
 #ifdef PLATFORM_DRM_BUILD
@@ -1570,6 +1573,32 @@ void WaitForDisplay()
 }
 #endif
 
+// Tells systemd the first frame is up (the service is Type=notify), so what boots
+// after it (the network, SSH) leaves the one core to it until then. A no-op when
+// not started by systemd.
+void NotifyReady()
+{
+#ifdef __linux__
+    const char* path = getenv("NOTIFY_SOCKET");
+    if(!path || !*path)
+        return;
+    sockaddr_un addr = {};
+    addr.sun_family  = AF_UNIX;
+    size_t len       = strlen(path);
+    if(len >= sizeof addr.sun_path)
+        return;
+    memcpy(addr.sun_path, path, len);
+    if(addr.sun_path[0] == '@')
+        addr.sun_path[0] = 0; // an abstract socket
+    int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if(fd < 0)
+        return;
+    const char msg[] = "READY=1";
+    sendto(fd, msg, sizeof msg - 1, 0, (sockaddr*)&addr, (socklen_t)(offsetof(sockaddr_un, sun_path) + len));
+    close(fd);
+#endif
+}
+
 } // namespace
 
 int main()
@@ -1729,6 +1758,13 @@ int main()
         if(ms > worst_ms)
             worst_ms = ms;
         frames++;
+        static bool ready = false;
+        if(!ready)
+        {
+            ready = true;
+            printf("first frame\n"), fflush(stdout);
+            NotifyReady();
+        }
         if(now - last_report >= 1.0)
         {
             if(report)

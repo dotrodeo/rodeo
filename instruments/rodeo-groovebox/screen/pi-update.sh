@@ -23,7 +23,7 @@
 #
 # Idempotent: on a fresh Pi it does the first setup too (raspi-config installs
 # overlayroot, so the Pi needs the network that once). A boot takes the Zero W
-# about two minutes until SSH answers (the screen is up after one). Never opens the Rodeo's serial port (a 'B' on it reboots
+# about 100 s until SSH answers (the screen's first frame is ~32 s in). Never opens the Rodeo's serial port (a 'B' on it reboots
 # the Rodeo to its bootloader): the screen talks to it over USB MIDI and audio only.
 #
 #   PI=synthtv@synthtv.local  PI_KEY=~/.ssh/groovebox_pi   (the defaults)
