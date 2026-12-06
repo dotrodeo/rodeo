@@ -26,6 +26,7 @@ constexpr float kBusGain                 = 0.8f;
 synth::Engine engines[seq::kTracks];
 lfo::Lfo      lfos[seq::kTracks];
 float         lfo_now[seq::kTracks];
+bool          shedding = false; // the effects are off: the CPU is nearly out
 
 // The selected track's own output, before its level and pan: the screens' scope
 constexpr uint32_t kScope = 2048; // 43 ms
@@ -96,7 +97,8 @@ void Render(float* l, float* r, size_t frames)
         else if(ls.dest == lfo::kPitch)
             mod.pitch_semi = 12.f * amt;
         engines[t].Process(params::Synth(t), track_l, track_r, frames, mod);
-        insert::Process(t, params::Insert(t), (float)params::Get(params::kTempo), track_l, track_r, frames);
+        if(!shedding)
+            insert::Process(t, params::Insert(t), (float)params::Get(params::kTempo), track_l, track_r, frames);
         if(t == params::Get(params::kTrack))
         {
             uint32_t w = scope_w;
@@ -151,6 +153,22 @@ void AllOff()
 {
     for(auto& e : engines)
         e.KeyAllOff();
+}
+
+void Load(float cpu)
+{
+    // Past 95 % the audio callback starves the main loop and the Rodeo stops
+    // answering (four DaisySP phasers did, 2026-12-05): the tracks' effects go
+    // until the load is back under 80 %
+    if(cpu > 0.95f)
+        shedding = true;
+    else if(cpu < 0.8f)
+        shedding = false;
+}
+
+bool Shedding()
+{
+    return shedding;
 }
 
 int Scope(int* out, int n, int span)

@@ -16,6 +16,31 @@ namespace
 constexpr int    kTracks = 4;
 constexpr size_t kDelayFrames = 96000; // two seconds at 48 kHz
 
+// A phaser of four first-order allpass stages, swept by a sine: the stages'
+// coefficient is worked out once a block, so each sample costs a few multiplies.
+// DaisySP's Phaser, a delay line and a division a sample per stage, took a
+// Rodeo with four of them past 100 % of its CPU (2026-12-05).
+struct Phase4
+{
+    float x1[4] = {}, y1[4] = {};
+    float last  = 0.f;
+    float phase = 0.f;
+
+    float Process(float in, float a, float feedback)
+    {
+        float x = in + feedback * last;
+        for(int k = 0; k < 4; k++)
+        {
+            float y = -a * x + x1[k] + a * y1[k]; // y[n] = -a x[n] + x[n-1] + a y[n-1]
+            x1[k]   = x;
+            y1[k]   = y;
+            x       = y;
+        }
+        last = x;
+        return 0.5f * (in + x);
+    }
+};
+
 struct Fx
 {
     float    delay_l[kDelayFrames];
@@ -23,7 +48,7 @@ struct Fx
     uint32_t w     = 0;
     float    time  = 12000.f; // the delay in samples, gliding to the setting
     Chorus   chorus;
-    Phaser   phaser;
+    Phase4   phaser;
     int      last_type = -1;
 };
 
@@ -72,10 +97,6 @@ void Init(float sample_rate)
         fx[t]->chorus.Init(sr);
         fx[t]->chorus.SetDelayMs(7.f, 9.f);
         fx[t]->chorus.SetFeedback(0.15f);
-        fx[t]->phaser.Init(sr);
-        fx[t]->phaser.SetPoles(4);
-        fx[t]->phaser.SetFreq(600.f);
-        fx[t]->phaser.SetFeedback(0.5f);
     }
 }
 
@@ -121,13 +142,19 @@ void Process(int t, const Settings& s, float bpm, float* left, float* right, siz
         }
         case kPhaser:
         {
-            f.phaser.SetLfoFreq(RateHz(s.a));
-            f.phaser.SetLfoDepth(s.b / 1000.f);
+            // the sweep: 200 Hz up to as much as 3.2 kHz, on a sine at the rate
+            float depth = (s.b < 0 ? 0 : s.b > 1000 ? 1000 : s.b) / 1000.f;
+            f.phaser.phase += RateHz(s.a) * frames / sr;
+            f.phaser.phase -= floorf(f.phaser.phase);
+            float sweep = 0.5f + 0.5f * sinf(6.2831853f * f.phaser.phase);
+            float fc    = 200.f * powf(2.f, 4.f * depth * sweep);
+            float k     = tanf(3.14159265f * fc / sr);
+            float a     = (1.f - k) / (1.f + k);
             for(size_t i = 0; i < frames; i++)
             {
                 // on the mid; the side passes, so a stereo sound stays wide
                 float mid = 0.5f * (left[i] + right[i]), side = 0.5f * (left[i] - right[i]);
-                float p   = f.phaser.Process(mid);
+                float p   = f.phaser.Process(mid, a, 0.5f);
                 float m   = mid * (1.f - mix) + p * mix;
                 left[i]   = m + side;
                 right[i]  = m - side;

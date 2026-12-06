@@ -36,6 +36,11 @@ int Scope(int* out, int n, int span);
 float  LfoValue(int track);
 double LfoPhase(int track);
 
+/** The audio callback's load (0..1), from the callback after each block: near
+ *  the limit the tracks' effects are dropped until it falls back. */
+void Load(float cpu);
+bool Shedding();
+
 /** Voices sounding, in all. */
 int Active();
 } // namespace sound

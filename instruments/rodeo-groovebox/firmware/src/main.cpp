@@ -96,6 +96,7 @@ void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, s
     const float* to_computer[usb_audio::kChannels] = {l, r, silence, silence};
     usb_audio::Send(to_computer, frames);
     cpu.OnBlockEnd();
+    sound::Load(cpu.GetAvgCpuLoad());
 }
 
 void Print(const char* s)
