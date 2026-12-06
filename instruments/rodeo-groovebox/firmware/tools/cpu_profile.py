@@ -32,26 +32,34 @@ class Raw:
 
     def __init__(self, path):
         self.fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
-        self.buf, self.inside = [], False
+        self.buf, self.inside, self.queue = [], False, []
 
     def send(self, m):
         os.write(self.fd, bytes([0xF0] + list(m.data) + [0xF7]))
 
     def iter_pending(self):
-        try:
-            got = os.read(self.fd, 4096)
-        except BlockingIOError:
-            got = b''
-        for b in got:
-            if b >= 0xF8:
-                continue  # clock and the like, even in the middle of SysEx
-            if b == 0xF0:
-                self.buf, self.inside = [], True
-            elif b == 0xF7 and self.inside:
-                self.inside = False
-                yield Raw.Msg(self.buf)
-            elif self.inside:
-                self.buf.append(b)
+        # Everything waiting, read whole: one read a poll lost bytes from the
+        # middle of the 8 KB hello. Complete messages queue up, so a reader that
+        # stops early loses none of them.
+        while True:
+            try:
+                got = os.read(self.fd, 4096)
+            except BlockingIOError:
+                break
+            if not got:
+                break
+            for b in got:
+                if b >= 0xF8:
+                    continue  # clock and the like, even in the middle of SysEx
+                if b == 0xF0:
+                    self.buf, self.inside = [], True
+                elif b == 0xF7 and self.inside:
+                    self.inside = False
+                    self.queue.append(Raw.Msg(self.buf))
+                elif self.inside:
+                    self.buf.append(b)
+        while self.queue:
+            yield self.queue.pop(0)
 
 
 class _Sysex:
@@ -126,24 +134,16 @@ def main():
     send(out, TRANSPORT, [1])
     print(f"at {one_mhz(inp, out)} MHz; % of each block's time")
     print(f"{'':22} {'avg':>5} {'peak':>5}   {'synth':>5} {'trkfx':>5} {'send':>5} {'mix':>5} {'usb':>5} {'seq':>5}")
+    failed = False
     try:
         if '--now' in sys.argv:
             measure('as it is')
-            return
-        for t in TRACKS:
-            set_(f'{t}.fxtype', 0)
-        for fx_name, fx in (('reverb', 1), ('chorus', 0), ('both', 2)):
-            set_('fx', fx)
-            measure(f'send {fx_name}, no track fx')
-        set_('fx', was['fx'])
-        types = params[f'{TRACKS[0]}.fxtype'].get('names') or ['off', 'delay', 'chorus', 'phaser']
-        for k, name in enumerate(types):
-            if k == 0:
-                continue
-            for t in TRACKS:
-                set_(f'{t}.fxtype', k)
-                set_(f'{t}.fxmix', 500)
-            measure(f'4 x {name}')
+        else:
+            run_all(measure, set_, params, was)
+    except BaseException:
+        import traceback
+        traceback.print_exc()
+        failed = True
     finally:
         for t in TRACKS:
             for k in ('fxtype', 'fxmix'):
@@ -152,7 +152,25 @@ def main():
         if not state['play']:
             send(out, TRANSPORT, [0])
         sys.stdout.flush()
-        os._exit(0)  # mido hangs on exit otherwise
+        sys.stderr.flush()
+    os._exit(1 if failed else 0)  # mido hangs on exit otherwise
+
+
+def run_all(measure, set_, params, was):
+    for t in TRACKS:
+        set_(f'{t}.fxtype', 0)
+    for fx_name, fx in (('reverb', 1), ('chorus', 0), ('both', 2)):
+        set_('fx', fx)
+        measure(f'send {fx_name}, no track fx')
+    set_('fx', was['fx'])
+    types = params[f'{TRACKS[0]}.fxtype'].get('names') or ['off', 'delay', 'chorus', 'phaser']
+    for k, name in enumerate(types):
+        if k == 0:
+            continue
+        for t in TRACKS:
+            set_(f'{t}.fxtype', k)
+            set_(f'{t}.fxmix', 500)
+        measure(f'4 x {name}')
 
 
 def one_mhz(inp, out):
