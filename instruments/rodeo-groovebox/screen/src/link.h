@@ -307,6 +307,8 @@ struct Link
                 if(values.count(k))
                     model.levels[t] = values[k] / 1000.f;
             }
+            if(values.count("master"))
+                model.master = values["master"] / 1000.f;
             model.kit    = j["kit"].str;
             if(j.Has("pat"))
                 for(int t = 0; t < 4; t++)

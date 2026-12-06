@@ -417,6 +417,7 @@ struct Model
     int     view = 0, chord = 1; // the sequencer: 0 steps, 1 the piano roll; the chord track's shape
     int     pitch = 60;          // the panel's cursor row in the roll
     float   levels[4] = {0.8f, 0.8f, 0.8f, 0.8f}; // pot bank 2, 0..1 (link.h)
+    float   master    = 0.8f;                     // the master volume, 0..1 (0.8 about unity)
     std::vector<int> scope;      // the selected track's own output (link.h), thousandths
     int     scope_track = -1;
     double  scope_at    = -10;
@@ -464,10 +465,12 @@ struct Ring
     float x, y, r, v, life, max;
     int   t, kind; // kind 0 circle, 1 tri
     float a;
+    float g = 1;   // as strong as its track was loud
 };
 struct Spark
 {
     float x, y, life, max, r;
+    float g = 1;
 };
 struct Hill
 {
@@ -488,41 +491,56 @@ struct Star
 };
 std::vector<Star> stars;
 
+// How loud a track is heard, 0..1: its level pot and the master (0.8 is about
+// unity), nothing when muted. The demo's tracks are always full.
+float Loudness(int t)
+{
+    if(!model.live)
+        return 1;
+    if(model.mute & (1 << t))
+        return 0;
+    return Clamp01(model.levels[t]) * Clamp01(model.master / 0.8f);
+}
+
 void Hit(int t, int note, float vel)
 {
-    energy[t] = fminf(1.3f, energy[t] + 0.45f + 0.6f * vel);
+    // as loud as the track is heard: turned down, its shapes fade with it; silent, none
+    float g = Loudness(t);
+    if(g < 0.02f)
+        return;
+    energy[t] = fminf(1.3f, energy[t] + g * (0.45f + 0.6f * vel));
     if(model.step >= 0)
-        flash[t][model.step % model.steps[t].len] = 1;
+        flash[t][model.step % model.steps[t].len] = fmaxf(flash[t][model.step % model.steps[t].len], g);
     if(t == 0)
     {
         int lane = note - 36;
         if(lane == 0)
         {
-            rings.push_back({190, 220, 60, 260 + 160 * vel, 0, 1.1f, 0, 0, 0});
-            clusterPunch = 1;
+            rings.push_back({190, 220, 60, (260 + 160 * vel) * (0.5f + 0.5f * g), 0, 1.1f, 0, 0, 0, g});
+            clusterPunch = fmaxf(clusterPunch, g);
         }
         else if(lane == 1)
         {
-            rings.push_back({320, 168, 46, 80, 0, 0.6f, 0, 1, clusterTurn});
-            clusterTurn += 0.7f;
+            rings.push_back({320, 168, 46, 80, 0, 0.6f, 0, 1, clusterTurn, g});
+            clusterTurn += 0.7f * g;
         }
         else
             for(int n = 0; n < (lane == 3 ? 7 : 3); n++)
-                sparks.push_back({90 + Rand() * 300, 120 + Rand() * 250, 0, 0.35f + Rand() * 0.3f, 5 + Rand() * 9});
+                sparks.push_back({90 + Rand() * 300, 120 + Rand() * 250, 0, 0.35f + Rand() * 0.3f, 5 + Rand() * 9, g});
     }
     else if(t == 1)
     {
         float f = Clamp01((note - 28) / 24.f);
-        hills.push_back({WORLD.x + 80 + f * (WORLD.width - 160), 40 + 50 * vel, 70 + 40 * vel});
+        hills.push_back({WORLD.x + 80 + f * (WORLD.width - 160), (40 + 50 * vel) * g, 70 + 40 * vel});
     }
     else if(t == 2)
     {
         float f  = Clamp01((note - 60) / 24.f);
         swim.ty  = WORLD.y + WORLD.height * (0.78f - 0.6f * f);
-        rings.push_back({swim.x, swim.y, 6, 90, 0, 1.2f, 2, 0, 0});
+        rings.push_back({swim.x, swim.y, 6, 90, 0, 1.2f, 2, 0, 0, g});
     }
     else
-        halo = 1;
+        halo = fmaxf(halo, g);
 }
 
 #include "link.h"
@@ -546,19 +564,20 @@ void Listen(float dt)
 {
     Audio::Levels l = audio.Get();
     bool fresh = GetTime() - l.at < 0.25;
-    // Each measure against its own average over the last few seconds: a track at any
-    // level sits mid-way, and the world moves with what changes (a kick, a fill, the
-    // hats coming in). Below about -50 dBFS (the Rodeo stopped) it fades to nothing.
+    // Each measure against its own average over the last few seconds, so the world
+    // moves with what changes (a kick, a fill, the hats coming in); then all of it
+    // times how loud the mix is: full from -21 dBFS (a track at its usual level),
+    // calmer below, still at -45 dBFS and under (turned down, or stopped).
     float raw[4] = {l.rms, fmaxf(l.bands[0], l.bands[1]), 0.5f * (l.bands[2] + l.bands[3]),
                     0.5f * (l.bands[4] + l.bands[5])};
-    float out[4];
+    float out[4], loud = fresh ? Clamp01((l.rms - 0.25f) / 0.4f) : 0.f;
     for(int k = 0; k < 4; k++)
     {
         if(fresh && snd.mean[k] == 0) // the first measure: start from it
             snd.mean[k] = raw[k];
         if(fresh)
             snd.mean[k] += (raw[k] - snd.mean[k]) * (1 - expf(-dt / 3.f));
-        out[k] = fresh ? Clamp01(0.45f + 3.f * (raw[k] - snd.mean[k])) * Clamp01((raw[k] - 0.1f) / 0.15f) : 0.f;
+        out[k] = fresh ? Clamp01(0.45f + 3.f * (raw[k] - snd.mean[k])) * Clamp01((raw[k] - 0.1f) / 0.15f) * loud : 0.f;
     }
     float level = out[0], low = out[1], mid = out[2], high = out[3];
     auto follow = [&](float& s, float t, float up, float down) {
@@ -752,7 +771,7 @@ void DrawCluster(float dt)
     sparks.erase(std::remove_if(sparks.begin(), sparks.end(), [](const Spark& s) { return s.life >= s.max; }), sparks.end());
     for(const Spark& sp : sparks)
     {
-        float a = 1 - sp.life / sp.max, r = sp.r * (0.6f + 0.6f * sp.life / sp.max);
+        float a = (1 - sp.life / sp.max) * sp.g, r = sp.r * (0.6f + 0.6f * sp.life / sp.max);
         for(int k = 0; k < 4; k++)
         {
             float ang = k * PI2 / 8;
@@ -788,7 +807,7 @@ void DrawRings(float dt)
     rings.erase(std::remove_if(rings.begin(), rings.end(), [](const Ring& r) { return r.life >= r.max; }), rings.end());
     for(const Ring& r : rings)
     {
-        float f = r.life / r.max, a = (1 - f) * (1 - f), rad = r.r + r.v * r.life;
+        float f = r.life / r.max, a = (1 - f) * (1 - f) * r.g, rad = r.r + r.v * r.life;
         if(r.kind == 1)
             Poly(r.x, r.y, rad * 1.2f, 3, r.a - PI2 / 4 + f * 1.2f, Tint(r.t, a * 0.9f), 2);
         else
@@ -1671,6 +1690,8 @@ int main()
                         printf(" %.2f", b);
                     printf("; world level %.2f-%.2f low %.2f-%.2f mid %.2f-%.2f high %.2f-%.2f\n", snd.lo[0], snd.hi[0],
                            snd.lo[1], snd.hi[1], snd.lo[2], snd.hi[2], snd.lo[3], snd.hi[3]);
+                    printf("  heard: drums %.2f bass %.2f lead %.2f chords %.2f (levels, master %.2f, mutes)\n", Loudness(0),
+                           Loudness(1), Loudness(2), Loudness(3), model.master);
                 }
                 fflush(stdout);
             }

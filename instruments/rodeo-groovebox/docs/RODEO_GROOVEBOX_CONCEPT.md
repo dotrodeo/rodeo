@@ -167,8 +167,11 @@ a `B` on it reboots the Rodeo to its bootloader.
   and 2 are the mix), and 60 times a second measures the level and six bands. The
   highs light and quicken the stars, the lows lift the hills (a kick punches them),
   the mids roll and ripple them, and the level makes the moon glow. Each measure is
-  taken against its own last few seconds, so a quiet track moves the world as much
-  as a loud one. Without the card, or unplugged, the world runs on the notes alone,
+  taken against its own last few seconds (the world moves with what changes), then
+  scaled by how loud the mix is: calmer when it's turned down, still when silent.
+  The note hits follow the levels too: each track's shapes are as strong as its
+  level pot and the master make it, and a muted or silent track fires none. Only
+  the idle motion (twinkling, the moon's rings turning) never stops. Without the card, or unplugged, the world runs on the notes alone,
   and the thread looks for the card again every two seconds. It costs about 6 % of
   the Zero W's core, at a lower priority than the drawing: 60 fps either way
   (2026-12-05).
