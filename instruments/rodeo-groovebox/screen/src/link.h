@@ -295,6 +295,8 @@ struct Link
             if(values.count("view")) // an older firmware has no view: the screen keeps its own
                 model.view = values["view"];
             model.chord  = values.count("chords.chord") ? values["chords.chord"] : model.chord;
+            model.main   = values.count("main") && values["main"]; // an older firmware has no Main page
+            model.meter  = values.count("meter") ? values["meter"] : 0;
             model.rec    = j["rec"].Int() != 0;
             model.cursor = j["cur"].Int(-1);
             model.lane   = j["lane"].Int();
@@ -340,15 +342,15 @@ struct Link
                 {
                     const Json& s = j["s"][i];
                     pt.s[i]       = {s[(size_t)0].Int(), s[1].Int(100), s[2].Int(4), s[3].Int(), {0, 0}, {}};
-                    if(t == 3) // two more notes, then the three notes' velocities
+                    if(t == 3) // two more notes, then the three notes' velocities and gates
                     {
                         pt.s[i].more[0] = s[4].Int(), pt.s[i].more[1] = s[5].Int();
                         for(int k = 0; k < 3; k++)
-                            pt.s[i].vels[k] = s[6 + k].Int();
+                            pt.s[i].vels[k] = s[6 + k].Int(), pt.s[i].gates[k] = s[9 + k].Int();
                     }
-                    else if(t == 0) // the eight lanes' velocities
+                    else if(t == 0) // the eight lanes' velocities, then their gates
                         for(int k = 0; k < 8; k++)
-                            pt.s[i].vels[k] = s[4 + k].Int();
+                            pt.s[i].vels[k] = s[4 + k].Int(), pt.s[i].gates[k] = s[12 + k].Int();
                 }
             }
         }
@@ -515,6 +517,24 @@ struct Link
                                           {"FX", "fxtype", "fxa", "fxb", "fxmix"},
                                           {"MIX", "level", "pan", "send", "fxtime"}};
         static const char* names[4]    = {"drums", "bass", "lead", "chords"};
+        if(model.main) // the globals' pages: firmware/src/params.h
+        {
+            static const char* main[2][5] = {{"PLAY", "tempo", "swing", "meter", "master"},
+                                             {"SETUP", "sync", "mirror", "fx", "fxtime"}};
+            int pg           = model.page == 1 ? 1 : 0;
+            model.page_title = main[pg][0];
+            for(int k = 0; k < 4; k++)
+            {
+                std::string key = main[pg][k + 1];
+                int         v   = values.count(key) ? values[key] : 0;
+                Item&       it  = model.items[k];
+                it.name         = key == "fx" ? "SEND FX" : Label(key);
+                it.value        = v;
+                it.norm         = Norm(key, key, v);
+                it.text         = Show(key, v);
+            }
+            return;
+        }
         int t = model.track, pages = t == 0 ? 5 : 6, pg = model.page < pages ? model.page : pages - 1;
         const char* const* row = t == 0 ? drums[pg] : synth[pg];
         model.page_title       = row[0];
@@ -630,9 +650,14 @@ struct Link
         if(key == KEY_SPACE)
             Send(0x26, {model.playing ? 0 : 1});
         else if(key >= KEY_ONE && key <= KEY_FOUR)
+        {
+            SetParam("main", 0);
             SetParam("track", key - KEY_ONE);
+        }
+        else if(key == KEY_FIVE)
+            SetParam("main", 1);
         else if(key == KEY_TAB)
-            SetParam("page", (model.page + 1) % (model.track == 0 ? 2 : 3));
+            SetParam("page", (model.page + 1) % (model.main ? 2 : model.track == 0 ? 5 : 6));
         else if(key == KEY_R)
             Send(0x26, {model.rec ? 2 : 3});
         else if(key == KEY_V)

@@ -1,11 +1,13 @@
 // rodeo-groovebox's sequencer on the host (src/seq.h): the clock, steps landing
 // on time, swing, gates and ties, patterns switching at the bar, lengths, mutes,
-// the drum lanes, chords, recording, and MIDI clock from outside.
+// the drum lanes, chords, recording, and MIDI clock from outside; long gates and
+// a note's own, the time signature's bar, and nudging notes.
 //
 //   make test
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <map>
 #include <utility>
 #include <vector>
@@ -114,7 +116,7 @@ seq::Step St(int note, int vel = 100, int gate = 4, int flags = 0)
     seq::Step s;
     s.note  = (uint8_t)note;
     s.vel   = (uint8_t)vel;
-    s.gate  = (uint8_t)gate;
+    s.gate  = (uint16_t)gate;
     s.flags = (uint8_t)flags;
     return s;
 }
@@ -380,6 +382,126 @@ void TestLfo()
 }
 
 // Random patterns, ties and gates, played a while and stopped: nothing sticks
+
+// A gate as long as four bars; and each chord note and drum lane its own
+void TestLongAndOwnGates()
+{
+    Fresh(S);
+    S.SetStep(seq::kBass, 0, 0, St(36, 100, 3 * 32)); // three beats
+    S.SetStep(seq::kLead, 0, 0, St(60, 100, seq::kGateMax));
+    S.Play();
+    Run(S, 3.9);
+    auto offs = Of(Ev::Off, seq::kBass);
+    Check(offs.size() == 1 && Near(offs[0].at, 3.0), "gates: three beats long");
+    Check(Of(Ev::Off, seq::kLead).empty(), "gates: four bars long, still sounding at the end of the bar");
+    Run(S, 0.2);
+    auto lead = Of(Ev::On, seq::kLead);
+    Check(lead.size() == 2 && Near(lead[1].at, 4.0) && Of(Ev::Off, seq::kLead).size() == 1,
+          "gates: longer than its pattern, a note starts again when the pattern comes round");
+    S.Stop();
+    Run(S, 0.01);
+
+    Fresh(S);
+    seq::Step c = St(60, 100, 8);
+    c.more[0] = 64, c.more[1] = 67;
+    c.gates[1] = 16; // E: two steps
+    c.gates[2] = 32; // G: a beat
+    S.SetStep(seq::kChords, 0, 0, c);
+    seq::Step d = St(0b101, 100, 2); // kick and lane 3
+    d.gates[2] = 40;
+    S.SetStep(seq::kDrums, 0, 0, d);
+    S.Play();
+    Run(S, 1.5);
+    std::map<int, double> end;
+    for(auto& e : Of(Ev::Off))
+        if(!end.count(e.track * 1000 + e.note))
+            end[e.track * 1000 + e.note] = e.at;
+    Check(Near(end[3000 + 60], 0.25) && Near(end[3000 + 64], 0.5) && Near(end[3000 + 67], 1.0),
+          "gates: each chord note ends on its own gate");
+    Check(Near(end[36], 0.0625) && Near(end[38], 1.25), "gates: each drum lane ends on its own gate");
+    Check(seq::GateNext(4, 1) == 5 && seq::GateNext(8, 1) == 12 && seq::GateNext(32, 1) == 40
+              && seq::GateNext(256, 1) == 288 && seq::GateNext(seq::kGateMax, 1) == seq::kGateMax
+              && seq::GateNext(40, -1) == 32 && seq::GateNext(12, -1) == 8 && seq::GateNext(1, -1) == 1,
+          "gates: the encoder's clicks grow with the gate");
+    char b1[24], b2[24], b3[24], b4[24];
+    seq::GateName(3, b1, sizeof b1), seq::GateName(12, b2, sizeof b2), seq::GateName(96, b3, sizeof b3);
+    seq::GateName(seq::kGateMax, b4, sizeof b4);
+    Check(!strcmp(b1, "3/8") && !strcmp(b2, "1.5 steps") && !strcmp(b3, "3 beats") && !strcmp(b4, "4 bars"),
+          "gates: named in eighths, steps, beats and bars");
+}
+
+// 3/4: a bar of 12 steps, where a queued pattern starts
+void TestMeter()
+{
+    Fresh(S);
+    S.bar = seq::MeterBar(seq::k34);
+    S.SetStep(seq::kLead, 0, 0, St(60));
+    S.SetStep(seq::kLead, 1, 0, St(72));
+    S.SetLength(seq::kLead, 0, 12);
+    S.SetLength(seq::kLead, 1, 12);
+    S.Play();
+    Run(S, 1.0);
+    S.Select(seq::kLead, 1);
+    Run(S, 2.0 + 0.01);
+    auto ons = Of(Ev::On, seq::kLead);
+    Check(ons.size() == 2 && ons[1].note == 72 && Near(ons[1].at, 3.0), "meter: in 3/4 the bar is three beats");
+    Check(seq::MeterBar(seq::k78) == 14 && seq::MeterBeat(seq::k68) == 6, "meter: 7/8's bar, 6/8's beat");
+}
+
+void TestNudge()
+{
+    Fresh(S);
+    int to = -1, tv = -1;
+    // a mono track: the note moves, onto an empty step
+    S.SetStep(seq::kBass, 0, 2, St(40, 90, 12));
+    Check(S.Nudge(seq::kBass, 0, 2, 40, 1, 0, &to, &tv) && to == 3 && tv == 40
+              && S.Get(seq::kBass, 0).s[3].note == 40 && S.Get(seq::kBass, 0).s[3].gate == 12
+              && S.Get(seq::kBass, 0).s[2].note == 0,
+          "nudge: a bass note a step later, its gate with it");
+    S.SetStep(seq::kBass, 0, 4, St(43));
+    Check(S.Nudge(seq::kBass, 0, 3, 40, 1, 0, &to, &tv) && S.Get(seq::kBass, 0).s[4].note == 40
+              && S.Get(seq::kBass, 0).s[3].note == 43,
+          "nudge: onto another note, the two swap");
+    Check(S.Nudge(seq::kBass, 0, 4, 40, 0, 1, &to, &tv) && tv == 41 && S.Get(seq::kBass, 0).s[4].note == 41,
+          "nudge: a semitone up");
+    S.SetLength(seq::kBass, 0, 8);
+    S.SetStep(seq::kBass, 0, 0, St(30));
+    Check(S.Nudge(seq::kBass, 0, 0, 30, -1, 0, &to, &tv) && to == 7, "nudge: wraps within the length");
+    Check(!S.Nudge(seq::kBass, 0, 1, 50, 1, 0, &to, &tv), "nudge: no note, nothing moves");
+
+    // the drum track: one lane moves, the rest of the step stays
+    seq::Step d = St(0b11, 110);
+    d.vels[1]  = 60;
+    d.gates[1] = 20;
+    S.SetStep(seq::kDrums, 0, 0, d);
+    Check(S.Nudge(seq::kDrums, 0, 0, 1, 1, 0, &to, &tv), "nudge: a drum lane a step later");
+    int v = 0, g = 0;
+    Check(S.Get(seq::kDrums, 0).s[0].note == 0b01 && S.NoteAt(seq::kDrums, 0, 1, 1, &v, &g) && v == 60 && g == 20,
+          "nudge: the lane takes its velocity and gate");
+    Check(S.Nudge(seq::kDrums, 0, 1, 1, 0, 2, &to, &tv) && tv == 3 && S.Get(seq::kDrums, 0).s[1].note == 0b1000,
+          "nudge: a drum hit to another lane");
+
+    // a chord: one note joins the next step, unless it's full
+    seq::Step c = St(60);
+    c.more[0] = 64, c.more[1] = 67;
+    c.gates[2] = 24;
+    S.SetStep(seq::kChords, 0, 0, c);
+    S.SetStep(seq::kChords, 0, 1, St(48));
+    Check(S.Nudge(seq::kChords, 0, 0, 67, 1, 0, &to, &tv) && S.NoteAt(seq::kChords, 0, 1, 67, &v, &g) && g == 24
+              && !S.NoteAt(seq::kChords, 0, 0, 67, nullptr, nullptr) && S.Get(seq::kChords, 0).s[0].more[1] == 0,
+          "nudge: a chord note moves to the next step, its gate with it");
+    seq::Step full = St(50);
+    full.more[0] = 53, full.more[1] = 57;
+    S.SetStep(seq::kChords, 0, 2, full);
+    Check(!S.Nudge(seq::kChords, 0, 1, 67, 1, 0, &to, &tv), "nudge: not into a full chord step");
+    Check(S.Nudge(seq::kChords, 0, 0, 60, 0, 4, &to, &tv) && S.NoteAt(seq::kChords, 0, 0, 64, nullptr, nullptr)
+              && S.NoteAt(seq::kChords, 0, 0, 60, nullptr, nullptr),
+          "nudge: up onto a note of the same step, the two swap");
+    // the steps view: a whole step
+    Check(S.MoveStep(seq::kChords, 0, 2, -1) == 1 && S.Get(seq::kChords, 0).s[1].note == 50,
+          "nudge: a whole step, swapped with the one before");
+}
+
 void TestFuzz()
 {
     srand(7);
@@ -394,7 +516,9 @@ void TestFuzz()
                     if(rand() % 2)
                     {
                         seq::Step st = St(t == seq::kDrums ? 1 + rand() % 255 : 30 + rand() % 50,
-                                          1 + rand() % 127, 1 + rand() % 32, rand() % 4);
+                                          1 + rand() % 127, 1 + rand() % seq::kGateMax, rand() % 4);
+                        for(auto& g : st.gates) // per-note gates, some following the step's
+                            g = rand() % 2 ? 0 : 1 + rand() % seq::kGateMax;
                         st.more[0] = rand() % 2 ? 30 + rand() % 50 : 0; // may repeat a note: still balanced
                         st.more[1] = rand() % 2 ? 30 + rand() % 50 : 0;
                         S.SetStep(t, p, i, st);
@@ -432,6 +556,9 @@ int main()
     TestRecord();
     TestExternal();
     TestLfo();
+    TestLongAndOwnGates();
+    TestMeter();
+    TestNudge();
     TestFuzz();
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;

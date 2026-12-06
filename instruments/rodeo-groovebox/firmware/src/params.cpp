@@ -27,6 +27,8 @@ const char* const kLfoShapes[]   = {"sine", "triangle", "saw", "square", "random
 static_assert(sizeof kLfoDests / sizeof *kLfoDests == lfo::kDests, "every destination");
 static_assert(sizeof kLfoShapes / sizeof *kLfoShapes == lfo::kShapes, "every shape");
 const char* const kViewNames[]   = {"steps", "roll"};
+const char* const kMeterNames[]  = {"4/4", "3/4", "2/4", "6/8", "5/8", "7/8"};
+static_assert(sizeof kMeterNames / sizeof *kMeterNames == seq::kMeters, "every meter");
 static_assert(sizeof kShapeNames / sizeof *kShapeNames == synth::kShapes, "every shape");
 static_assert(sizeof kChordNames / sizeof *kChordNames == seq::kChordShapes, "every chord");
 
@@ -113,6 +115,8 @@ const GlobalDef kGlobals[] = {
     {kSync, "sync", 0, 1, 0, "", kSyncNames},
     {kMirror, "mirror", 0, 1, 0, "", kOffOn},
     {kView, "view", 0, 1, 0, "", kViewNames},
+    {kMeter, "meter", 0, seq::kMeters - 1, 0, "", kMeterNames},
+    {kMain, "main", 0, 1, 0, "", kOffOn},
 };
 
 // Each track's sound to start with: a kick-and-hats kit, a driven bass, a square
@@ -144,7 +148,8 @@ char             keys[kMaxParams][20];
 Curve            curves[kMaxParams];
 int              count = 0;
 
-int16_t value[128]; // by id
+int16_t  value[128]; // by id
+uint32_t rev = 0;
 
 synth::Params synth_params[seq::kTracks];
 TrackMix      mixes[seq::kTracks];
@@ -333,9 +338,14 @@ int Max(int id)
         return n > 0 ? n - 1 : 0;
     }
     if(id == kPage)
-        return Pages(value[kTrack]) - 1;
+        return PagesNow() - 1;
     const rodeo::HostParam* p = Find(id);
     return p ? p->max : 0;
+}
+
+uint32_t Rev()
+{
+    return rev;
 }
 
 int Get(int id)
@@ -350,15 +360,19 @@ bool Set(int id, int v)
         return false;
     int hi = Max(id);
     v      = v < p->min ? p->min : v > hi ? hi : v;
+    if(value[id] != v && !Navigation(id))
+        rev++;
     value[id] = (int16_t)v;
     if(id < kGlobal)
         Apply(id / kBlock);
-    // Each track remembers its page: `page` is the selected track's
-    static int16_t page_of[seq::kTracks] = {};
+    // Each track remembers its page, and so does the Main page: `page` is the
+    // one showing's
+    static int16_t page_of[seq::kTracks + 1] = {};
+    int            at = value[kMain] ? seq::kTracks : value[kTrack];
     if(id == kPage)
-        page_of[value[kTrack]] = (int16_t)v;
-    if(id == kTrack)
-        value[kPage] = (int16_t)(page_of[v] <= Max(kPage) ? page_of[v] : 0);
+        page_of[at] = (int16_t)v;
+    if(id == kTrack || id == kMain)
+        value[kPage] = (int16_t)(page_of[at] <= Max(kPage) ? page_of[at] : 0);
     return true;
 }
 
@@ -464,6 +478,32 @@ const char* PageName(int track, int page)
     if(page < 0 || page >= Pages(track))
         return "?";
     return track == seq::kDrums ? kDrumPages[page] : kSynthPages[page];
+}
+
+int PagesNow()
+{
+    return value[kMain] ? kMainPages : Pages(value[kTrack]);
+}
+
+const char* PageNow()
+{
+    static const char* const kMainNames[kMainPages] = {"PLAY", "SETUP"};
+    int page = value[kPage];
+    if(value[kMain])
+        return page >= 0 && page < kMainPages ? kMainNames[page] : "?";
+    return PageName(value[kTrack], page);
+}
+
+int SliderNow(int k)
+{
+    static const uint8_t kMainIds[kMainPages][4] = {{kTempo, kSwing, kMeter, kMaster},
+                                                    {kSync, kMirror, kFxType, kFxTime}};
+    int page = value[kPage];
+    if(!value[kMain])
+        return PageParam(value[kTrack], page, k);
+    if(page < 0 || page >= kMainPages || k < 0 || k > 3)
+        return -1;
+    return kMainIds[page][k];
 }
 
 int PageParam(int track, int page, int k)

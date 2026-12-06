@@ -1,8 +1,7 @@
-// Saving and loading. See store.h.
+// Saving and loading on the card. See store.h; the text is store_text.cpp's.
 #include "store.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include "daisy_seed.h"
 #include "fatfs.h"
@@ -13,144 +12,43 @@ namespace store
 {
 namespace
 {
-// The SD card's DMA reaches the SDRAM but not DTCM, where statics live
-constexpr size_t kBuf = 16 * 1024;
-char             buf[kBuf] DSY_SDRAM_BSS;
+// The SD card's DMA reaches the SDRAM but not DTCM, where statics live. The
+// autosave has its own buffer and file, so a save by hand can come while it's
+// part way through.
+constexpr size_t kBuf = 96 * 1024;
+alignas(32) char buf[kBuf] DSY_SDRAM_BSS;
+alignas(32) char auto_buf[kBuf] DSY_SDRAM_BSS;
 FIL              file DSY_SDRAM_BSS;
+FIL              auto_file DSY_SDRAM_BSS;
 
-void Path(int slot, char* out, size_t n, bool dir_only = false)
+uint32_t loads = 0;
+
+void Dir(char* out, size_t n)
 {
-    if(dir_only)
-        snprintf(out, n, "%sgroovebox", samples::Root());
-    else
-        snprintf(out, n, "%sgroovebox/%d.txt", samples::Root(), slot);
+    snprintf(out, n, "%sgroovebox", samples::Root());
 }
 
-int TrackByName(const char* name)
+void Path(const char* name, char* out, size_t n)
 {
-    for(int t = 0; t < seq::kTracks; t++)
-        if(!strcmp(name, seq::TrackName(t)))
-            return t;
-    return -1;
+    snprintf(out, n, "%sgroovebox/%s", samples::Root(), name);
 }
 
-// One line, at most n bytes, from s into line; returns where the next starts
-const char* NextLine(const char* s, char* line, size_t n)
+bool Card()
 {
-    size_t k = 0;
-    while(*s && *s != '\n')
-    {
-        if(k + 1 < n && *s != '\r')
-            line[k++] = *s;
-        s++;
-    }
-    line[k] = 0;
-    return *s ? s + 1 : s;
+    return samples::GetStats().card;
 }
 
-void ReadPattern(char* rest, seq::Sequencer& s)
+bool WriteFile(const char* path, const char* data, size_t n)
 {
-    char* save = nullptr;
-    char* tok  = strtok_r(rest, " ", &save);
-    int   t    = tok ? TrackByName(tok) : -1;
-    tok        = strtok_r(nullptr, " ", &save);
-    int pat    = tok ? atoi(tok) - 1 : -1;
-    tok        = strtok_r(nullptr, " ", &save);
-    int len    = tok ? atoi(tok) : 0;
-    if(t < 0 || pat < 0 || pat >= seq::kPatterns || len < 1 || len > seq::kSteps)
-        return;
-    seq::Pattern p;
-    p.len = (uint8_t)len;
-    for(int i = 0; i < seq::kSteps; i++)
-    {
-        tok = strtok_r(nullptr, " ", &save);
-        if(!tok)
-            break;
-        int n = 0, v = 100, g = 4, f = 0, m0 = 0, m1 = 0, x[8] = {};
-        int got;
-        if(t == seq::kDrums) // then the lanes' velocities
-            got = sscanf(tok, "%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d", &n, &v, &g, &f, &x[0], &x[1], &x[2], &x[3],
-                         &x[4], &x[5], &x[6], &x[7]);
-        else // the chord track: two more notes, then three velocities
-            got = sscanf(tok, "%d:%d:%d:%d:%d:%d:%d:%d:%d", &n, &v, &g, &f, &m0, &m1, &x[0], &x[1], &x[2]);
-        for(int k = 0; k < seq::kLanes; k++)
-            p.s[i].vels[k] = (uint8_t)(x[k] > 0 && x[k] < 128 ? x[k] : 0);
-        if(t == seq::kChords && n > 0 && got <= 4)
-        {
-            // Before 2026-12-01 a chord step was a root, played as the track's
-            // shape: it becomes the shape's notes
-            int notes[seq::kChordMax] = {};
-            int k = seq::ChordNotes(params::Get(params::Id(seq::kChords, params::kChord)), n, notes);
-            n = notes[0], m0 = k > 1 ? notes[1] : 0, m1 = k > 2 ? notes[2] : 0;
-        }
-        p.s[i].more[0] = (uint8_t)(t == seq::kChords && m0 > 0 && m0 < 128 ? m0 : 0);
-        p.s[i].more[1] = (uint8_t)(t == seq::kChords && m1 > 0 && m1 < 128 ? m1 : 0);
-        p.s[i].note  = (uint8_t)(n < 0 ? 0 : n > 255 ? 255 : n);
-        p.s[i].vel   = (uint8_t)(v < 1 ? 1 : v > 127 ? 127 : v);
-        p.s[i].gate  = (uint8_t)(g < 1 ? 1 : g > seq::kGateMax ? seq::kGateMax : g);
-        p.s[i].flags = (uint8_t)(f & (seq::kAccent | seq::kTie));
-    }
-    s.Load(t, pat, p);
-}
-} // namespace
-
-bool Save(int slot, const seq::Sequencer& s)
-{
-    if(slot < 1 || slot > kSlots || !samples::GetStats().card)
-        return false;
-    size_t n = 0;
-    auto   add = [&](const char* fmt, auto... args) {
-        if(n < kBuf)
-            n += snprintf(buf + n, kBuf - n, fmt, args...);
-    };
-    add("# rodeo-groovebox, slot %d\n", slot);
-    for(int i = 0; i < params::Count(); i++)
-    {
-        const rodeo::HostParam& p = params::Table()[i];
-        if(p.id == params::kTrack || p.id == params::kPage || p.id == params::kView)
-            continue; // where the panel and the screen are isn't part of the song
-        add("%s %d\n", p.key, params::Get(p.id));
-    }
-    for(int t = 0; t < seq::kTracks; t++)
-        for(int k = 0; k < seq::kPatterns; k++)
-        {
-            const seq::Pattern& p = s.Get(t, k);
-            add("pattern %s %d %d", seq::TrackName(t), k + 1, p.len);
-            for(const seq::Step& st : p.s)
-            {
-                if(st.note == 0)
-                    add(" 0");
-                else if(t == seq::kChords)
-                    add(" %d:%d:%d:%d:%d:%d:%d:%d:%d", st.note, st.vel, st.gate, st.flags, st.more[0], st.more[1],
-                        st.vels[0], st.vels[1], st.vels[2]);
-                else if(t == seq::kDrums)
-                    add(" %d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d", st.note, st.vel, st.gate, st.flags, st.vels[0],
-                        st.vels[1], st.vels[2], st.vels[3], st.vels[4], st.vels[5], st.vels[6], st.vels[7]);
-                else
-                    add(" %d:%d:%d:%d", st.note, st.vel, st.gate, st.flags);
-            }
-            add("\n");
-        }
-    if(n >= kBuf)
-        return false;
-
-    char path[48];
-    Path(slot, path, sizeof path, true);
-    f_mkdir(path); // there already, most times
-    Path(slot, path, sizeof path);
     if(f_open(&file, path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
         return false;
     UINT wrote = 0;
-    bool ok    = f_write(&file, buf, n, &wrote) == FR_OK && wrote == n;
+    bool ok    = f_write(&file, data, n, &wrote) == FR_OK && wrote == n;
     return f_close(&file) == FR_OK && ok;
 }
 
-bool Load(int slot, seq::Sequencer& s)
+bool ReadFile(const char* path, seq::Sequencer& s)
 {
-    if(slot < 1 || slot > kSlots || !samples::GetStats().card)
-        return false;
-    char path[48];
-    Path(slot, path, sizeof path);
     if(f_open(&file, path, FA_READ) != FR_OK)
         return false;
     UINT got = 0;
@@ -159,38 +57,175 @@ bool Load(int slot, seq::Sequencer& s)
     if(!ok)
         return false;
     buf[got] = 0;
-
-    for(int t = 0; t < seq::kTracks; t++) // what the file leaves out is empty
-        for(int k = 0; k < seq::kPatterns; k++)
-            s.Load(t, k, seq::Pattern());
-    char        line[256];
-    const char* at = buf;
-    while(*at)
-    {
-        at = NextLine(at, line, sizeof line);
-        if(line[0] == '#' || line[0] == 0)
-            continue;
-        char* space = strchr(line, ' ');
-        if(!space)
-            continue;
-        *space = 0;
-        if(!strcmp(line, "pattern"))
-        {
-            ReadPattern(space + 1, s);
-            continue;
-        }
-        for(int i = 0; i < params::Count(); i++)
-            if(!strcmp(line, params::Table()[i].key))
-            {
-                int v = atoi(space + 1);
-                // Saved before the rate went continuous (2026-12-02): a division's
-                // index, 0..10, where now each is 100 apart
-                if(strstr(line, ".lforate") && v <= 10)
-                    v *= 100;
-                params::Set(params::Table()[i].id, v);
-                break;
-            }
-    }
+    Parse(buf, s);
+    loads++;
     return true;
+}
+
+// The autosave
+enum class Auto : uint8_t
+{
+    kIdle,
+    kWriting,
+};
+Auto     state       = Auto::kIdle;
+uint32_t seen        = 0;     // what the state looked like last time round
+uint32_t saved       = 0;     // and when it was last saved
+bool     have_seen   = false;
+uint32_t changed_at  = 0;
+size_t   auto_len    = 0, auto_at = 0;
+uint32_t auto_sig    = 0;
+bool     said_failed = false;
+constexpr uint32_t kQuietMs = 2000; // after the last edit
+constexpr size_t   kPiece   = 4096; // written each time round
+
+// Everything an edit changes, folded into one number
+uint32_t Signature(const seq::Sequencer& s)
+{
+    uint32_t h = params::Rev() * 2654435761u;
+    for(int t = 0; t < seq::kTracks; t++)
+    {
+        h = h * 31 + s.Rev(t);
+        h = h * 31 + (uint32_t)s.PatternOf(t) * 2 + (s.Muted(t) ? 1 : 0);
+    }
+    return h;
+}
+
+const char* Failed()
+{
+    if(said_failed)
+        return nullptr;
+    said_failed = true;
+    return "autosave failed: is there a card?";
+}
+} // namespace
+
+bool Save(int slot, const seq::Sequencer& s)
+{
+    if(slot < 1 || slot > kSlots || !Card())
+        return false;
+    size_t n = Format(buf, kBuf, s);
+    if(!n)
+        return false;
+    char path[48], name[16];
+    Dir(path, sizeof path);
+    f_mkdir(path); // there already, most times
+    snprintf(name, sizeof name, "%d.txt", slot);
+    Path(name, path, sizeof path);
+    return WriteFile(path, buf, n);
+}
+
+bool Load(int slot, seq::Sequencer& s)
+{
+    if(slot < 1 || slot > kSlots || !Card())
+        return false;
+    char path[48], name[16];
+    snprintf(name, sizeof name, "%d.txt", slot);
+    Path(name, path, sizeof path);
+    return ReadFile(path, s);
+}
+
+bool LoadCurrent(seq::Sequencer& s)
+{
+    if(!Card())
+        return false;
+    char path[48];
+    // current.tmp is there alone only if the power went between the autosave's
+    // last two steps: it's whole then
+    for(const char* name : {"current.txt", "current.tmp"})
+    {
+        Path(name, path, sizeof path);
+        if(ReadFile(path, s))
+        {
+            seen = saved = Signature(s), have_seen = true;
+            return true;
+        }
+    }
+    if(Load(1, s))
+    {
+        seen = saved = Signature(s), have_seen = true;
+        return true;
+    }
+    return false;
+}
+
+uint32_t Loads()
+{
+    return loads;
+}
+
+const char* Autosave(const seq::Sequencer& s, uint32_t now)
+{
+    if(state == Auto::kIdle)
+    {
+        uint32_t sig = Signature(s);
+        if(!have_seen)
+        {
+            seen = saved = sig, have_seen = true;
+            return nullptr;
+        }
+        if(sig != seen)
+        {
+            seen       = sig;
+            changed_at = now;
+            return nullptr;
+        }
+        if(sig == saved || now - changed_at < kQuietMs)
+            return nullptr;
+        if(!Card())
+        {
+            saved = sig; // until the next edit
+            return Failed();
+        }
+        auto_len = Format(auto_buf, kBuf, s);
+        auto_sig = sig;
+        char path[48];
+        Dir(path, sizeof path);
+        f_mkdir(path);
+        Path("current.tmp", path, sizeof path);
+        if(!auto_len || f_open(&auto_file, path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+        {
+            saved = sig;
+            return Failed();
+        }
+        auto_at = 0;
+        state   = Auto::kWriting;
+        return nullptr;
+    }
+
+    // Writing: a piece at a time
+    size_t n     = auto_len - auto_at < kPiece ? auto_len - auto_at : kPiece;
+    UINT   wrote = 0;
+    if(n > 0)
+    {
+        if(f_write(&auto_file, auto_buf + auto_at, n, &wrote) != FR_OK || wrote != n)
+        {
+            f_close(&auto_file);
+            state = Auto::kIdle;
+            saved = auto_sig;
+            return Failed();
+        }
+        auto_at += n;
+        return nullptr;
+    }
+    // All of it: then the new file takes the old one's place
+    state = Auto::kIdle;
+    char tmp[48], cur[48];
+    Path("current.tmp", tmp, sizeof tmp);
+    Path("current.txt", cur, sizeof cur);
+    if(f_close(&auto_file) != FR_OK)
+    {
+        saved = auto_sig;
+        return Failed();
+    }
+    f_unlink(cur);
+    if(f_rename(tmp, cur) != FR_OK)
+    {
+        saved = auto_sig;
+        return Failed();
+    }
+    saved       = auto_sig;
+    said_failed = false;
+    return nullptr;
 }
 } // namespace store
