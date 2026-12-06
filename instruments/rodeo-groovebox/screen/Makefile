@@ -16,7 +16,7 @@ RAYLIB     ?= $(HOME)/raylib
 RAYLIB_TAG ?= 5.5
 CXXFLAGS   += -std=gnu++17 -O2 -Wall
 
-all: CXXFLAGS += -DPLATFORM_DRM_BUILD
+all: CXXFLAGS += -DPLATFORM_DRM_BUILD -I /usr/include/libdrm
 
 .PHONY: all desktop raylib clean
 all: groovebox-screen

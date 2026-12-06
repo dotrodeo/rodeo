@@ -40,6 +40,12 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 #endif
+#ifdef PLATFORM_DRM_BUILD
+#include <errno.h>
+#include <fcntl.h>
+#include <xf86drm.h>
+#include <xf86drmMode.h>
+#endif
 #include "raylib.h"
 #include "rlgl.h"
 
@@ -1512,6 +1518,58 @@ void DrawSplash(float a, bool status)
     }
 }
 
+#ifdef PLATFORM_DRM_BUILD
+// At boot the service starts (~48 s) before the card is ours to open: on
+// 2026-12-06 opening /dev/dri/card0 was refused (permission denied) until ~53 s,
+// presumably until udev had given it the video group, so raylib's InitWindow
+// failed and the app exited and restarted 2 s later. So wait until a fresh open
+// of the card works, gets its resources and is master (Plymouth or anything else
+// has let go), polling every 50 ms, for up to 15 s; then let raylib open it.
+void WaitForDisplay()
+{
+    double t0 = GetTime(), said = 0;
+    int    tries = 0;
+    for(;;)
+    {
+        const char* why = nullptr;
+        int         err = 0;
+        int         fd  = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
+        if(fd < 0)
+            why = "open", err = errno;
+        else
+        {
+            drmModeRes* res = drmModeGetResources(fd);
+            if(!res)
+                why = "its resources", err = errno;
+            else if(!drmIsMaster(fd))
+                why = "master (someone else holds it)";
+            if(res)
+                drmModeFreeResources(res);
+            close(fd);
+        }
+        tries++;
+        if(!why)
+        {
+            if(tries > 1)
+                printf("the display was free after %.2f s, %d tries\n", GetTime() - t0, tries), fflush(stdout);
+            return;
+        }
+        if(GetTime() - said > 1)
+        {
+            printf("waiting for the display: no %s%s%s\n", why, err ? ": " : "", err ? strerror(err) : "");
+            fflush(stdout);
+            said = GetTime();
+        }
+        if(GetTime() - t0 > 15)
+        {
+            printf("the display is still busy after 15 s; trying anyway\n"), fflush(stdout);
+            return;
+        }
+        usleep(50000);
+    }
+}
+#endif
+
 } // namespace
 
 int main()
@@ -1546,6 +1604,7 @@ int main()
             fclose(f);
         }
     }
+    WaitForDisplay();
     InitWindow(mw, mh, "rodeo-groovebox");
 #else
     InitWindow(W, H, "rodeo-groovebox");
