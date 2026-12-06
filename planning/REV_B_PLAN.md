@@ -416,6 +416,7 @@ rodeo-001's build clean against it, and rodeo-002's 181 host tests pass. The top
 
 * The pot conditioning split between satellite and Seed (above).
 * USB: TinyUSB recommended (above); to confirm with step 1 on a bare Seed.
-* Porting rodeo-002: its 16 pots and its encoders move from the Rev A ADCs and the hub
-  onto satellites (four pot banks and two encoder banks, say), and its control map gets
-  rewritten for that.
+* ~~Porting rodeo-002~~ written 2026-12-04 (firmware v6.0.0): four pot banks are its rows,
+  encoder bank 1 its slot column, then NAV and MAIN, all found in chain order
+  (`instruments/rodeo-002/docs/RODEO_002_CONTROL_MAP.md`, *Rev B panel*). Not yet run on
+  Rev B hardware.

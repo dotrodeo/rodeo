@@ -1,27 +1,33 @@
-// rodeo-002 — the instrument. MIDI in, voices, texture chain, audio out.
+// rodeo-002 — the instrument, on Rev B. MIDI in, voices, texture chain, audio out.
 //
-//   MIDI IN (TRS, USART1) -> VoiceManager -> TextureChain -> LINE OUT
-//   16 pots (ADS114S08 x2, SPI) + 5 encoders (hub @0x30, I2C) -> Ui -> Patch
-//   OLED (SSD1309 @0x3C, the same I2C bus) <- DisplayState
+//   MIDI (TRS jack board, and USB-MIDI on the USB-C) -> VoiceManager
+//       -> TextureChain -> OUT 1/2 (and the same on OUT 3/4)
+//   16 pots + 6 encoders, satellites on the chain (panel_map.h) -> Ui -> Patch
+//   OLED (SSD130x @0x3C, the motherboard's I2C bus) <- DisplayState
+//   serial log on the USB-C: 's' dumps the panel, 'B' reboots to the bootloader
 //
-// Every panel parameter is ALSO on MIDI CC (map printed at startup), which is
-// how the instrument was played before the panel existed and is still useful as
-// a remote control.
+// Every panel parameter is ALSO on MIDI CC (map printed on the serial port),
+// which is how the instrument was played before the panel existed and is still
+// useful as a remote control.
 //
-// HARDWARE IS OPTIONAL: each of the ADC, the hub and the OLED is probed at
-// startup and simply left out if it does not answer, so this runs on a bare
-// board. Note the Rev-A bus rule -- the HUB carries the I2C pull-ups, so with
-// no hub plugged in the OLED cannot work either.
+// HARDWARE IS OPTIONAL: the satellites are found on the chain in whatever order
+// they are plugged, the OLED is used only if it answers, and the same build
+// runs on a bare Seed. Rev B's bus has its own pull-ups, so the OLED no longer
+// needs anything else plugged in to work.
 //
 // Polyphony is not fixed: CostModel recomputes it from the measured cost table
 // whenever the engine or a slot's type changes, so choosing Reverb can cost
 // you voices. The serial log prints the count, the predicted load and the
 // measured load side by side -- if those two disagree, the cost table is stale
-// and the benchmarks need re-running.
+// and the benchmarks need re-running. (The table was measured on Rev A, whose
+// Seed and clocks are the same; the 4x4 audio and the chain are new costs.)
 //
-// Flash: tap RESET, tap BOOT while the LED pulses, then `make program-dfu`.
+// Flash: `make flash` (the SDK's tools/flash.sh: into the bootloader over the
+// serial port, flash over the USB-C).
 
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
 #include <new>
 
 #include "daisy_seed.h"
@@ -33,7 +39,7 @@
 #include "gesture_store.h"
 #include "lfo_dest.h"
 #include "version.h"
-#include "panel_pot.h"
+#include "panel_map.h"
 #include "scope.h"
 #include "screen.h"
 #include "patch.h"
@@ -41,11 +47,15 @@
 #include "ui.h"
 #include "voice.h"
 
-// Platform drivers (rodeo-sdk/common).
-#include "encoder_hub.h"
+// Platform (rodeo-sdk/common).
+#include "audio_4x4.h"
+#include "board.h"
+#include "board_daisy.h"
 #include "oled_ssd130x_bulk.h"
-#include "rodeo_adc.h"
-#include "rodeo_encoders.h"
+#include "sat_chain.h"
+#include "sat_chain_port.h"
+#include "tusb.h"
+#include "usb_port.h"
 
 using namespace daisy;
 using namespace rodeo002;
@@ -55,16 +65,10 @@ using fx::TextureChain;
 static constexpr size_t kBlockSize  = 48;
 static constexpr float  kSampleRate = 48000.f;
 
-// ONE BUS, ONE SPEED. RodeoEncoders and the OLED transport each own an
-// I2CHandle, but libDaisy keeps one impl per peripheral, so both drive I2C1 and
-// THE LAST Init() WINS on speed. They must agree, or whichever was configured
-// first ends up running at the other's speed -- which is what stopped the hub
-// answering here (the OLED's default is 400 kHz; the hub contract boots at
-// 100 kHz). Promote both together once the populated bus is validated.
-// 400 kHz: the hub contract's "promote once the populated bus is validated"
-// step, taken 2026-09-23 with all five encoders and the OLED live. It matters
-// because the display's bus time is what starves the panel -- a full frame is
-// ~25 ms here against ~100 ms at 100 kHz.
+// 400 kHz: what Rev B's 2.2 kOhm pull-ups were sized for (examples/oled_i2c).
+// The display's bus time is what the screen's latency is made of -- a full
+// frame is ~23 ms here against ~100 ms at 100 kHz. Nothing else on this bus is
+// polled any more: the encoders moved to the chain.
 static constexpr I2CHandle::Config::Speed kI2cSpeed
     = I2CHandle::Config::Speed::I2C_400KHZ;
 
@@ -87,37 +91,26 @@ alignas(MidiUartHandler) static uint8_t DSY_SDRAM_BSS g_midi_mem[sizeof(MidiUart
 using OledDisplayType
     = OledDisplay<SSD130xDriver<128, 64, rodeo::Ssd130xI2cBulkTransport>>;
 
-DaisySeed          hw;
-MidiUartHandler*   midi = nullptr;
-rodeo::RodeoAdc    adc;
-rodeo::RodeoEncoders encoders;
-OledDisplayType    display;
-Ui                 ui;
-PanelPots          pots; // conditioning, incl. cables built the wrong way
+DaisySeed           hw;
+MidiUartHandler*    midi = nullptr;
+rodeo::SatChain     sats;
+rodeo::SatChainPort sat_port;
+OledDisplayType     display;
+Ui                  ui;
 
-// --- panel calibration, kept in QSPI ---------------------------------------
-//
-// Learning each pot's true travel takes a sweep of all sixteen, and doing that
-// at every power-up is not a reasonable thing to ask (2026-09-24). The chip is
-// 8 MB: the bootloader leaves the first four 64 KB sectors alone and stores the
-// program from 0x90040000, and an SRAM build cannot exceed 480 KB, so a sector
-// 7.5 MB in is clear of both by a wide margin, and a reflash does not touch it.
-// Erases are 64 KB, so anything stored later -- presets -- needs its own 64 KB
-// boundary rather than a place beside this.
-static constexpr uint32_t kCalStoreOffset = 0x780000u;
-/** Quiet time after the last thing learned before the calibration is written.
- *  A block erase stalls the main loop for a good fraction of a second, so it
- *  waits until the knob has stopped moving. Audio is unaffected: it runs from
- *  the audio interrupt, which the erase does not block. */
-static constexpr uint32_t kCalSettleMs = 4000;
-PersistentStorage<PanelPots::Calibration> cal_store(hw.qspi);
-static uint32_t g_cal_revision = 0, g_cal_changed_ms = 0;
-static bool     g_cal_dirty    = false;
-static bool     g_cal_restored = false, g_cal_cleared = false;
+// Which satellite control is which panel control: rebuilt whenever the chain's
+// layout changes (a satellite found, lost or plugged in).
+static PanelMap g_map;
+
+// Flash, 8 MB of QSPI. The bootloader keeps the first four 64 KB sectors and
+// stores the program from 0x90040000, and an SRAM build cannot exceed 480 KB,
+// so sectors 7.5 MB in are clear of both, and a reflash does not touch them.
+// 0x780000 held Rev A's pot wiring map; it is unused now, and left unused so a
+// Seed moved from Rev A keeps its presets where they were.
 
 // --- the preset bank, its own 64 KB sector -------------------------------
 // 2.6 KB of it is used; the sector is its own because an erase takes the whole
-// 64 KB with it, and saving a preset must not disturb the wiring map.
+// 64 KB with it, and saving a preset must not disturb anything else.
 static constexpr uint32_t kPresetStoreOffset = 0x790000u;
 PersistentStorage<PresetBank> preset_store(hw.qspi);
 // The factory copy is read once, at startup, to seed the store -- so it lives
@@ -212,52 +205,19 @@ static constexpr uint32_t kStateMagic       = 0x52325354u; // "R2ST"
 static constexpr uint16_t kStateVersion     = 3; // 2 added the MIDI channel, 3 the out channel
 static constexpr uint32_t kStateStoreOffset = 0x7A0000u;
 PersistentStorage<InstrumentState> state_store(hw.qspi);
+/** Quiet time after the last change before the state is written: the write
+ *  is a 64 KB erase, which stalls this loop (not the audio) for a moment. */
+static constexpr uint32_t kStateSettleMs = 4000;
 static uint32_t g_state_changed_ms = 0;
 static bool     g_state_dirty      = false;
 
-bool g_have_adc = false, g_have_hub = false, g_have_oled = false;
-
-// A second view of hub 0 for bring-up: RodeoEncoders keeps its hubs private, and
-// what matters here is what the HUB itself reports rather than what the scanner
-// cached. SW_STATE (0x19) is the useful register -- a live level, NOT
-// read-to-clear -- so watching it while pressing an encoder says whether the hub
-// sees the switch at all. Shares I2C1 like everything else.
-I2CHandle         dbg_i2c;
-rodeo::EncoderHub dbg_hub;
-bool              g_have_dbg_hub = false;
+static bool g_have_oled = false;
 
 // The Ui owns the patch; these are just names for it, so the MIDI CC layer and
 // the panel write the same fields.
 Patch&   patch   = ui.mutable_patch();
 Globals& globals = ui.mutable_globals();
 
-// Panel pot -> ADC channel (control map: rows 1-2 on U3 ch0-7, rows 3-4 on U4
-// ch12-19, which is the 8+8 split that doubled the scan rate).
-static const uint8_t kPotChannel[Ui::kNumPots]
-    = {0, 1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 16, 17, 18, 19};
-// Panel encoder -> hub slot. The API is 0-based; panel encoders 1-5 are the
-// hub's slots 1-5 (connectors J3-J7).
-// Six now: the four slots, MAIN, and NAV above it on hub slot 6 / J8. NAV is
-// what took the navigation off MAIN, so every gesture means one thing
-// (control map, 2026-09-29).
-static const uint8_t kEncoderSlot[Ui::kNumEncoders] = {0, 1, 2, 3, 4, 5};
-
-// BRING-UP WORKAROUND, 2026-09-23: the pot on J25 -- Space Mix -- is dead. It
-// reads 0.00 V at every position. (The faulty pot came off R3C4; it was moved
-// here while proving the fault was the pot and not the channel, so the dead
-// CHANNEL is J25 whatever the panel labels say.) Because the patch default is
-// also 0, pickup catches it immediately and the pot then holds the mix at zero,
-// which makes the whole Space slot untestable. Hold it at full instead.
-// REMOVE once the pot is replaced.
-static constexpr bool  kPinSpaceMix   = true;
-static constexpr float kSpaceMixValue = 0.5f;
-/** Panel index of that pot (R4C4), and the travel that says a live pot is on
- *  the end of it. A dead channel reads one voltage for ever; anything with a
- *  tenth of a volt of movement in it is a working pot, so the pin lets go by
- *  itself once one is fitted -- no reflash to undo a workaround. */
-static constexpr int   kSpaceMixPot     = 15;
-static constexpr float kPotAliveVolts   = 0.1f;
-static bool            g_space_mix_pinned = kPinSpaceMix;
 VoiceManager    voices;
 TextureChain    chain;
 EngineId        current_engine = EngineId::kVirtualAnalog;
@@ -272,7 +232,6 @@ volatile uint32_t g_blocks        = 0;
 volatile uint32_t g_busy_ticks    = 0;
 volatile uint32_t g_busy_blocks   = 0;
 static uint32_t   g_block_ticks   = 1;
-static float      g_last_load     = 0.f; // for the screen's footer
 
 
 // The output as a picture; the triggering, normalising and clamping all live
@@ -285,8 +244,9 @@ void AudioCallback(AudioHandle::InputBuffer  in,
 {
     const uint32_t t0 = System::GetTick();
 
-    // The voices write the pair themselves now: each one is panned, so there
-    // is no mono sum to copy across (see VoiceManager::Render).
+    // The voices write the pair themselves: each one is panned, so there is no
+    // mono sum to copy across (see VoiceManager::Render). out[0]/out[1] are the
+    // Seed's codec, back-panel OUT 1/2.
     if(g_voices_locked)
         for(size_t i = 0; i < size; i++)
             out[0][i] = out[1][i] = 0.f;
@@ -303,12 +263,38 @@ void AudioCallback(AudioHandle::InputBuffer  in,
 
     chain.ProcessBlock(out[0], out[1], size);
 
+    // OUT 3/4 (the CS4272) carry the same pair, so either jack pair is the
+    // instrument's output.
     for(size_t i = 0; i < size; i++)
+    {
+        out[2][i] = out[0][i];
+        out[3][i] = out[1][i];
         g_scope.Push(out[0][i]);
+    }
 
     g_busy_ticks += System::GetTick() - t0;
     g_busy_blocks++;
     g_blocks++;
+}
+
+// --- the serial port, on the USB-C --------------------------------------
+//
+// TinyUSB's CDC rather than libDaisy's logger: Rev B's USB-C is the OTG_HS
+// port, which the SDK drives with TinyUSB, and `make flash` gets the board into
+// the bootloader by sending 'B' here (rodeo::UsbTask catches it). Nothing is
+// buffered while no terminal is open: the banner is printed when one connects.
+static void Log(const char* fmt, ...)
+{
+    if(!tud_cdc_connected())
+        return;
+    char    buf[256];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(buf, sizeof buf - 2, fmt, args);
+    va_end(args);
+    tud_cdc_write_str(buf);
+    tud_cdc_write_str("\r\n");
+    tud_cdc_write_flush();
 }
 
 // --------------------------------------------------------------- CC map
@@ -415,36 +401,83 @@ static void HandleCc(uint8_t cc, uint8_t value)
     }
 }
 
-static void HandleMidi(MidiEvent m) // libDaisy's accessors are non-const
+
+/** Is this channel message for us? Channel 0 in the settings is omni. */
+static bool ChannelOk(uint8_t status)
 {
-    if(globals.midi_channel > 0 && m.channel != globals.midi_channel - 1)
+    return globals.midi_channel == 0 || (status & 0x0F) == globals.midi_channel - 1;
+}
+
+/** One channel message, from the TRS jack or USB alike. */
+static void HandleMidi(uint8_t status, uint8_t d1, uint8_t d2)
+{
+    if(status < 0x80 || status >= 0xF0)
         return;
-    switch(m.type)
+    if(!ChannelOk(status))
+        return;
+    switch(status & 0xF0)
     {
-        case NoteOn:
-        {
-            const NoteOnEvent n = m.AsNoteOn();
-            voices.NoteOn(n.note, static_cast<float>(n.velocity) / 127.f);
+        case 0x90:
+            if(d2 > 0)
+            {
+                voices.NoteOn(d1, static_cast<float>(d2) / 127.f);
+                break;
+            }
+            voices.NoteOff(d1); // note-on at velocity 0 is a note-off
             break;
-        }
-        case NoteOff: voices.NoteOff(m.AsNoteOff().note); break;
-        case ControlChange:
-        {
-            const ControlChangeEvent c = m.AsControlChange();
-            if(c.control_number == 123 || c.control_number == 120)
+        case 0x80: voices.NoteOff(d1); break;
+        case 0xB0:
+            if(d1 == 123 || d1 == 120)
                 voices.AllNotesOff();
             else
-                HandleCc(c.control_number, c.value);
+                HandleCc(d1, d2);
             break;
-        }
-        case PitchBend:
-            voices.SetBend(static_cast<float>(m.AsPitchBend().value) / 8192.f
+        case 0xE0:
+            voices.SetBend(static_cast<float>((d1 | (d2 << 7)) - 8192) / 8192.f
                            * static_cast<float>(patch.bend_range));
             break;
-        case ChannelPressure:
-            voices.SetAftertouch(static_cast<float>(m.AsChannelPressure().pressure) / 127.f);
-            break;
+        case 0xD0: voices.SetAftertouch(static_cast<float>(d1) / 127.f); break;
         default: break;
+    }
+}
+
+/** A Program Change can arrive while the loop is inside an OLED frame (PumpIo
+ *  runs there), and loading a slot reads flash and logs: it waits for the loop. */
+static int g_pending_program = -1;
+
+static void MidiTask()
+{
+    uint8_t packet[4];
+    while(tud_midi_available() && tud_midi_packet_read(packet))
+    {
+        if((packet[1] & 0xF0) == 0xC0)
+        {
+            if(ChannelOk(packet[1]))
+                g_pending_program = packet[2];
+        }
+        else
+            HandleMidi(packet[1], packet[2], packet[3]);
+    }
+    if(!midi)
+        return;
+    midi->Listen();
+    while(midi->HasEvents())
+    {
+        MidiEvent e = midi->PopEvent();
+        const uint8_t ch = static_cast<uint8_t>(e.channel & 0x0F);
+        switch(e.type)
+        {
+            case NoteOn: HandleMidi(0x90 | ch, e.data[0], e.data[1]); break;
+            case NoteOff: HandleMidi(0x80 | ch, e.data[0], e.data[1]); break;
+            case ControlChange: HandleMidi(0xB0 | ch, e.data[0], e.data[1]); break;
+            case PitchBend: HandleMidi(0xE0 | ch, e.data[0], e.data[1]); break;
+            case ChannelPressure: HandleMidi(0xD0 | ch, e.data[0], 0); break;
+            case ProgramChange:
+                if(ChannelOk(0xC0 | ch))
+                    g_pending_program = e.data[0];
+                break;
+            default: break;
+        }
     }
 }
 
@@ -504,10 +537,12 @@ static uint8_t CcValueForIndex(int i)
     }
 }
 
-/** At most one changed value per call, round-robin so no parameter starves. */
+
+/** At most one changed value per call, round-robin so no parameter starves.
+ *  Out of the TRS jack and, when a computer has it open, USB-MIDI. */
 static void SendCcChanges(uint32_t now)
 {
-    if(!midi || now - g_cc_last_ms < 10)
+    if(now - g_cc_last_ms < 10)
         return;
     g_cc_last_ms = now;
     for(int n = 0; n < kCcWatched; n++)
@@ -525,7 +560,10 @@ static void SendCcChanges(uint32_t now)
                                                     ? globals.midi_out_channel - 1
                                                     : 0);
         uint8_t       msg[3] = {static_cast<uint8_t>(0xB0 | ch), cc, v};
-        midi->SendMessage(msg, 3);
+        if(midi)
+            midi->SendMessage(msg, 3);
+        if(tud_midi_mounted())
+            tud_midi_stream_write(0, msg, 3);
         return;
     }
     g_cc_primed = true;
@@ -533,9 +571,8 @@ static void SendCcChanges(uint32_t now)
 
 /** Everything the instrument has been told, put back the way it shipped.
  *
- *  Presets, gestures and instrument state -- NOT the panel wiring map, which is
- *  a fact about which cables were built rather than a preference (Derek,
- *  2026-09-29). Clearing that would mean re-proving all 24 pots for no gain.
+ *  Presets, gestures and instrument state. (On Rev A it kept the pot wiring
+ *  map; Rev B's satellites need none.)
  *
  *  The gestures are invalidated by writing zeros over each header's magic
  *  rather than by erasing: flash can always clear bits, so a four-byte write
@@ -544,7 +581,7 @@ static void SendCcChanges(uint32_t now)
  *  later save to any of those slots erases it properly anyway. */
 static void FactoryReset()
 {
-    hw.PrintLine("factory reset: presets, gestures and settings (wiring map kept)");
+    Log("factory reset: presets, gestures and settings");
 
     BuildFactoryBank(g_factory_bank);
     preset_store.GetSettings() = g_factory_bank;
@@ -573,7 +610,7 @@ static void FactoryReset()
     ui.NotePresetLoaded(first, 0);
     ui.DropPickup();
     g_discrete_changed = true;
-    hw.PrintLine("factory reset: done, %s loaded", first.name);
+    Log("factory reset: done, %s loaded", first.name);
 }
 
 /** What a slot actually plays.
@@ -599,7 +636,7 @@ static StoredPreset EmptyAware(const StoredPreset& stored)
     return out;
 }
 
-/** Note the slot to boot into next time. Deferred like the wiring map: the
+/** Note the slot to boot into next time. Deferred: the
  *  write is a 64 KB erase, and there is no reason to stall the panel with one
  *  the instant a preset is chosen. */
 static void RememberPreset(int slot, uint32_t now)
@@ -636,30 +673,16 @@ static void ApplyPatch()
     chain.SetVolume(globals.volume);
 }
 
-/** Services the panel and MIDI. Also handed to the OLED driver as its yield, so
- *  a screen refresh does not stall the pots or MIDI.
- *
- *  THE HUB IS NOT POLLED DURING A FRAME. Those are I2C transactions on the bus
- *  the display is using, and nesting them risks leaving a device holding the
- *  bus -- which wedges the panel for good while audio, running in the
- *  interrupt, carries on none the wiser. Nothing is lost by waiting: the hub
- *  ACCUMULATES deltas and LATCHES presses, so a ~25 ms gap costs no input.
- *  The ADC is on SPI and MIDI on a UART, so both are safe here.
- *  Deliberately no logging: PrintLine can block. */
-static bool g_in_oled = false;
 
+/** Services the chain, USB and MIDI. Also handed to the OLED driver as its
+ *  yield, so a screen refresh does not stall the panel or MIDI: the chain is on
+ *  its own UART and USB on its own port, so neither touches the display's bus.
+ *  Deliberately no logging. */
 static void PumpIo()
 {
-    if(g_have_adc)
-        adc.Update();
-    if(g_have_hub && !g_in_oled)
-        encoders.Update();
-    if(midi)
-    {
-        midi->Listen();
-        while(midi->HasEvents())
-            HandleMidi(midi->PopEvent());
-    }
+    sat_port.Process(sats);
+    rodeo::UsbTask(); // TinyUSB, reconnecting, and 'B' to the bootloader
+    MidiTask();
 }
 
 /** 128x64. The drawing lives in common/screen.h so it can be rendered on a
@@ -668,9 +691,219 @@ static void PumpIo()
 static void DrawScreen()
 {
     screen::Draw(display, ui.display(), g_scope);
-    g_in_oled = true;
     display.Update(); // pages out, PumpIo() between each
-    g_in_oled = false;
+}
+
+// --- the panel, from the chain -------------------------------------------
+
+/** Rebuild the map from what the chain found. */
+static void MapChain()
+{
+    uint8_t kinds[rodeo::SatChain::kMaxSatellites], slots[rodeo::SatChain::kMaxSatellites];
+    const int n = sats.Satellites();
+    for(int i = 0; i < n; i++)
+    {
+        kinds[i] = sats.Satellite(i).kind;
+        slots[i] = sats.Satellite(i).slots;
+    }
+    g_map = MapPanel(kinds, slots, n);
+}
+
+// A press and its release can both land between two passes of the Ui (an OLED
+// frame is ~23 ms; the chain scans every 4). The chain counts presses, so one
+// that came and went is still seen: it is shown to the Ui as held for one pass
+// and let go on the next, which the Ui reads as a tap.
+static bool g_enc_shown[Ui::kNumEncoders];
+static bool g_enc_release_next[Ui::kNumEncoders];
+
+/** The panel's controls as the Ui wants them. Pots come conditioned from the
+ *  SDK (SatChain::Pot: smoothed, with a dead zone at each end so the stops
+ *  reach a true 0 and 1). A pot that is not on the chain reads 0 and, never
+ *  moving, never takes hold of anything. */
+static void ReadPanel(UiInput& in)
+{
+    for(int i = 0; i < Ui::kNumPots; i++)
+    {
+        const PanelMap::Control& c = g_map.pot[i];
+        in.pot[i]                  = c.Present() ? sats.Pot(c.sat, c.slot) : 0.f;
+    }
+    for(int e = 0; e < Ui::kNumEncoders; e++)
+    {
+        const PanelMap::Control& c = g_map.enc[e];
+        if(!c.Present())
+        {
+            in.enc_delta[e] = 0;
+            in.enc_held[e]  = false;
+            continue;
+        }
+        in.enc_delta[e]    = static_cast<int16_t>(sats.EncoderSteps(c.sat, c.slot));
+        const bool down    = sats.Pressed(c.sat, c.slot);
+        const int  presses = sats.Presses(c.sat, c.slot);
+        bool       held    = down;
+        if(g_enc_release_next[e])
+        {
+            g_enc_release_next[e] = false;
+            held                  = down && presses > 0; // pressed again already
+        }
+        else if(!down && presses > 0 && !g_enc_shown[e])
+        {
+            held                  = true; // a whole tap between two passes
+            g_enc_release_next[e] = true;
+        }
+        g_enc_shown[e] = held;
+        in.enc_held[e] = held;
+    }
+}
+
+/** The satellites' LEDs say what the panel is waiting for:
+ *
+ *    pot bank       steady, or a slow blink while any of its knobs is still
+ *                   waiting to catch its parameter (pickup), on the layer
+ *                   SHIFT has chosen
+ *    slot encoders  dim, bright while SHIFT is held
+ *    NAV / MAIN     dim; the gesture recorder blinks it fast while armed or
+ *                   recording, slowly while a loop plays
+ *
+ *  Set every pass: SetLed only stores, and the chain sends it with each scan. */
+static void SetLeds()
+{
+    constexpr uint8_t kDim = 24, kOn = 96, kBright = 255;
+    uint8_t           level[rodeo::SatChain::kMaxSatellites] = {};
+    uint8_t           mode[rodeo::SatChain::kMaxSatellites]  = {};
+    bool              used[rodeo::SatChain::kMaxSatellites]  = {};
+    const DisplayState& d = ui.display();
+
+    for(int i = 0; i < Ui::kNumPots; i++)
+    {
+        const PanelMap::Control& c = g_map.pot[i];
+        if(!c.Present())
+            continue;
+        used[c.sat]  = true;
+        level[c.sat] = kOn;
+        if(ui.WaitingForPickup(i))
+            mode[c.sat] = SAT_LED_SLOW_BLINK;
+    }
+    // The slot column first; then MAIN, which shows the recorder; then NAV, if
+    // it is on a satellite of its own.
+    for(int e = 0; e < TextureChain::kNumSlots; e++)
+    {
+        const PanelMap::Control& c = g_map.enc[e];
+        if(!c.Present() || used[c.sat])
+            continue;
+        used[c.sat]  = true;
+        level[c.sat] = d.shift ? kBright : kDim;
+    }
+    const PanelMap::Control& m = g_map.enc[Ui::kMainEncoder];
+    if(m.Present() && !used[m.sat])
+    {
+        const bool busy = d.gesture[0] == 'A' || d.gesture[0] == 'R'; // ARM, REC
+        const bool loop = d.gesture[0] == 'L';                       // LOOP
+        used[m.sat]     = true;
+        level[m.sat]    = busy || loop ? kBright : kDim;
+        mode[m.sat] = busy ? SAT_LED_FAST_BLINK : loop ? SAT_LED_SLOW_BLINK : SAT_LED_STEADY;
+    }
+    const PanelMap::Control& n = g_map.enc[Ui::kNavEncoder];
+    if(n.Present() && !used[n.sat])
+    {
+        used[n.sat]  = true;
+        level[n.sat] = kDim;
+    }
+    for(int i = 0; i < sats.Satellites(); i++)
+        if(used[i])
+            sats.SetLed(i, level[i], mode[i]);
+}
+
+static const char* ChainStateName(rodeo::SatChain::State s)
+{
+    switch(s)
+    {
+        case rodeo::SatChain::State::kPowerWait: return "powering up";
+        case rodeo::SatChain::State::kDiscover: return "discovering";
+        case rodeo::SatChain::State::kScan: return "scanning";
+        case rodeo::SatChain::State::kFindBreak: return "finding a break";
+        case rodeo::SatChain::State::kPartial: return "broken";
+        case rodeo::SatChain::State::kVersion: return "WRONG SATELLITE FIRMWARE";
+    }
+    return "?";
+}
+
+static const char* KindName(uint8_t kind)
+{
+    switch(kind)
+    {
+        case SAT_KIND_POT: return "pot";
+        case SAT_KIND_BUTTON: return "button";
+        case SAT_KIND_ENCODER: return "encoder";
+        case SAT_KIND_SWITCH: return "switch";
+        case SAT_KIND_POT_BANK_4: return "pot bank";
+        case SAT_KIND_ENC_BANK_4: return "encoder bank";
+        case SAT_KIND_BUTTON_BANK_4: return "button bank";
+        default: return "other";
+    }
+}
+
+/** What the panel is, and what it reads: 's' on the serial port. */
+static void DumpPanel()
+{
+    Log("chain: %s, %d satellite(s), %lu good scans, %lu bad%s",
+        ChainStateName(sats.GetState()),
+        sats.Satellites(),
+        static_cast<unsigned long>(sats.GoodScans()),
+        static_cast<unsigned long>(sats.BadScans()),
+        sats.BrokenAfter() >= 0 ? " (a break after the last one listed)" : "");
+    for(int i = 0; i < sats.Satellites(); i++)
+        Log("  %d: %s (fw %d.%d)",
+            i + 1,
+            KindName(sats.Satellite(i).kind),
+            sats.Satellite(i).fw_major,
+            sats.Satellite(i).fw_minor);
+    Log("panel: %d/%d pots, %d/%d encoders%s",
+        g_map.PotsFound(),
+        PanelMap::kPots,
+        g_map.EncodersFound(),
+        PanelMap::kEncoders,
+        g_map.Complete() ? "" : " (incomplete: missing controls do nothing)");
+    for(int row = 0; row < 4; row++)
+    {
+        FixedCapStr<128> line("  row ");
+        line.AppendInt(row + 1);
+        line.Append(":");
+        for(int col = 0; col < 4; col++)
+        {
+            const int                k = row * 4 + col;
+            const PanelMap::Control& c = g_map.pot[k];
+            line.Append(" ");
+            if(!c.Present())
+            {
+                line.Append("  -  ");
+                continue;
+            }
+            line.AppendFloat(sats.Pot(c.sat, c.slot), 2);
+            line.Append(ui.WaitingForPickup(k) ? "~" : " "); // ~ = not caught yet
+        }
+        Log("%s", line.Cstr());
+    }
+    static const char* const kEncName[Ui::kNumEncoders]
+        = {"CHARACTER", "MOVEMENT", "TEXTURE", "SPACE", "MAIN", "NAV"};
+    FixedCapStr<160> line("  encoders:");
+    for(int e = 0; e < Ui::kNumEncoders; e++)
+    {
+        const PanelMap::Control& c = g_map.enc[e];
+        line.Append(" ");
+        line.Append(kEncName[e]);
+        if(!c.Present())
+            line.Append("=-");
+        else
+        {
+            line.Append("=");
+            line.AppendInt(c.sat + 1);
+            line.Append(".");
+            line.AppendInt(c.slot + 1);
+            if(sats.Pressed(c.sat, c.slot))
+                line.Append("*");
+        }
+    }
+    Log("%s", line.Cstr());
 }
 
 /** What the screen currently depends on, folded into one value: redrawing only
@@ -724,109 +957,66 @@ static uint32_t ScreenSignature(const DisplayState& d, uint32_t extra)
     return h;
 }
 
-/** Bring-up dump: what the panel hardware actually reads.
- *
- *  GetVolts is the TRUE measured voltage -- never span-corrected -- so it says
- *  whether a floor or ceiling is in the wiring or in the software. GetNorm is
- *  the control value after span calibration. If volts reaches ~0.00 but norm
- *  does not reach 0.00, the span is at fault; if neither does, it is the
- *  hardware. Pot order is panel order (R1C1..R4C4). */
-static void DumpPanel()
+
+/** Load a slot: the browser's request, NAV's turn, or a Program Change. The
+ *  pots are wherever the last patch left them, so every one has to be caught
+ *  again before it takes hold. */
+static void LoadSlot(int slot, uint32_t now)
 {
-    if(g_have_adc)
-    {
-        for(int row = 0; row < 4; row++)
-        {
-            FixedCapStr<128> line("POT R");
-            line.AppendInt(row + 1);
-            line.Append(":");
-            for(int col = 0; col < 4; col++)
-            {
-                const uint8_t ch = kPotChannel[row * 4 + col];
-                line.Append(" J");
-                // ch -> connector is uniform across both chips: J(6+ch).
-                // ch0=J6 .. ch11=J17, ch12=J18 .. ch23=J29.
-                line.AppendInt(6 + ch);
-                line.Append("=");
-                line.AppendFloat(adc.GetVolts(ch), 2);
-                line.Append("V/");
-                line.AppendFloat(pots.Normalize(row * 4 + col,
-                                                adc.GetVolts(ch)),
-                                 2);
-                if(pots.IsSupplySwapped(row * 4 + col))
-                    line.Append("S"); // supply/ground swapped: rescaled here
-            }
-            hw.PrintLine("%s", line.Cstr());
-        }
-    }
-    if(g_have_hub)
-    {
-        // Straight from the hub. ReadReg does not depend on the probe having
-        // succeeded, so this runs either way and prints whether each read was
-        // ACKed -- a probe that fails while the scanner's identical probe
-        // succeeded is itself the finding, and silently skipping the block (as
-        // this did) hid it.
-        uint8_t who = 0, fw = 0, caps = 0, status = 0, count = 0, sw_lo = 0, sw_hi = 0;
-        const bool ok_who = dbg_hub.ReadReg(RODEO_HUB_REG_WHO_AM_I, &who);
-        dbg_hub.ReadReg(RODEO_HUB_REG_FW_VERSION, &fw);
-        dbg_hub.ReadReg(RODEO_HUB_REG_CAPABILITIES, &caps);
-        dbg_hub.ReadReg(RODEO_HUB_REG_STATUS, &status);
-        dbg_hub.ReadReg(RODEO_HUB_REG_ENC_COUNT, &count);
-        const bool ok_sw = dbg_hub.ReadReg(RODEO_HUB_REG_SW_STATE_LO, &sw_lo)
-                           && dbg_hub.ReadReg(RODEO_HUB_REG_SW_STATE_HI, &sw_hi);
-        hw.PrintLine("HUB probe=%s read=%s/%s who=%d fw=%d caps=%d status=%d n=%d sw=%d/%d",
-                     g_have_dbg_hub ? "ok" : "FAIL",
-                     ok_who ? "ok" : "ERR",
-                     ok_sw ? "ok" : "ERR",
-                     static_cast<int>(who),
-                     static_cast<int>(fw),
-                     static_cast<int>(caps),
-                     static_cast<int>(status),
-                     static_cast<int>(count),
-                     static_cast<int>(sw_lo),
-                     static_cast<int>(sw_hi));
-    }
-    if(g_have_hub)
-    {
-        // ALL NINE hub slots, not just the five the panel uses: if an encoder
-        // is on the wrong connector its counts show up here instead of where
-        // they are expected. Slot N = hub connector J(N+3); * = pressed.
-        FixedCapStr<128> line("ENC J3..J11:");
-        for(int slot = 0; slot < 9; slot++)
-        {
-            line.Append(" ");
-            line.AppendInt(static_cast<int>(encoders.GetPosition(0, static_cast<uint8_t>(slot))));
-            if(encoders.IsPressed(0, static_cast<uint8_t>(slot)))
-                line.Append("*");
-        }
-        hw.PrintLine("%s", line.Cstr());
-    }
+    StoredPreset sp           = EmptyAware(preset_store.GetSettings().slot[slot]);
+    bool         engine_known = true;
+    PresetToPatch(sp, patch, &engine_known);
+    ui.DropPickup();
+    ui.NotePresetLoaded(sp, slot);
+    RememberPreset(slot, now);
+    g_discrete_changed = true;
+    // A preset saved with a gesture starts moving when it loads. An empty slot
+    // has none, and this clears whatever was looping.
+    const bool with_gesture = LoadGestureForSlot(slot);
+    Log("preset %d loaded: %s%s%s%s",
+        slot + 1,
+        sp.name,
+        sp.used ? "" : "  (empty slot: Init)",
+        with_gesture ? "  (+ gesture, looping)" : "",
+        engine_known ? ""
+                     : "  (WARNING: its engine is gone from this build; using virtual-analog)");
 }
 
-/** Heartbeat on the hub, so a wedged bus reports itself instead of looking like
- *  a frozen panel. Two bytes every half second; if three in a row fail, the I2C
- *  peripheral is re-initialised and the hub re-probed. Whether that clears a
- *  real wedge depends on what is holding the bus -- but the count in the status
- *  line says it happened, which is the part that was missing. */
-static uint32_t g_bus_recoveries = 0;
-static int      g_hb_fails       = 0;
-
-static void BusHeartbeat()
+/** Said when a terminal opens the serial port: what is running, and how to
+ *  play it. */
+static void PrintBanner()
 {
-    if(!g_have_hub)
-        return;
-    uint8_t who = 0;
-    if(dbg_hub.ReadReg(RODEO_HUB_REG_WHO_AM_I, &who) && who == 0x9E)
-    {
-        g_hb_fails = 0;
-        return;
-    }
-    if(++g_hb_fails < 3)
-        return;
-    g_hb_fails = 0;
-    g_bus_recoveries++;
-    dbg_i2c.Init(rodeo::EncoderHub::DefaultI2cConfig(kI2cSpeed));
-    dbg_hub.Init(&dbg_i2c, 0x30);
+    Log("=== rodeo-002 synth v%s (Rev B) === built %s %s", kVersionString, __DATE__, __TIME__);
+    Log("OLED %s", g_have_oled ? "yes" : "NO");
+    if(g_slots_filled)
+        Log("presets: %d empty slot(s) filled from the factory bank", g_slots_filled);
+    if(g_boot_preset >= 0)
+        Log("preset %d loaded at boot: %s%s%s",
+            g_boot_preset + 1,
+            preset_store.GetSettings().slot[g_boot_preset].name,
+            g_boot_engine_known ? "" : "  (its engine is gone; using virtual-analog)",
+            g_boot_gesture ? "  (+ gesture, looping)" : "");
+    DumpPanel();
+    Log("Knobs inert after a preset loads are PICKUP: a pot takes hold when it crosses");
+    Log("the value the preset loaded, the screen says UP/DN, and its bank's LED blinks.");
+    Log("MIDI on the TRS jack and USB. Every panel parameter is also on CC:");
+    Log("  70-85  main layer, panel order (70 harmonics .. 85 space mix)");
+    Log("  90-105 shift layer, same order (90 env>timbre .. 105 space damp)");
+    Log("  110 engine  111-114 slot types  115 voice mode  116 freeze");
+    Log("  117-120 slot bypass   1 mod wheel   64 sustain   Program Change = slot");
+    Log("s = panel and chain, B = reboot into the bootloader");
+}
+
+static void SerialTask()
+{
+    static bool was_connected = false;
+    const bool  connected     = tud_cdc_connected();
+    if(connected && !was_connected)
+        PrintBanner();
+    was_connected = connected;
+    while(tud_cdc_available())
+        if(static_cast<char>(tud_cdc_read_char()) == 's')
+            DumpPanel();
 }
 
 static void WaitBlocks(uint32_t n)
@@ -839,67 +1029,13 @@ static void WaitBlocks(uint32_t n)
 int main(void)
 {
     hw.Init();
-    hw.SetAudioBlockSize(kBlockSize);
-    hw.SetAudioSampleRate(SaiHandle::Config::SampleRate::SAI_48KHZ);
+    rodeo::InitAudio4x4(hw, kBlockSize);
 
     daisysp::ReverbSc* reverb = new(g_reverb_mem) daisysp::ReverbSc();
     chain.Init(kSampleRate, {g_grain_l, g_grain_r, g_pre_l, g_pre_r, reverb});
     voices.Init(kSampleRate, kBlockSize);
     ui.Init(patch, globals);
-    pots.Init();
     ApplyPatch();
-
-    // --- panel hardware, each optional ---------------------------------
-    // Pots: only the 16 the panel uses are scanned, which is what keeps the
-    // per-pot rate at ~108 Hz (control map, *Analog*).
-    rodeo::RodeoAdc::Config adc_cfg;
-    adc_cfg.populated_mask = 0;
-    for(int i = 0; i < Ui::kNumPots; i++)
-        adc_cfg.populated_mask |= (1u << kPotChannel[i]);
-    g_have_adc = adc.Init(adc_cfg);
-
-    // Encoders: hub 0 at 0x30. On Rev-A the hub also anchors the I2C bus, so
-    // the OLED depends on it being plugged in.
-    rodeo::RodeoEncoders::Config enc_cfg;
-    enc_cfg.hub_mask = 0x01;
-    enc_cfg.speed    = kI2cSpeed;
-    g_have_hub       = encoders.Init(enc_cfg);
-
-    // Panel wiring map: restored from flash, or thrown away if MAIN is held
-    // down at power-up -- the gesture for a satellite or cable that has been
-    // changed, whose stored verdict belongs to the run that left.
-    {
-        PanelPots::Calibration defaults;
-        pots.Export(defaults); // nothing learned yet: the shape of a blank store
-        cal_store.Init(defaults, kCalStoreOffset);
-        // EVERY SAMPLE, not one. A single stray reading from a hub that has
-        // only just powered up must not wipe the wiring map -- that would look
-        // exactly like a map that never persisted, and it would happen at a
-        // different boot each time.
-        int held = 0;
-        if(g_have_hub)
-            for(int i = 0; i < 8; i++)
-            {
-                encoders.Update();
-                System::Delay(5);
-                if(encoders.IsPressed(0, kEncoderSlot[4])) // MAIN
-                    held++;
-            }
-        const bool clear = held == 8;
-        if(clear)
-        {
-            pots.Forget();
-            encoders.PopPress(0, kEncoderSlot[4]); // not a gesture as well
-            g_cal_dirty      = true;
-            g_cal_changed_ms = System::GetNow();
-        }
-        else
-        {
-            g_cal_restored = pots.Import(cal_store.GetSettings());
-        }
-        g_cal_cleared  = clear;
-        g_cal_revision = pots.Revision();
-    }
 
     // The preset bank. The factory sounds are the store's defaults, so an
     // instrument that has never been saved to still boots with something to
@@ -954,32 +1090,20 @@ int main(void)
         g_boot_gesture      = LoadGestureForSlot(g_boot_preset);
     }
 
-    if(g_have_hub)
+    // The OLED, on the motherboard's I2C1. Rev B's bus has its own pull-ups,
+    // so it is tried whatever else is plugged in, and used only if it answered.
     {
-        // Diagnostic view of the same hub, on the same bus and speed. Both
-        // outcomes are reported rather than gating the dump, because "the
-        // scanner's probe worked and a second identical one did not" is itself
-        // worth knowing.
-        I2CHandle::Config      dbg_cfg = rodeo::EncoderHub::DefaultI2cConfig(kI2cSpeed);
-        const I2CHandle::Result dbg_r  = dbg_i2c.Init(dbg_cfg);
-        g_have_dbg_hub                 = dbg_hub.Init(&dbg_i2c, 0x30);
-        hw.PrintLine("dbg hub: i2c init %s, probe %s",
-                     dbg_r == I2CHandle::Result::OK ? "ok" : "ERR",
-                     g_have_dbg_hub ? "ok" : "FAIL");
-
         OledDisplayType::Config ocfg;
         auto& tcfg                     = ocfg.driver_config.transport_config;
-        tcfg.i2c_address               = 0x3C;
+        tcfg.i2c_address               = board::i2c::kOledAddr;
         tcfg.i2c_config.periph         = I2CHandle::Config::Peripheral::I2C_1;
-        tcfg.i2c_config.pin_config.scl = seed::D11;
-        tcfg.i2c_config.pin_config.sda = seed::D12;
-        tcfg.i2c_config.speed          = kI2cSpeed; // same bus, same speed
+        tcfg.i2c_config.pin_config.scl = board::ToDaisy(board::pin::kI2cScl);
+        tcfg.i2c_config.pin_config.sda = board::ToDaisy(board::pin::kI2cSda);
+        tcfg.i2c_config.speed          = kI2cSpeed;
         display.Init(ocfg);
         display.Fill(false);
         // A splash, so the instrument says what it is and which firmware it is
-        // running before anything else happens. It costs no time of its own:
-        // the log's one-second settle happens after this, and the panel's first
-        // real frame lands when the main loop starts.
+        // running before anything else happens.
         display.SetCursor(30, 14);
         display.WriteString("RODEO", Font_11x18, true);
         display.SetCursor(34, 36);
@@ -1000,132 +1124,52 @@ int main(void)
     g_block_ticks = static_cast<uint32_t>(
         static_cast<uint64_t>(System::GetTickFreq()) * kBlockSize / 48000u);
 
+    // MIDI on the jack board's TRS, through USART1 on Rev B's pins.
     midi = new(g_midi_mem) MidiUartHandler();
-    MidiUartHandler::Config midi_cfg; // USART1, libDaisy defaults = the TRS jacks
+    MidiUartHandler::Config midi_cfg;
+    midi_cfg.transport_config.periph = UartHandler::Config::Peripheral::USART_1;
+    midi_cfg.transport_config.rx     = board::ToDaisy(board::pin::kMidiRx);
+    midi_cfg.transport_config.tx     = board::ToDaisy(board::pin::kMidiTx);
     midi->Init(midi_cfg);
     midi->StartReceive();
 
-    hw.StartLog(false);
-    System::Delay(1000);
-    // Build stamp: without it a flash that silently did not take looks exactly
-    // like a firmware bug, which cost a round of hardware debugging on
-    // 2026-09-23. Compare this against when you built.
-    hw.PrintLine("=== rodeo-002 synth v%s === built %s %s",
-                 kVersionString,
-                 __DATE__,
-                 __TIME__);
-    hw.PrintLine("panel: pots %s | encoder hub %s | OLED %s",
-                 g_have_adc ? "yes" : "NO",
-                 g_have_hub ? "yes" : "NO",
-                 g_have_oled ? "yes" : "NO");
-    if(!g_have_hub)
-        hw.PrintLine("  (no hub: Rev-A hubs carry the I2C pull-ups, so no OLED either)");
-    if(g_space_mix_pinned)
-        hw.PrintLine("NOTE: Space Mix pinned to %d%% until its pot (R4C4 / J25) shows travel",
-                     static_cast<int>(kSpaceMixValue * 100.f));
-    if(g_slots_filled)
-        hw.PrintLine("presets: %d empty slot(s) filled from the factory bank", g_slots_filled);
-    if(g_boot_preset >= 0)
-        hw.PrintLine("preset %d loaded at boot: %s%s",
-                     g_boot_preset + 1,
-                     preset_store.GetSettings().slot[g_boot_preset].name,
-                     g_boot_engine_known ? "" : "  (its engine is gone; using virtual-analog)");
-    if(g_boot_gesture)
-        hw.PrintLine("  ...with a gesture, now looping");
-    else
-        hw.PrintLine("no preset loaded at boot (slot 1 is empty)");
-    {
-        int known = 0, swapped = 0;
-        for(int i = 0; i < Ui::kNumPots; i++)
-        {
-            if(pots.WiringKnown(i))
-                known++;
-            if(pots.IsSupplySwapped(i))
-                swapped++;
-        }
-        // Said plainly, because two very different things look the same from
-        // the front panel: a wiring map that did not persist, and pickup asking
-        // for every knob after a preset loads.
-        if(g_cal_cleared)
-            hw.PrintLine("panel wiring: CLEARED (MAIN held through the whole boot check)");
-        else if(g_cal_restored)
-            hw.PrintLine("panel wiring: RESTORED from flash -- %d/%d runs known, %d swapped",
-                         known, Ui::kNumPots, swapped);
-        else
-            hw.PrintLine("panel wiring: NOTHING STORED yet (blank, or an older layout)");
-        hw.PrintLine("  ranges are fixed, never calibrated. A run proves its wiring the first");
-        hw.PrintLine("  time that pot reaches either stop, and that verdict is what persists.");
-        hw.PrintLine("  Knobs inert after boot are PICKUP, not calibration: a pot takes hold");
-        hw.PrintLine("  when it crosses the value the preset loaded, and the screen says UP/DN.");
-    }
-    hw.PrintLine("MIDI IN on the TRS jack. Every panel parameter is also on CC:");
-    hw.PrintLine("  70-85  main layer, panel order (70 harmonics .. 85 space mix)");
-    hw.PrintLine("  90-105 shift layer, same order (90 env>timbre .. 105 space damp)");
-    hw.PrintLine("  110 engine  111-114 slot types  115 voice mode  116 freeze");
-    hw.PrintLine("  117-120 slot bypass   1 mod wheel   64 sustain");
+    // The satellite chain: discovery starts once the satellites have booted.
+    sats.Init(rodeo::SatChain::Config(), System::GetUs());
+    sat_port.Init();
 
-    hw.StartAudio(AudioCallback);
+    // USB on the USB-C: MIDI and the serial log.
+    rodeo::UsbPortInit();
+    tusb_rhport_init_t dev_init = {TUSB_ROLE_DEVICE, TUSB_SPEED_AUTO};
+    tusb_init(BOARD_TUD_RHPORT, &dev_init);
+
+    rodeo::StartAudio4x4(hw, AudioCallback);
 
     uint32_t last_apply = 0, last_print = 0, last_draw = 0, last_sig = 0, loops = 0,
-             last_hb = 0, last_scope = 0;
+             last_scope = 0;
     while(1)
     {
         PumpIo();
+        SerialTask();
 
         // --- the panel ---------------------------------------------------
         UiInput in;
         in.now_ms = System::GetNow();
-        if(g_have_adc)
-            for(int i = 0; i < Ui::kNumPots; i++)
-                // The TRUE voltage, conditioned here: PanelPots maps each
-                // wiring's fixed travel onto 0..1 and detects a straight-built
-                // analog run, whose range is shifted.
-                in.pot[i] = pots.Normalize(i, adc.GetVolts(kPotChannel[i]));
-        if(g_have_hub)
+        if(sats.Changed())
+        {
+            // A satellite came or went, or the ring broke: the controls may
+            // all be somewhere else now. Nothing may jump, so every pot has to
+            // be caught again.
+            MapChain();
+            ui.DropPickup();
             for(int e = 0; e < Ui::kNumEncoders; e++)
-            {
-                in.enc_delta[e] = encoders.GetDelta(0, kEncoderSlot[e]);
-                in.enc_held[e]  = encoders.IsPressed(0, kEncoderSlot[e]);
-            }
-        if(g_have_adc || g_have_hub)
+                g_enc_shown[e] = g_enc_release_next[e] = false;
+            Log("chain changed:");
+            DumpPanel();
+        }
+        ReadPanel(in);
+        if(g_map.PotsFound() || g_map.EncodersFound())
             g_discrete_changed |= ui.Update(in);
 
-        // Applied after the Ui, so the dead pot cannot put it back to zero.
-        // Released for good the moment that channel shows real travel, which a
-        // dead one never does; pickup then holds the value until the knob
-        // reaches it, so nothing jumps.
-        if(g_space_mix_pinned)
-        {
-            if(pots.SpanSeen(kSpaceMixPot) > kPotAliveVolts)
-            {
-                g_space_mix_pinned = false;
-                hw.PrintLine("Space Mix pot is alive -- pin released, the knob has it now");
-            }
-            else
-                patch.amount[TextureChain::kSpace] = kSpaceMixValue;
-        }
-
-        // The wiring map is worked out by turning the knobs, so it is written a
-        // few seconds after the last verdict changed -- never from the audio
-        // callback. The erase stalls this loop, not the audio.
-        if(pots.Revision() != g_cal_revision)
-        {
-            g_cal_revision   = pots.Revision();
-            g_cal_changed_ms = in.now_ms;
-            g_cal_dirty      = true;
-        }
-        else if(g_cal_dirty && in.now_ms - g_cal_changed_ms > kCalSettleMs)
-        {
-            g_cal_dirty = false;
-            pots.Export(cal_store.GetSettings());
-            cal_store.Save(); // no-op if nothing actually differs
-            int swapped = 0;
-            for(int i = 0; i < Ui::kNumPots; i++)
-                if(pots.IsSupplySwapped(i))
-                    swapped++;
-            hw.PrintLine("panel wiring: saved, %d/%d runs supply-swapped",
-                         swapped, Ui::kNumPots);
-        }
         if(state_store.GetSettings().midi_channel != globals.midi_channel
            || state_store.GetSettings().midi_out_channel != globals.midi_out_channel)
         {
@@ -1134,7 +1178,7 @@ int main(void)
             g_state_dirty                              = true;
             g_state_changed_ms                         = in.now_ms;
         }
-        if(g_state_dirty && in.now_ms - g_state_changed_ms > kCalSettleMs)
+        if(g_state_dirty && in.now_ms - g_state_changed_ms > kStateSettleMs)
         {
             g_state_dirty = false;
             state_store.Save();
@@ -1148,33 +1192,18 @@ int main(void)
         // --- preset load / save -----------------------------------------
         // Both are done here, never in the callback: a save erases a 64 KB
         // sector, which stalls this loop for a fraction of a second.
+        if(g_pending_program >= 0)
+        {
+            const int slot    = g_pending_program;
+            g_pending_program = -1;
+            if(slot < PresetBank::kNumSlots)
+                LoadSlot(slot, in.now_ms);
+        }
         {
             const PresetRequest req = ui.TakePresetRequest();
             PresetBank&         bank = preset_store.GetSettings();
             if(req.action == PresetAction::kLoad)
-            {
-                StoredPreset sp           = EmptyAware(bank.slot[req.slot]);
-                bool         engine_known = true;
-                PresetToPatch(sp, patch, &engine_known);
-                // The pots are wherever the last patch left them, so every
-                // one of them has to be caught again before it takes hold.
-                ui.DropPickup();
-                ui.NotePresetLoaded(sp, req.slot);
-                RememberPreset(req.slot, in.now_ms);
-                g_discrete_changed = true;
-                // A preset saved with a gesture starts moving when it loads.
-                // An empty slot has none, and this clears whatever was looping.
-                const bool with_gesture = LoadGestureForSlot(req.slot);
-                hw.PrintLine("preset %d loaded: %s%s%s%s",
-                             req.slot + 1,
-                             sp.name,
-                             sp.used ? "" : "  (empty slot: Init)",
-                             with_gesture ? "  (+ gesture, looping)" : "",
-                             engine_known
-                                 ? ""
-                                 : "  (WARNING: its engine is gone from this build;"
-                                   " using virtual-analog)");
-            }
+                LoadSlot(req.slot, in.now_ms);
             else if(req.action == PresetAction::kSave)
             {
                 FixedCapStr<16> fallback("User ");
@@ -1188,10 +1217,10 @@ int main(void)
                 // this is the slot to come back to next time.
                 ui.NotePresetLoaded(bank.slot[req.slot], req.slot);
                 RememberPreset(req.slot, in.now_ms);
-                hw.PrintLine("preset %d saved: %s%s",
-                             req.slot + 1,
-                             bank.slot[req.slot].name,
-                             g_gesture.length_frames() ? "  (+ gesture)" : "");
+                Log("preset %d saved: %s%s",
+                    req.slot + 1,
+                    bank.slot[req.slot].name,
+                    g_gesture.length_frames() ? "  (+ gesture)" : "");
             }
         }
 
@@ -1220,32 +1249,16 @@ int main(void)
             ApplyPatch();
         }
 
-        // A full frame at 100 kHz is ~100 ms of bus time, so redraw at ~8 fps
-        // and leave the bus free for the hub in between.
-        // Redraw when the screen would actually differ, at up to ~25 fps, plus
-        // a heartbeat every second so the load figure stays honest. Idle costs
-        // the bus nothing, which is what keeps the encoders responsive.
-        if(g_blocks - last_hb >= 500)
-        {
-            last_hb = g_blocks;
-            BusHeartbeat();
-        }
-
         // TWO PACES, because the two things on screen change for different
         // reasons. Anything the panel did redraws as soon as it happened, at up
-        // to ~25 fps -- that is a knob feeling responsive. The scope changes
-        // constantly on its own, so BY ITSELF it redraws at ~10 fps. Turning a
-        // knob therefore costs no more bus than it already did: the frame was
-        // going out anyway, and a frame is the same 1024 bytes whatever is
-        // drawn in it. Only a scope moving under a still panel is rate-limited.
+        // to ~40 fps -- that is a knob feeling responsive. The scope changes
+        // constantly on its own, so BY ITSELF it redraws at ~10 fps. A frame is
+        // ~23 ms of bus; the panel and MIDI are pumped between its pages.
         ui.Refresh();
+        SetLeds();
         const DisplayState& ds = ui.display();
         const bool          scope_on
             = ds.mode == UiMode::kNormal && ds.readout != Readout::kEnvelope;
-        // A frame is ~23 ms of bus, so the floor between redraws is what the
-        // panel's latency is made of: at 40 ms a turn could take 65 ms to show.
-        // 24 nearly halves that and still leaves the hub most of the bus, which
-        // it does not need anyway -- it accumulates deltas and latches presses.
         if(g_have_oled && g_blocks - last_draw >= 24)
         {
             const uint32_t sig        = ScreenSignature(ds, 0u); // all but the scope
@@ -1270,28 +1283,26 @@ int main(void)
                                          : 0.f;
             g_busy_ticks  = 0;
             g_busy_blocks = 0;
-            g_last_load            = load;
-            DumpPanel();
             const float chain_cost = CostModel::ChainCost(chain);
             const float predicted
                 = CostModel::PredictLoad(patch.engine, voices.ActiveVoices(), chain_cost);
-            hw.PrintLine("%s %s | voices %d/%d | chain %s+%s+%s+%s | load %d%% (predicted %d%%) | loop %dHz | bus fixes %d",
-                         EngineName(patch.engine),
-                         VoiceModeName(patch.voice_mode),
-                         voices.ActiveVoices(),
-                         voices.GetMaxVoices(),
-                         TextureChain::TypeName(0, chain.GetType(0)),
-                         TextureChain::TypeName(1, chain.GetType(1)),
-                         TextureChain::TypeName(2, chain.GetType(2)),
-                         TextureChain::TypeName(3, chain.GetType(3)),
-                         static_cast<int>(load),
-                         static_cast<int>(predicted),
-                         static_cast<int>(loops / 2), // over the 2 s window
-                         static_cast<int>(g_bus_recoveries));
+            Log("%s %s | voices %d/%d | chain %s+%s+%s+%s | load %d%% (predicted %d%%) | loop %dHz | sats %d, %lu bad scans",
+                EngineName(patch.engine),
+                VoiceModeName(patch.voice_mode),
+                voices.ActiveVoices(),
+                voices.GetMaxVoices(),
+                TextureChain::TypeName(0, chain.GetType(0)),
+                TextureChain::TypeName(1, chain.GetType(1)),
+                TextureChain::TypeName(2, chain.GetType(2)),
+                TextureChain::TypeName(3, chain.GetType(3)),
+                static_cast<int>(load),
+                static_cast<int>(predicted),
+                static_cast<int>(loops / 2), // over the 2 s window
+                sats.Satellites(),
+                static_cast<unsigned long>(sats.BadScans()));
             loops = 0;
         }
         loops++;
         hw.SetLed(voices.ActiveVoices() > 0);
-
     }
 }
