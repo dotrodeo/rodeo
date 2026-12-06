@@ -15,10 +15,11 @@
 //   SPLASH=0                      no splash: straight to the world
 //   SPLASH_SHOT=splash.png        render the splash (the boot splash's picture) and quit
 //   NOAUDIO=1                     don't capture the Rodeo's sound (audio.h)
+//   HDMI_AUDIO=1                  play the Rodeo's sound out of HDMI too (audio.h; H flips it)
 //
 // Keys: space plays and stops, 1-4 select a track, Tab the next page, R record,
 // V the piano roll
-// (with a Rodeo they go to it), Esc quits.
+// (with a Rodeo they go to it), H the Rodeo's sound on HDMI, Esc quits.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -37,6 +38,9 @@
 #ifdef __linux__
 #include <alsa/asoundlib.h> // link.h, which is included inside the namespace below
 #include <sys/resource.h>   // audio.h's thread
+#include <pthread.h>        // audio.h: SCHED_FIFO while it plays to HDMI
+#include <sched.h>
+#include <errno.h>
 #include <stddef.h>     // NotifyReady: offsetof
 #include <sys/socket.h> // NotifyReady
 #include <sys/syscall.h>
@@ -1722,6 +1726,8 @@ int main()
         }
         if(IsKeyPressed(KEY_F))
             report = !report;
+        if(IsKeyPressed(KEY_H))
+            audio.hdmi = !audio.hdmi;
         link_.Tick();
         Listen(dt);
         if(splash_until < 0 && (link_.answered || GetTime() > kSplashWait || splash == 0))
@@ -1788,6 +1794,7 @@ int main()
                     printf("  heard: drums %.2f bass %.2f lead %.2f chords %.2f (levels, master %.2f, mutes)\n", Loudness(0),
                            Loudness(1), Loudness(2), Loudness(3), model.master);
                 }
+                printf("%s", audio.HdmiReport().c_str());
                 fflush(stdout);
             }
             if(report && getenv("PROFILE"))
