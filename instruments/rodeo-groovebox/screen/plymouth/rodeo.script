@@ -1,0 +1,14 @@
+# rodeo-groovebox's boot splash: splash.png (the screen app's splash, rendered at
+# the display's size by SPLASH_SHOT; pi-update.sh does it), centred on black. The
+# app shows the same picture once it starts, so the handoff doesn't flicker.
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+img = Image("splash.png");
+sw = Window.GetWidth();
+sh = Window.GetHeight();
+scale = Math.Min(sw / img.GetWidth(), sh / img.GetHeight());
+if (scale != 1)
+    img = img.Scale(img.GetWidth() * scale, img.GetHeight() * scale);
+splash = Sprite(img);
+splash.SetX(Window.GetX() + (sw - img.GetWidth()) / 2);
+splash.SetY(Window.GetY() + (sh - img.GetHeight()) / 2);

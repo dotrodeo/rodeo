@@ -6,6 +6,12 @@
 #   make desktop      on a Mac or Linux desktop, against an installed raylib
 #                     (brew install raylib; pkg-config finds it)
 #   SECONDS=20 ./groovebox-screen   measure the frame rate for 20 s and quit
+#
+# Updating the Pi: ./pi-update.sh, from a machine with this checkout and the Pi's
+# SSH key. The Pi's root is a read-only overlay (a power cut can't corrupt the
+# card), so it turns the overlay off and reboots, copies and builds, installs the
+# service and the boot splash (plymouth/), restarts the screen, then turns the
+# overlay back on and reboots. About 15 minutes; see its header.
 RAYLIB     ?= $(HOME)/raylib
 RAYLIB_TAG ?= 5.5
 CXXFLAGS   += -std=gnu++17 -O2 -Wall
@@ -15,7 +21,7 @@ all: CXXFLAGS += -DPLATFORM_DRM_BUILD
 .PHONY: all desktop raylib clean
 all: groovebox-screen
 
-groovebox-screen: src/main.cpp src/link.h
+groovebox-screen: src/main.cpp src/link.h src/audio.h
 	$(CXX) $(CXXFLAGS) -I $(RAYLIB)/src $< -o $@ $(RAYLIB)/src/libraylib.a \
 	    -lGLESv2 -lEGL -lgbm -ldrm -lasound -lpthread -lrt -lm -ldl
 

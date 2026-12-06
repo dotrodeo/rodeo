@@ -133,6 +133,7 @@ struct Link
     int  rev[4] = {-1, -1, -1, -1};
     int  last_resets = 0;
     bool playing = false;
+    bool answered = false; // the Rodeo's state has arrived: the splash can go
     int  pulses  = 0;
     double last_stream = 0, retry = 0, last_scope = 0;
     std::vector<unsigned char> sysex;
@@ -287,6 +288,7 @@ struct Link
                 fflush(stdout);
                 last_resets = resets;
             }
+            answered     = true;
             model.bpm    = values.count("tempo") ? values["tempo"] : model.bpm;
             model.track  = values.count("track") ? values["track"] : model.track;
             model.page   = values.count("page") ? values["page"] : model.page;

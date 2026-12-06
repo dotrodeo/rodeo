@@ -1,14 +1,21 @@
-# rodeo-groovebox's screen, started at boot on the Pi. Install (from ~/screen):
+# rodeo-groovebox's screen, started at boot on the Pi. Installed by pi-update.sh,
+# or by hand (from ~/screen):
 #   sudo cp groovebox-screen.service /etc/systemd/system/
 #   sudo systemctl enable --now groovebox-screen
 # It draws to the display directly, so nothing else may hold it (no desktop).
+#
+# It waits for nothing but the boot splash: not the network (NetworkManager alone
+# took 90 s of a 3-minute boot, 2026-12-05), not user sessions. It takes the
+# display from Plymouth, which leaves its picture up until the app's first frame
+# (the same picture: plymouth/).
 [Unit]
 Description=rodeo-groovebox screen
-After=systemd-user-sessions.service sound.target
+After=plymouth-start.service sound.target
 
 [Service]
 User=synthtv
 WorkingDirectory=/home/synthtv/screen
+ExecStartPre=-+/usr/bin/plymouth quit --retain-splash
 ExecStart=/home/synthtv/screen/groovebox-screen
 Restart=always
 RestartSec=2

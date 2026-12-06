@@ -3,7 +3,7 @@ title: "rodeo-groovebox — the instrument as built"
 tags: [rodeo, rodeo-groovebox, instrument, rev-b, sequencer, firmware]
 status: firmware runs on Derek's Rev B (2026-12-01), checked with the browser screen; the Pi's screen not started
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-05
 ---
 
 # rodeo-groovebox — the instrument as built
@@ -21,7 +21,7 @@ page is what the firmware does now, and how to try it.
 | Panel, TRS MIDI, clock in and out, the host protocol, save and load | Built (181 KB); on Derek's Rev B 2026-12-01 the starter patterns played, the pots, E1-E3 and, with the browser screen, the step editing tested well |
 | `tools/protocol_test.py` | Written; needs a Rodeo |
 | The screen, in a browser (`screen-web/`) | Built 2026-12-01: the approved look drawn from the Rodeo over Web MIDI; checked in headless Chrome against a fake Rodeo |
-| The Pi's screen (`screen/`) | raylib, live from the Rodeo over ALSA MIDI (the demo when none is plugged in): 60 fps at 1024×600 on a Pi Zero W, started at boot by `screen/groovebox-screen.service` (2026-12-01). Not yet: the USB audio feed, and the keyboard pass-through |
+| The Pi's screen (`screen/`) | raylib, live from the Rodeo over ALSA MIDI (the demo when none is plugged in): 60 fps at 1024×600 on a Pi Zero W, started at boot by `screen/groovebox-screen.service` (2026-12-01). Since 2026-12-05 the world also follows the Rodeo's USB audio mix, the screen shows a splash from power-on until the Rodeo answers, and the Pi's root is read-only (below). Not yet: the keyboard pass-through |
 
 ## The tracks
 
@@ -155,3 +155,34 @@ track, Tab the next page, R record.
 
 To watch for: CPU (the serial `s`; rodeo-demo's eight voices were about 70 %), and USB
 underruns while the card saves.
+
+## The screen on the Pi
+
+`screen/` runs on a Raspberry Pi Zero W (`synthtv.local`), built there, started at
+boot by `groovebox-screen.service`. Never open the Rodeo's serial port from the Pi:
+a `B` on it reboots the Rodeo to its bootloader.
+
+- **The world follows the sound as well as the notes** (`screen/src/audio.h`): a
+  thread captures the Rodeo's USB audio (the card named Groovebox or Rodeo; inputs 1
+  and 2 are the mix), and 60 times a second measures the level and six bands. The
+  highs light and quicken the stars, the lows lift the hills (a kick punches them),
+  the mids roll and ripple them, and the level makes the moon glow. Each measure is
+  taken against its own last few seconds, so a quiet track moves the world as much
+  as a loud one. Without the card, or unplugged, the world runs on the notes alone,
+  and the thread looks for the card again every two seconds. It costs about 6 % of
+  the Zero W's core, at a lower priority than the drawing: 60 fps either way
+  (2026-12-05).
+- **The splash:** from power-on, Plymouth shows the screen's own splash (rendered
+  by the app, `SPLASH_SHOT`); the app takes it over and keeps it up until the
+  Rodeo's state arrives, then fades into the world, or into the demo after 12 s
+  with no Rodeo. The service waits for nothing but Plymouth (not the network).
+- **Read-only root:** the root is an overlay in RAM and `/boot` is mounted read-only,
+  so pulling the power can't corrupt the card. Nothing the screen does needs to
+  persist (it saves nothing; the Rodeo keeps the patterns), and nothing written on
+  the Pi survives a reboot, logs included.
+- **Updating it:** `screen/pi-update.sh`, from a machine with this checkout and the
+  Pi's key, turns the overlay off, reboots, copies and builds, installs the service
+  and the boot splash, restarts the screen, turns the overlay back on and reboots,
+  checking each step. `--stay-rw` stops before the last step, for a session of
+  changes on the Pi; run it again without to protect the card.
+

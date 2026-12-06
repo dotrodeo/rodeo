@@ -12,11 +12,18 @@
 //   F, or SECONDS=n               print the frame rate every second; quit after n s
 //   SHOT=out.png SECONDS=n        and save the last frame
 //   SIZE=1280x720                 a display mode other than the preferred one
+//   SPLASH=0                      no splash: straight to the world
+//   SPLASH_SHOT=splash.png        render the splash (the boot splash's picture) and quit
+//   NOAUDIO=1                     don't capture the Rodeo's sound (audio.h)
 //
 // Keys: space plays and stops, 1-4 select a track, Tab the next page, R record,
 // V the piano roll
 // (with a Rodeo they go to it), Esc quits.
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <mutex>
+#include <thread>
 #include <complex>
 #include <stdint.h>
 #include <math.h>
@@ -29,6 +36,9 @@
 #include <vector>
 #ifdef __linux__
 #include <alsa/asoundlib.h> // link.h, which is included inside the namespace below
+#include <sys/resource.h>   // audio.h's thread
+#include <sys/syscall.h>
+#include <unistd.h>
 #endif
 #include "raylib.h"
 #include "rlgl.h"
@@ -516,6 +526,60 @@ void Hit(int t, int note, float vel)
 }
 
 #include "link.h"
+#include "audio.h"
+
+// ------------------------------------------------------------------ the sound
+// The Rodeo's mix (audio.h), smoothed: quick to rise, slower to fall. Nothing
+// fresh (no card, or unplugged) and it all sinks to zero, leaving the notes.
+
+struct
+{
+    float level = 0, low = 0, mid = 0, high = 0; // 0..1
+    float punch  = 0;                             // a kick: the lows jumping
+    float ground = 0, twinkle = 0;                // phases that run faster with the mids and the highs
+    float raw_low = 0;
+    float mean[4] = {};                           // each one's average over a few seconds
+    float lo[4] = {1, 1, 1, 1}, hi[4] = {};       // their range since the last report
+} snd;
+
+void Listen(float dt)
+{
+    Audio::Levels l = audio.Get();
+    bool fresh = GetTime() - l.at < 0.25;
+    // Each measure against its own average over the last few seconds: a track at any
+    // level sits mid-way, and the world moves with what changes (a kick, a fill, the
+    // hats coming in). Below about -50 dBFS (the Rodeo stopped) it fades to nothing.
+    float raw[4] = {l.rms, fmaxf(l.bands[0], l.bands[1]), 0.5f * (l.bands[2] + l.bands[3]),
+                    0.5f * (l.bands[4] + l.bands[5])};
+    float out[4];
+    for(int k = 0; k < 4; k++)
+    {
+        if(fresh && snd.mean[k] == 0) // the first measure: start from it
+            snd.mean[k] = raw[k];
+        if(fresh)
+            snd.mean[k] += (raw[k] - snd.mean[k]) * (1 - expf(-dt / 3.f));
+        out[k] = fresh ? Clamp01(0.45f + 3.f * (raw[k] - snd.mean[k])) * Clamp01((raw[k] - 0.1f) / 0.15f) : 0.f;
+    }
+    float level = out[0], low = out[1], mid = out[2], high = out[3];
+    auto follow = [&](float& s, float t, float up, float down) {
+        s += (t - s) * (1 - expf(-dt * (t > s ? up : down)));
+    };
+    follow(snd.level, level, 30, 5);
+    follow(snd.low, low, 30, 6);
+    follow(snd.mid, mid, 20, 4);
+    follow(snd.high, high, 30, 6);
+    if(low - snd.raw_low > 0.12f)
+        snd.punch = fminf(1, snd.punch + 2 * (low - snd.raw_low));
+    snd.raw_low = low;
+    for(int k = 0; k < 4; k++) // the report's range, each second
+    {
+        float v[4] = {snd.level, snd.low, snd.mid, snd.high};
+        snd.lo[k] = fminf(snd.lo[k], v[k]), snd.hi[k] = fmaxf(snd.hi[k], v[k]);
+    }
+    snd.punch *= powf(0.01f, dt);
+    snd.ground += dt * (0.4f + 2.2f * snd.mid);
+    snd.twinkle += dt * 5 * snd.high;
+}
 
 // ------------------------------------------------------------------ the demo
 
@@ -603,21 +667,26 @@ struct Demo
 
 void DrawStars()
 {
+    // the highs: faster twinkling, and a shifting third of the stars lit up
     for(const Star& s : stars)
     {
-        float tw = 0.35f + 0.35f * sinf(clk * s.s + s.p) + 0.3f * fminf(1, energy[3]);
-        Fill(s.x, s.y, 2, 2, Tint(3, tw * 0.7f));
+        float lit = Clamp01(sinf(s.p * 7.3f + snd.twinkle * 0.7f) * 2 - 0.6f) * snd.high;
+        float tw  = 0.35f + 0.35f * sinf(clk * s.s + s.p + snd.twinkle * s.s) + 0.3f * fminf(1, energy[3]) + 0.8f * lit;
+        float sz  = 2 + 1.5f * lit;
+        Fill(s.x - (sz - 2) / 2, s.y - (sz - 2) / 2, sz, sz, Tint(3, fminf(1, tw * 0.7f)));
     }
 }
 
 void DrawMoon()
 {
-    float cx = 700, cy = 236, r = 50, e = fminf(1, energy[3]);
+    // its glow: the chords' hits (halo) and the mix's level
+    float cx = 700, cy = 236, r = 50, e = fmaxf(fminf(1, energy[3]), snd.level);
     for(int k = 0; k < 4; k++)
     {
-        float rr = r + 16 + k * 13 + halo * 14 * (k + 1) * 0.5f;
-        float gap = 0.6f + k * 0.25f, turn = clk * 0.05f * (k % 2 ? -1 : 1);
-        RingArc(cx, cy, rr, -PI2 / 4 + gap + turn, PI2 * 0.75f - gap + turn, Tint(3, 0.55f - k * 0.11f + halo * 0.3f), 2);
+        float rr = r + 16 + k * 13 + (halo * 14 + snd.level * 9) * (k + 1) * 0.5f;
+        float gap = 0.6f + k * 0.25f - 0.15f * snd.level, turn = clk * 0.05f * (k % 2 ? -1 : 1);
+        RingArc(cx, cy, rr, -PI2 / 4 + gap + turn, PI2 * 0.75f - gap + turn,
+                Tint(3, 0.55f - k * 0.11f + halo * 0.3f + snd.level * 0.3f), 2);
     }
     Disc(cx, cy, r, Tint(3, 0.85f + 0.15f * e));
     Disc(cx - 26 - 6 * sinf(clk * 0.3f), cy - 6, r * 0.92f, BG);
@@ -632,7 +701,10 @@ void DrawContours()
     for(int i = 0; i < kN; i++)
     {
         float x = WORLD.x + i * kStep;
-        float h = 14 + 8 * sinf(x * 0.012f + clk * 0.4f) + 6 * sinf(x * 0.031f - clk * 0.25f);
+        // the lows lift the ground (a kick punches it), the mids roll it faster and ripple it
+        float h = (14 + 8 * sinf(x * 0.012f + snd.ground) + 6 * sinf(x * 0.031f - snd.ground * 0.6f))
+                      * (1 + 1.1f * snd.low + 0.6f * snd.punch)
+                  + 9 * snd.mid * sinf(x * 0.06f - snd.ground * 3);
         for(const Hill& hl : hills)
         {
             float d = (x - hl.x) / hl.w;
@@ -1387,6 +1459,40 @@ void Layout()
     rlMatrixMode(RL_MODELVIEW);
     rlLoadIdentity();
 }
+// ------------------------------------------------------------------ the splash
+// From power-on until the Rodeo answers: the boot splash (Plymouth, the same
+// picture: SPLASH_SHOT renders it), then this, then a fade into the world. With
+// no Rodeo after kSplashWait seconds it fades into the demo instead.
+
+constexpr float kSplashWait = 12;
+float           splash      = 1; // 1 the splash, fading to 0 the world
+
+void DrawSplash(float a, bool status)
+{
+    if(a <= 0.001f)
+        return;
+    float left = -view.offset.x / view.zoom - 2, top = -view.offset.y / view.zoom - 2;
+    Fill(left, top, GetScreenWidth() / view.zoom + 4, GetScreenHeight() / view.zoom + 4, Color{0, 0, 0, (unsigned char)lroundf(a * 255)});
+    float cx = W / 2.f, cy = 270, r = 54;
+    Disc(cx, cy, r, Tint(3, a * 0.9f)); // the moon, as in the world
+    Disc(cx - 26, cy - 6, r * 0.92f, Color{0, 0, 0, (unsigned char)lroundf(a * 255)});
+    for(int k = 0; k < 4; k++) // its rings over the crescent's shadow
+    {
+        float rr = r + 16 + k * 13, gap = 0.6f + k * 0.25f, turn = status ? clk * 0.05f * (k % 2 ? -1 : 1) : 0;
+        RingArc(cx, cy, rr, -PI2 / 4 + gap + turn, PI2 * 0.75f - gap + turn, Tint(3, a * (0.55f - k * 0.11f)), 2);
+    }
+    Text("RODEO", cx, 452, 44, Hex(0xe9e6f2, a), 1, 14);
+    Text("GROOVEBOX", cx, 492, 18, Hex(0x5d5a6c, a), 1, 8);
+    for(int t = 0; t < 4; t++) // the four tracks' colours, a short rule each
+        Fill(cx - 66 + t * 34, 514, 28, 2, Tint(t, a * 0.9f));
+    if(status)
+    {
+        const char* msg = model.live ? "THE RODEO IS WAKING" : "LOOKING FOR THE RODEO";
+        float       blink = 0.45f + 0.35f * sinf(clk * 3);
+        Text(msg, cx, 600, 12, Hex(0x5d5a6c, a * blink), 1, 3);
+    }
+}
+
 } // namespace
 
 int main()
@@ -1460,6 +1566,11 @@ int main()
     if(getenv("VIEW"))
         model.view = atoi(getenv("VIEW")); // a bench check of the roll
     link_.OnLost = [] { demo.Start(); };
+    audio.Start();
+    if(getenv("SPLASH") && !strcmp(getenv("SPLASH"), "0"))
+        splash = 0;
+    const char* splash_shot = getenv("SPLASH_SHOT"); // the boot splash's picture: render it and quit
+    double      splash_until = -1;                   // when the splash starts to fade
 
     const char* secs   = getenv("SECONDS");
     double      quit   = secs ? atof(secs) : 0;
@@ -1505,7 +1616,12 @@ int main()
         if(IsKeyPressed(KEY_F))
             report = !report;
         link_.Tick();
-        if(!model.live)
+        Listen(dt);
+        if(splash_until < 0 && (link_.answered || GetTime() > kSplashWait || splash == 0))
+            splash_until = GetTime();
+        if(splash_until >= 0)
+            splash = fmaxf(0, splash - dt / 0.8f);
+        if(!model.live && splash < 1)
             demo.Tick(dt);
         for(float& e : energy)
             e *= powf(0.05f, dt);
@@ -1520,6 +1636,11 @@ int main()
         Flush();
         { T0 DrawSequencer(dt); T1(6) DrawPage(dt); T1(7) }
         Flush();
+        if(splash > 0 || splash_shot)
+        {
+            DrawSplash(splash_shot ? 1 : splash, !splash_shot);
+            Flush();
+        }
         double built = GetTime();
         EndDrawing();
         build_ms += (built - frame_start) * 1000;
@@ -1536,6 +1657,21 @@ int main()
             {
                 printf("%.1f fps, worst frame %d ms, drawing calls %.1f ms a frame\n", frames / (now - last_report),
                        worst_ms, build_ms / frames);
+                int         n = audio.analyses.exchange(0);
+                long        us = audio.analysis_us.exchange(0);
+                static long thread_was = 0;
+                long        thread_us = audio.thread_us - thread_was;
+                thread_was += thread_us;
+                if(n)
+                {
+                    Audio::Levels l = audio.Get();
+                    printf("  audio: thread %.1f%% CPU; %d analyses, %.2f ms each; rms %.2f peak %.2f bands",
+                           thread_us / 10000.0 / (now - last_report), n, us / 1000.0 / n, l.rms, l.peak);
+                    for(float b : l.bands)
+                        printf(" %.2f", b);
+                    printf("; world level %.2f-%.2f low %.2f-%.2f mid %.2f-%.2f high %.2f-%.2f\n", snd.lo[0], snd.hi[0],
+                           snd.lo[1], snd.hi[1], snd.lo[2], snd.hi[2], snd.lo[3], snd.hi[3]);
+                }
                 fflush(stdout);
             }
             if(report && getenv("PROFILE"))
@@ -1547,7 +1683,14 @@ int main()
             }
             for(double& x : sect)
                 x = 0;
+            for(int k = 0; k < 4; k++)
+                snd.lo[k] = 1, snd.hi[k] = 0;
             frames = 0, worst_ms = 0, build_ms = 0, last_report = now;
+        }
+        if(splash_shot && frames >= 3)
+        {
+            TakeScreenshot(splash_shot);
+            break;
         }
         if(quit > 0 && now - t0 >= quit)
         {
@@ -1560,6 +1703,7 @@ int main()
             break;
         }
     }
+    audio.Stop();
     CloseWindow();
     return 0;
 }
