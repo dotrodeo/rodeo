@@ -6,21 +6,30 @@
 //   Pot 1..4  the selected track's page     Pot 5..8  track 1..4 level
 //
 //   Encoder bank 1: play                     Encoder bank 2: the step
-//   E1 turn  track          tap  play/stop   E5 turn  step; held, length  tap  step on/off
-//   E2 turn  tempo; held, swing  tap record  E6 turn  note (drums: lane); held, octave
-//   E3 turn  pattern (queued)    tap mute                                  tap  audition
-//   E4 turn  page; held, view  hold 1 s  save  E7 turn  velocity              tap  accent
-//                                            E8 turn  gate                  tap  tie
+//   E1 turn  track, then MAIN  tap  play/stop   E5 turn  step; held, nudge  tap  step on/off
+//   E2 turn  tempo; held, swing  tap record     E6 turn  note (drums: lane); held, octave
+//   E3 turn  pattern (queued); held, length                                  tap  audition
+//            tap  mute   hold 1 s  clear     E7 turn  velocity              tap  accent
+//   E4 turn  page; held, view  hold 1 s  save   E8 turn  gate                  tap  tie
 //
 // The page's pots pick up: when the track or page changes, a pot does nothing
 // until it moves, then jumps in from where it is. A tap is a press let go
-// without turning. E4 held and turned switches the screen between the steps and
-// a piano roll of the selected track (the `view` parameter). In the roll the
-// encoders are a cursor: E5 the step (X), E6 the note or drum lane (Y), and E5's
-// tap puts a note in that cell or takes it out; a chord step holds three. E6's
-// tap plays the cell; E7 and E8 set the step's velocity and gate as before.
+// without turning. E1 turned past the last track is the Main page (params.h):
+// the page's pots and E4 work its pages, PLAY and SETUP, as a track's; the
+// step encoders still edit the last track. E3 held 1 s clears the track's
+// pattern; held again while it's still empty, the pattern comes back. E4 held
+// and turned switches the screen between the steps and a piano roll of the
+// selected track (the `view` parameter). In the roll the encoders are a
+// cursor: E5 the step (X), E6 the note or drum lane (Y), and E5's tap puts a
+// note in that cell or takes it out; a chord step holds three. E6's tap plays
+// the cell; E7 and E8 set the velocity and gate of the note at the cursor.
+// Nudging: E5 held and turned moves the note at the cursor a step earlier or
+// later (in the steps, the whole step); in the roll E6 held and turned moves it
+// up or down a semitone (a drum hit to the next lane). A gate goes from an
+// eighth of a step to four bars, in clicks that grow with it (seq::GateNext).
 //
-// LEDs: encoder bank 1 flashes on each beat while playing; encoder bank 2 is
+// LEDs: encoder bank 1 flashes on each beat of the meter while playing, brightest
+// on the bar's first; encoder bank 2 is
 // bright while recording; the pot banks are bright while notes sound.
 #pragma once
 #include <stdint.h>

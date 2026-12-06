@@ -9,7 +9,7 @@
 #   make -C tests test    the sequencer on the host (tests/seq_test.cpp)
 TARGET       = rodeo-groovebox
 CPP_SOURCES  = src/main.cpp src/seq.cpp src/sound.cpp src/lfo.cpp src/insert.cpp src/synth.cpp src/samples.cpp src/params.cpp \
-               src/panel.cpp src/remote.cpp src/store.cpp src/usb_audio.cpp \
+               src/panel.cpp src/remote.cpp src/store.cpp src/store_text.cpp src/usb_audio.cpp \
                $(RODEO_ROOT)/common/audio_4x4.cpp \
                $(RODEO_ROOT)/common/sat_chain.cpp $(RODEO_ROOT)/common/sat_chain_port.cpp \
                $(RODEO_ROOT)/common/host.cpp

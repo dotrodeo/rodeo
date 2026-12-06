@@ -2,6 +2,7 @@
 #include "seq.h"
 
 #include <initializer_list>
+#include <stdio.h>
 
 namespace seq
 {
@@ -99,12 +100,103 @@ int NoteVel(int track, const Step& s, int i)
     return s.vel;
 }
 
-void Sequencer::Init(Output* out)
+int NoteGate(int track, const Step& s, int i)
+{
+    if(track == kDrums)
+    {
+        for(int lane = 0, k = 0; lane < kLanes; lane++)
+            if(s.note & (1 << lane) && k++ == i)
+                return s.gates[lane] ? s.gates[lane] : s.gate;
+        return s.gate;
+    }
+    if(track == kChords && i >= 0 && i < kChordMax)
+    {
+        int slot = 0, k = 0;
+        for(int x : {(int)s.note, (int)s.more[0], (int)s.more[1]})
+        {
+            if(x && k++ == i)
+                return s.gates[slot] ? s.gates[slot] : s.gate;
+            slot++;
+        }
+    }
+    return s.gate;
+}
+
+namespace
+{
+// The gate encoder's click, going up from g and going down from it
+int GateUp(int g)
+{
+    return g < kGateUnits ? 1 : g < 4 * kGateUnits ? kGateUnits / 2 : g < 32 * kGateUnits ? kGateUnits : 4 * kGateUnits;
+}
+int GateDown(int g)
+{
+    return g <= kGateUnits ? 1 : g <= 4 * kGateUnits ? kGateUnits / 2 : g <= 32 * kGateUnits ? kGateUnits : 4 * kGateUnits;
+}
+} // namespace
+
+int GateNext(int gate, int dir)
+{
+    int g = Clamp(gate, 1, kGateMax);
+    for(; dir > 0; dir--)
+    {
+        int c = GateUp(g);
+        g     = (g / c + 1) * c;
+    }
+    for(; dir < 0; dir++)
+    {
+        int c = GateDown(g);
+        g     = (g - 1) / c * c;
+    }
+    return Clamp(g, 1, kGateMax);
+}
+
+void GateName(int gate, char* buf, int n)
+{
+    constexpr int kBeat = 4 * kGateUnits, kBar = 4 * kBeat;
+    int           g     = Clamp(gate, 1, kGateMax);
+    if(g < kGateUnits)
+        snprintf(buf, n, "%d/8", g);
+    else if(g % kBar == 0)
+        snprintf(buf, n, "%d bar%s", g / kBar, g == kBar ? "" : "s");
+    else if(g % kBeat == 0)
+        snprintf(buf, n, "%d beat%s", g / kBeat, g == kBeat ? "" : "s");
+    else if(g % kGateUnits == 0)
+        snprintf(buf, n, "%d step%s", g / kGateUnits, g == kGateUnits ? "" : "s");
+    else if(g % (kGateUnits / 2) == 0)
+        snprintf(buf, n, "%d.5 steps", g / kGateUnits);
+    else // in eighths past a step: not something the encoder lands on
+        snprintf(buf, n, "%d %d/8 steps", g / kGateUnits, g % kGateUnits);
+}
+
+const char* MeterName(int meter)
+{
+    static const char* const kNames[kMeters] = {"4/4", "3/4", "2/4", "6/8", "5/8", "7/8"};
+    return meter >= 0 && meter < kMeters ? kNames[meter] : "?";
+}
+
+int MeterBar(int meter)
+{
+    static const uint8_t kBars[kMeters] = {16, 12, 8, 12, 10, 14};
+    return meter >= 0 && meter < kMeters ? kBars[meter] : kBarSteps;
+}
+
+int MeterBeat(int meter)
+{
+    static const uint8_t kBeats[kMeters] = {4, 4, 4, 6, 2, 2};
+    return meter >= 0 && meter < kMeters ? kBeats[meter] : 4;
+}
+
+void Sequencer::Init(Output* out, Pattern (*patterns)[kPatterns])
 {
     out_ = out;
-    for(auto& track : pat_)
-        for(auto& p : track)
-            p = Pattern();
+    if(patterns)
+        pat_ = patterns;
+    else if(!pat_)
+        pat_ = new Pattern[kTracks][kPatterns];
+    for(int t = 0; t < kTracks; t++)
+        for(int k = 0; k < kPatterns; k++)
+            pat_[t][k] = Pattern();
     for(int t = 0; t < kTracks; t++)
     {
         rev_[t]  = 0;
@@ -113,6 +205,7 @@ void Sequencer::Init(Output* out)
         mute_[t] = false;
         skip_[t] = -1;
         skip_lanes_[t] = 0;
+        from_[t] = 0;
     }
     pos_ = next_clock_ = origin_ = 0.0;
     step_     = 0;
@@ -122,6 +215,7 @@ void Sequencer::Init(Output* out)
     bpm       = 120.f;
     swing     = 0.f;
     chord     = kMajor;
+    bar       = kBarSteps;
 }
 
 // ---- editing -------------------------------------------------------------------
@@ -133,15 +227,17 @@ void Sequencer::SetStep(int track, int pattern, int step, const Step& s)
         return;
     Step& d = pat_[track][pattern].s[step];
     d.vel   = (uint8_t)Clamp(s.vel, 1, 127);
-    d.gate  = (uint8_t)Clamp(s.gate, 1, kGateMax);
+    d.gate  = (uint16_t)Clamp(s.gate, 1, kGateMax);
     d.flags = s.flags & (kAccent | kTie);
     d.note  = track == kDrums ? s.note : (uint8_t)Clamp(s.note, 0, 127);
     for(int i = 0; i < kChordMax - 1; i++)
         d.more[i] = track == kChords && d.note ? (uint8_t)Clamp(s.more[i], 0, 127) : 0;
     for(int i = 0; i < kLanes; i++)
-        d.vels[i] = (track == kDrums || (track == kChords && i < kChordMax)) && d.note
-                        ? (uint8_t)Clamp(s.vels[i], 0, 127)
-                        : 0;
+    {
+        bool own   = (track == kDrums || (track == kChords && i < kChordMax)) && d.note;
+        d.vels[i]  = own ? (uint8_t)Clamp(s.vels[i], 0, 127) : 0;
+        d.gates[i] = own ? (uint16_t)Clamp(s.gates[i], 0, kGateMax) : 0;
+    }
     Touch(track);
 }
 
@@ -185,7 +281,8 @@ int Sequencer::Toggle(int track, int pattern, int step, int value)
             return -1;
         result = s.note & (1 << value) ? 0 : 1;
         s.note ^= (uint8_t)(1 << value);
-        s.vels[value] = 0; // a new lane starts at the step's velocity
+        s.vels[value]  = 0; // a new lane starts at the step's velocity and gate
+        s.gates[value] = 0;
     }
     else if(track != kChords)
     {
@@ -194,7 +291,7 @@ int Sequencer::Toggle(int track, int pattern, int step, int value)
     }
     else
     {
-        int notes[kChordMax], vels[kChordMax], n = 0, at = -1, slot = 0;
+        int notes[kChordMax], vels[kChordMax], gates[kChordMax], n = 0, at = -1, slot = 0;
         for(int x : {(int)s.note, (int)s.more[0], (int)s.more[1]})
         {
             if(x)
@@ -202,31 +299,37 @@ int Sequencer::Toggle(int track, int pattern, int step, int value)
                 if(x == value)
                     at = n;
                 vels[n]    = s.vels[slot];
+                gates[n]   = s.gates[slot];
                 notes[n++] = x;
             }
             slot++;
         }
-        if(at >= 0) // there: take it out, its velocity with it
+        if(at >= 0) // there: take it out, its velocity and gate with it
         {
             for(int i = at; i < n - 1; i++)
-                notes[i] = notes[i + 1], vels[i] = vels[i + 1];
+                notes[i] = notes[i + 1], vels[i] = vels[i + 1], gates[i] = gates[i + 1];
             n--, result = 0;
         }
         else if(n == kChordMax)
             return -1;
         else
-            vels[n] = 0, notes[n++] = Clamp(value, 1, 127);
+            vels[n] = 0, gates[n] = 0, notes[n++] = Clamp(value, 1, 127);
         s.note    = n > 0 ? (uint8_t)notes[0] : 0;
         s.more[0] = n > 1 ? (uint8_t)notes[1] : 0;
         s.more[1] = n > 2 ? (uint8_t)notes[2] : 0;
         for(int i = 0; i < kChordMax; i++)
-            s.vels[i] = i < n ? (uint8_t)vels[i] : 0;
+        {
+            s.vels[i]  = i < n ? (uint8_t)vels[i] : 0;
+            s.gates[i] = i < n ? (uint16_t)gates[i] : 0;
+        }
     }
     if(empty && s.note) // a new step: the defaults, not whatever was left there
     {
-        s.vel = 100, s.gate = 4, s.flags = 0;
+        s.vel = 100, s.gate = kGateDefault, s.flags = 0;
         for(auto& v : s.vels)
             v = 0;
+        for(auto& g : s.gates)
+            g = 0;
     }
     SetStep(track, pattern, step, s);
     return result;
@@ -262,6 +365,211 @@ bool Sequencer::SetNoteVel(int track, int pattern, int step, int value, int velo
     return true;
 }
 
+bool Sequencer::SetNoteGate(int track, int pattern, int step, int value, int gate)
+{
+    if(track < 0 || track >= kTracks || pattern < 0 || pattern >= kPatterns || step < 0
+       || step >= kSteps)
+        return false;
+    Step s = pat_[track][pattern].s[step];
+    gate   = Clamp(gate, 1, kGateMax);
+    if(track == kDrums)
+    {
+        if(value < 0 || value >= kLanes || !(s.note & (1 << value)))
+            return false;
+        s.gates[value] = (uint16_t)gate;
+    }
+    else if(track == kChords)
+    {
+        int slot = s.note == value ? 0 : s.more[0] == value ? 1 : s.more[1] == value ? 2 : -1;
+        if(slot < 0 || value == 0)
+            return false;
+        s.gates[slot] = (uint16_t)gate;
+    }
+    else
+    {
+        if(s.note == 0 || s.note != value)
+            return false;
+        s.gate = (uint16_t)gate;
+    }
+    SetStep(track, pattern, step, s);
+    return true;
+}
+
+namespace
+{
+// One note of a step, lifted out of it: what it plays with
+struct Held
+{
+    int vel, gate;
+};
+
+// The slot (drum lane, or chord slot 0..2) of `value` in s, or -1
+int SlotOf(int track, const Step& s, int value)
+{
+    if(s.note == 0)
+        return -1;
+    if(track == kDrums)
+        return value >= 0 && value < kLanes && (s.note & (1 << value)) ? value : -1;
+    if(track == kChords)
+        return value == 0 ? -1 : s.note == value ? 0 : s.more[0] == value ? 1 : s.more[1] == value ? 2 : -1;
+    return s.note == value ? 0 : -1;
+}
+
+// Take `value` out of a drum or chord step (it's there): its own velocity and gate
+Held Take(int track, Step& s, int value)
+{
+    int  k = SlotOf(track, s, value);
+    Held h = {s.vels[k] ? s.vels[k] : s.vel, s.gates[k] ? s.gates[k] : s.gate};
+    if(track == kDrums)
+    {
+        s.note &= (uint8_t)~(1 << k);
+        s.vels[k] = 0, s.gates[k] = 0;
+        return h;
+    }
+    // a chord: the notes after it move down a slot
+    uint8_t* notes[kChordMax] = {&s.note, &s.more[0], &s.more[1]};
+    for(int i = k; i < kChordMax - 1; i++)
+    {
+        *notes[i]    = *notes[i + 1];
+        s.vels[i]    = s.vels[i + 1];
+        s.gates[i]   = s.gates[i + 1];
+    }
+    *notes[kChordMax - 1] = 0, s.vels[kChordMax - 1] = 0, s.gates[kChordMax - 1] = 0;
+    if(s.note == 0) // its last
+        s.more[0] = s.more[1] = 0;
+    return h;
+}
+
+// Put `value` into a drum or chord step (it's not there, and there's room)
+void Put(int track, Step& s, int value, Held h)
+{
+    if(s.note == 0) // a new step: the note's own as the step's
+    {
+        s.vel = (uint8_t)h.vel, s.gate = (uint16_t)h.gate, s.flags = 0;
+        s.more[0] = s.more[1] = 0;
+        for(auto& v : s.vels)
+            v = 0;
+        for(auto& g : s.gates)
+            g = 0;
+    }
+    int k;
+    if(track == kDrums)
+    {
+        k = value;
+        s.note |= (uint8_t)(1 << k);
+    }
+    else
+    {
+        k = s.note == 0 ? 0 : s.more[0] == 0 ? 1 : 2;
+        (k == 0 ? s.note : s.more[k - 1]) = (uint8_t)value;
+    }
+    s.vels[k]  = h.vel == s.vel ? 0 : (uint8_t)h.vel;
+    s.gates[k] = h.gate == s.gate ? 0 : (uint16_t)h.gate;
+}
+
+int Count(int track, const Step& s)
+{
+    int out[kLanes];
+    return StepNotes(track, s, out);
+}
+} // namespace
+
+bool Sequencer::NoteAt(int track, int pattern, int step, int value, int* velocity, int* gate) const
+{
+    if(track < 0 || track >= kTracks || pattern < 0 || pattern >= kPatterns || step < 0
+       || step >= kSteps)
+        return false;
+    const Step& s = pat_[track][pattern].s[step];
+    int         k = SlotOf(track, s, value);
+    if(k < 0)
+        return false;
+    bool own = track == kDrums || track == kChords;
+    if(velocity)
+        *velocity = own && s.vels[k] ? s.vels[k] : s.vel;
+    if(gate)
+        *gate = own && s.gates[k] ? s.gates[k] : s.gate;
+    return true;
+}
+
+bool Sequencer::Nudge(int track, int pattern, int step, int value, int dstep, int dvalue, int* to_step,
+                      int* to_value)
+{
+    if(track < 0 || track >= kTracks || pattern < 0 || pattern >= kPatterns || step < 0
+       || step >= kSteps)
+        return false;
+    Pattern& p   = pat_[track][pattern];
+    int      len = p.len;
+    if(step >= len || SlotOf(track, p.s[step], value) < 0)
+        return false;
+    int bs = ((step + dstep) % len + len) % len;
+    int bv = value + dvalue;
+    if(track == kDrums ? (bv < 0 || bv >= kLanes) : (bv < 1 || bv > 127))
+        return false;
+    if(bs == step && bv == value)
+        return false;
+
+    if(track != kDrums && track != kChords) // a mono track: the step is the note
+    {
+        Step a = p.s[step];
+        a.note = (uint8_t)bv;
+        if(bs == step)
+            SetStep(track, pattern, step, a);
+        else
+        {
+            Step b = p.s[bs];
+            SetStep(track, pattern, bs, a);
+            SetStep(track, pattern, step, b);
+        }
+    }
+    else if(bs == step) // up or down within the step
+    {
+        Step a = p.s[step];
+        Held h = Take(track, a, value);
+        if(SlotOf(track, a, bv) >= 0) // that note's there: they swap
+        {
+            Held h2 = Take(track, a, bv);
+            Put(track, a, value, h2);
+        }
+        Put(track, a, bv, h);
+        SetStep(track, pattern, step, a);
+    }
+    else
+    {
+        Step a = p.s[step], b = p.s[bs];
+        bool swap = SlotOf(track, b, bv) >= 0;
+        if(!swap && track == kChords && Count(track, b) >= kChordMax)
+            return false;
+        Held h = Take(track, a, value);
+        if(swap)
+            Put(track, a, value, Take(track, b, bv));
+        Put(track, b, bv, h);
+        SetStep(track, pattern, step, a);
+        SetStep(track, pattern, bs, b);
+    }
+    if(to_step)
+        *to_step = bs;
+    if(to_value)
+        *to_value = bv;
+    return true;
+}
+
+int Sequencer::MoveStep(int track, int pattern, int step, int dir)
+{
+    if(track < 0 || track >= kTracks || pattern < 0 || pattern >= kPatterns || step < 0
+       || step >= kSteps)
+        return step;
+    Pattern& p   = pat_[track][pattern];
+    int      len = p.len;
+    if(step >= len || dir == 0)
+        return step;
+    int  to = ((step + dir) % len + len) % len;
+    Step a = p.s[step], b = p.s[to];
+    p.s[step] = b;
+    p.s[to]   = a;
+    Touch(track);
+    return to;
+}
+
 void Sequencer::SetChord(int pattern, int step, int root)
 {
     if(pattern < 0 || pattern >= kPatterns || step < 0 || step >= kSteps)
@@ -270,9 +578,11 @@ void Sequencer::SetChord(int pattern, int step, int root)
     int  notes[kChordMax] = {};
     int  n = ChordNotes(chord, root, notes);
     if(s.note == 0)
-        s.vel = 100, s.gate = 4, s.flags = 0;
+        s.vel = 100, s.gate = kGateDefault, s.flags = 0;
     for(auto& v : s.vels)
-        v = 0; // every note at the step's velocity
+        v = 0; // every note at the step's velocity and gate
+    for(auto& g : s.gates)
+        g = 0;
     s.note    = n > 0 ? (uint8_t)notes[0] : 0;
     s.more[0] = n > 1 ? (uint8_t)notes[1] : 0;
     s.more[1] = n > 2 ? (uint8_t)notes[2] : 0;
@@ -347,6 +657,8 @@ void Sequencer::TakeRequest()
     step_    = 0;
     for(auto& k : skip_)
         k = -1;
+    for(auto& f : from_)
+        f = 0;
     if(r == kReqPlayAtPulse)
         origin_ = next_clock_;
     else
@@ -375,7 +687,7 @@ int Sequencer::TrackStep(int track) const
 {
     if(step_ == 0)
         return -1;
-    return (int)((step_ - 1) % pat_[track][cur_[track]].len);
+    return (int)((step_ - 1 - from_[track]) % pat_[track][cur_[track]].len);
 }
 
 // ---- time --------------------------------------------------------------------------
@@ -440,10 +752,11 @@ void Sequencer::Run(double until)
 void Sequencer::FireStep()
 {
     int32_t k = step_++;
-    if(k % kSteps == 0) // the bar: queued patterns start
+    int b = bar < 1 ? 1 : bar > kSteps ? kSteps : bar;
+    if(k % b == 0) // the bar: queued patterns start, from their first step
         for(int t = 0; t < kTracks; t++)
             if(next_[t] >= 0)
-                cur_[t] = next_[t], next_[t] = -1;
+                cur_[t] = next_[t], next_[t] = -1, from_[t] = k;
     if(out_)
         out_->StepStarted((uint32_t)k);
 
@@ -452,7 +765,7 @@ void Sequencer::FireStep()
     for(int t = 0; t < kTracks; t++)
     {
         const Pattern& p   = pat_[t][cur_[t]];
-        int            idx = (int)(k % p.len);
+        int            idx = (int)((k - from_[t]) % p.len);
         Step s = p.s[idx];
         if(skip_[t] == idx)
         {
@@ -466,28 +779,28 @@ void Sequencer::FireStep()
         if(s.note == 0)
             continue;
         int    acc = s.flags & kAccent ? 27 : 0;
-        int    vel = Clamp(s.vel + acc, 1, 127);
-        double len = (double)s.gate * kPulsesPerStep / kGateUnits;
-        bool   tie = (s.flags & kTie) && t != kDrums;
-        double off = tie ? next + 0.25 : t0 + len; // a tie overlaps the next step's note
-        if(tie && t0 + len > off)
-            off = t0 + len;
+        bool tie = (s.flags & kTie) && t != kDrums;
+        // A note's end: its gate, or with a tie just into the next step's note
+        auto end = [&](int gate) {
+            double at = t0 + (double)gate * kPulsesPerStep / kGateUnits;
+            return tie && at < next + 0.25 ? next + 0.25 : at;
+        };
         if(t == kDrums)
         {
             for(int lane = 0; lane < kLanes; lane++)
                 if(s.note & (1 << lane))
                     NoteOn(t, kKitFirstNote + lane, Clamp((s.vels[lane] ? s.vels[lane] : s.vel) + acc, 1, 127),
-                           t0 + len, false);
+                           end(s.gates[lane] ? s.gates[lane] : s.gate), false);
         }
         else if(t == kChords)
         {
             int notes[kChordMax + 5];
             int n = StepNotes(t, s, notes);
             for(int i = 0; i < n; i++)
-                NoteOn(t, notes[i], Clamp(NoteVel(t, s, i) + acc, 1, 127), off, tie);
+                NoteOn(t, notes[i], Clamp(NoteVel(t, s, i) + acc, 1, 127), end(NoteGate(t, s, i)), tie);
         }
         else
-            NoteOn(t, s.note, vel, off, tie);
+            NoteOn(t, s.note, Clamp(s.vel + acc, 1, 127), end(s.gate), tie);
     }
 }
 
@@ -544,7 +857,7 @@ int Sequencer::Record(int track, int note, int velocity)
     int32_t k    = late ? step_ : last;
     int     pat  = cur_[track];
     Pattern& p   = pat_[track][pat];
-    int      idx = (int)(k % p.len);
+    int      idx = (int)((k - from_[track]) % p.len);
     Step     s   = p.s[idx];
     if(track == kDrums)
     {
@@ -563,23 +876,25 @@ int Sequencer::Record(int track, int note, int velocity)
         uint8_t v = (uint8_t)Clamp(velocity, 1, 127);
         if(s.note == 0)
         {
-            s.gate = 4, s.flags = 0, s.note = (uint8_t)note, s.more[0] = s.more[1] = 0, s.vel = v;
+            s.gate = kGateDefault, s.flags = 0, s.note = (uint8_t)note, s.more[0] = s.more[1] = 0, s.vel = v;
             for(auto& x : s.vels)
                 x = 0;
+            for(auto& g : s.gates)
+                g = 0;
         }
         else if(s.note != note && s.more[0] != note && s.more[1] != note)
         {
             if(!s.more[0])
-                s.more[0] = (uint8_t)note, s.vels[1] = v;
+                s.more[0] = (uint8_t)note, s.vels[1] = v, s.gates[1] = 0;
             else if(!s.more[1])
-                s.more[1] = (uint8_t)note, s.vels[2] = v;
+                s.more[1] = (uint8_t)note, s.vels[2] = v, s.gates[2] = 0;
             // three already: the key is heard but not kept
         }
     }
     else
     {
         if(s.note == 0)
-            s.gate = 4, s.flags = 0;
+            s.gate = kGateDefault, s.flags = 0;
         s.note = (uint8_t)note;
         s.vel  = (uint8_t)Clamp(velocity, 1, 127);
     }

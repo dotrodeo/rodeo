@@ -1,4 +1,5 @@
-// The sequencer: four tracks of 16 steps, 8 patterns each, its clock, and the
+// The sequencer: four tracks of patterns up to four bars (64 steps), 8 patterns
+// each, its clock, and the
 // notes and MIDI clock it plays. ../../../../planning/RODEO_GROOVEBOX_PLAN.md
 // has the design.
 //
@@ -19,12 +20,14 @@
 namespace seq
 {
 constexpr int kTracks   = 4;
-constexpr int kSteps    = 16;
+constexpr int kSteps    = 64; // a pattern's most: four bars of sixteenths
+constexpr int kBarSteps = 16; // a 4/4 bar, a new pattern's length
 constexpr int kPatterns = 8;
 constexpr int kLanes    = 8;  // the drum track's: kit notes 36..43
 constexpr int kPulsesPerStep = 6;
 constexpr int kGateUnits     = 8; // a step's gate is counted in eighths of a step
-constexpr int kGateMax       = 32; // four steps
+constexpr int kGateMax       = 4 * kBarSteps * kGateUnits; // four bars of 16 steps
+constexpr int kGateDefault   = 4;  // half a step
 constexpr int kKitFirstNote  = 36;
 
 enum TrackId : uint8_t
@@ -46,22 +49,47 @@ enum Flags : uint8_t
  *  the lanes that hit (bit 0 the kick, note 36). On the chord track a step holds
  *  up to three notes of its own: `note` and `more[0..1]` (0 for none), each
  *  edited on its own; ChordNotes() fills them from a shape. `gate` is in eighths
- *  of a step, 1..32. */
+ *  of a step, 1..kGateMax (four bars). */
 constexpr int kChordMax = 3;
 struct Step
 {
-    uint8_t note  = 0;
-    uint8_t vel   = 100;
-    uint8_t gate  = 4;
-    uint8_t flags = 0;
-    uint8_t more[kChordMax - 1] = {0, 0}; // the chord track's other notes
-    // A velocity a note, 0 to follow `vel`: on the drum track a lane's (by lane),
-    // on the chord track a note's (0 `note`, then `more`)
-    uint8_t vels[kLanes] = {};
+    uint8_t  note  = 0;
+    uint8_t  vel   = 100;
+    uint16_t gate  = kGateDefault;
+    uint8_t  flags = 0;
+    uint8_t  more[kChordMax - 1] = {0, 0}; // the chord track's other notes
+    // A velocity and a gate a note, 0 to follow `vel` and `gate`: on the drum
+    // track a lane's (by lane), on the chord track a note's (0 `note`, then `more`)
+    uint8_t  vels[kLanes]  = {};
+    uint16_t gates[kLanes] = {};
 };
 
 /** The velocity of a step's note i (as StepNotes() lists them), before accent. */
 int NoteVel(int track, const Step& s, int i);
+/** And its gate, in eighths of a step. */
+int NoteGate(int track, const Step& s, int i);
+
+/** The next gate from `gate`, `dir` clicks of the gate encoder up or down: by
+ *  eighths of a step to one step, half steps to a beat, steps to two bars, then
+ *  beats, to kGateMax. */
+int GateNext(int gate, int dir);
+/** "3/8", "1.5 steps", "3 beats", "2 bars" (a beat four steps, a bar 16). */
+void GateName(int gate, char* buf, int n);
+
+/** The time signatures: each one's bar in steps and its beat in steps. */
+enum Meter : uint8_t
+{
+    k44,
+    k34,
+    k24,
+    k68,
+    k58,
+    k78,
+    kMeters,
+};
+const char* MeterName(int meter);
+int         MeterBar(int meter);  // 16, 12, 8, 12, 10, 14
+int         MeterBeat(int meter); // 4 (a quarter), 6 (6/8's dotted quarter), 2 (an eighth)
 
 /** The notes a step plays on `track` (lanes as kit notes on the drum track) into
  *  out (8 at most). Returns how many. */
@@ -69,7 +97,7 @@ int StepNotes(int track, const Step& s, int* out);
 
 struct Pattern
 {
-    uint8_t len = kSteps; // 1..16
+    uint8_t len = kBarSteps; // 1..kSteps
     Step    s[kSteps];
 };
 
@@ -107,7 +135,10 @@ struct Output
 class Sequencer
 {
   public:
-    void Init(Output* out);
+    /** `patterns`: where the patterns live, kTracks of them (64 KB: on the
+     *  board, the SDRAM), or null to take them from the heap (the host tests).
+     *  Cleared here. */
+    void Init(Output* out, Pattern (*patterns)[kPatterns] = nullptr);
 
     // ---- the patterns, from the main loop --------------------------------
 
@@ -125,6 +156,21 @@ class Sequencer
     /** The velocity of the note in cell (step, value), as Toggle()'s; on a mono
      *  track the step's. Returns false if there's no note there. */
     bool SetNoteVel(int track, int pattern, int step, int value, int velocity);
+    /** Its gate, the same way. */
+    bool SetNoteGate(int track, int pattern, int step, int value, int gate);
+    /** The note in cell (step, value) and what it is now: its velocity and gate.
+     *  False if there's none. */
+    bool NoteAt(int track, int pattern, int step, int value, int* velocity, int* gate) const;
+    /** Move the note in cell (step, value) `dstep` steps later (within the
+     *  pattern's length, wrapping) and `dvalue` notes up (a drum lane, on the
+     *  drum track), its velocity and gate with it. A note already in the cell it
+     *  lands on swaps places with it; on a mono track the steps swap. Returns
+     *  false if there's no note, or the chord step it would join is full; else
+     *  where it went, in step and value. */
+    bool Nudge(int track, int pattern, int step, int value, int dstep, int dvalue, int* to_step, int* to_value);
+    /** Swap step `step` with the one `dir` later (wrapping within the length):
+     *  the steps view's nudge. Returns where the step is now. */
+    int MoveStep(int track, int pattern, int step, int dir);
     /** The chord track's step as the `chord` shape on `root`. */
     void SetChord(int pattern, int step, int root);
     /** Rotate a pattern's steps (within its length) by one: +1 later, -1 earlier. */
@@ -156,10 +202,14 @@ class Sequencer
     float bpm   = 120.f; // 40..240, the internal tempo
     float swing = 0.f;   // 0..0.75 of a step, on every second step
     int   chord = kMajor;
+    int   bar   = kBarSteps; // steps in a bar (the time signature): queued patterns start on one
 
     /** The step a track is on now (its own, within its pattern's length), and the
      *  global count since Play(). -1 before the first. */
     int      TrackStep(int track) const;
+    /** The global step the track's pattern started on: its step now is
+     *  (GlobalStep() - From(track)) % its length. */
+    int32_t  From(int track) const { return from_[track]; }
     int32_t  GlobalStep() const { return step_ - 1; }
 
     // ---- time, from the audio callback ------------------------------------
@@ -207,11 +257,12 @@ class Sequencer
     volatile uint8_t req_ = kReqNone;
 
     Output*  out_ = nullptr;
-    Pattern  pat_[kTracks][kPatterns];
+    Pattern (*pat_)[kPatterns] = nullptr; // [kTracks][kPatterns]
     uint32_t rev_[kTracks]  = {};
     int8_t   cur_[kTracks]  = {};
     int8_t   next_[kTracks] = {-1, -1, -1, -1};
     bool     mute_[kTracks] = {};
+    int32_t  from_[kTracks] = {};                // the step each track's pattern started on
     int8_t   skip_[kTracks] = {-1, -1, -1, -1}; // a recorded step not to play again
     uint8_t  skip_lanes_[kTracks] = {};          // on the drum track, only these lanes
 

@@ -39,7 +39,9 @@ void (*say)(const char*) = nullptr;
 seq::Sequencer* sq       = nullptr;
 
 rodeo::Host host;
-uint8_t     memory[rodeo::Host::kMemory] DSY_SDRAM_BSS;
+// Three times the SDK's: a pattern of 64 drum steps is about 5 KB, and the screen
+// asks for all four tracks' at once
+uint8_t memory[3 * rodeo::Host::kMemory] DSY_SDRAM_BSS;
 
 // The MIDI out, from the audio callback: single producer, single consumer
 struct Msg
@@ -64,12 +66,14 @@ void Pattern(rodeo::Host& h, uint8_t reply, int t, int n)
         const seq::Step& s = p.s[i];
         if(s.note == 0)
             w.Add("%s[0]", i ? "," : "");
-        else if(t == seq::kChords) // and its other two notes, then the three notes' velocities
-            w.Add("%s[%d,%d,%d,%d,%d,%d,%d,%d,%d]", i ? "," : "", s.note, s.vel, s.gate, s.flags, s.more[0],
-                  s.more[1], s.vels[0], s.vels[1], s.vels[2]);
-        else if(t == seq::kDrums) // and the eight lanes' velocities
+        else if(t == seq::kChords) // and its other two notes, the three notes' velocities, their gates
             w.Add("%s[%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]", i ? "," : "", s.note, s.vel, s.gate, s.flags,
-                  s.vels[0], s.vels[1], s.vels[2], s.vels[3], s.vels[4], s.vels[5], s.vels[6], s.vels[7]);
+                  s.more[0], s.more[1], s.vels[0], s.vels[1], s.vels[2], s.gates[0], s.gates[1], s.gates[2]);
+        else if(t == seq::kDrums) // and the eight lanes' velocities, then their gates
+            w.Add("%s[%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]", i ? "," : "", s.note, s.vel,
+                  s.gate, s.flags, s.vels[0], s.vels[1], s.vels[2], s.vels[3], s.vels[4], s.vels[5], s.vels[6],
+                  s.vels[7], s.gates[0], s.gates[1], s.gates[2], s.gates[3], s.gates[4], s.gates[5], s.gates[6],
+                  s.gates[7]);
         else
             w.Add("%s[%d,%d,%d,%d]", i ? "," : "", s.note, s.vel, s.gate, s.flags);
     }
@@ -114,6 +118,8 @@ struct App : rodeo::HostApp
         int mute = 0;
         for(int t = 0; t < seq::kTracks; t++)
             mute |= sq->Muted(t) << t;
+        w.Add(",\"from\":[%ld,%ld,%ld,%ld]", (long)sq->From(0), (long)sq->From(1), (long)sq->From(2),
+              (long)sq->From(3));
         w.Add(",\"mute\":%d,\"rev\":[%lu,%lu,%lu,%lu],\"kit\":\"", mute, (unsigned long)sq->Rev(0),
               (unsigned long)sq->Rev(1), (unsigned long)sq->Rev(2), (unsigned long)sq->Rev(3));
         int kit = params::Get(params::Id(seq::kDrums, params::kShape));
@@ -143,6 +149,10 @@ struct App : rodeo::HostApp
                     s.vel   = d[5];
                     s.gate  = d[6];
                     s.flags = d[7];
+                    // then, by track, what else the step holds; then the gate's
+                    // high 7 bits and each note's own gate, two 7-bit bytes, low first
+                    int at    = d[0] == seq::kChords ? 13 : d[0] == seq::kDrums ? 16 : 8;
+                    int notes = d[0] == seq::kChords ? seq::kChordMax : d[0] == seq::kDrums ? seq::kLanes : 0;
                     if(d[0] == seq::kChords && len >= 10) // its other two notes, then velocities
                     {
                         s.more[0] = d[8], s.more[1] = d[9];
@@ -150,8 +160,14 @@ struct App : rodeo::HostApp
                             s.vels[i] = d[10 + i];
                     }
                     if(d[0] == seq::kDrums) // the lanes' velocities
+                    {
                         for(int i = 0; i < seq::kLanes && 8 + i < (int)len; i++)
                             s.vels[i] = d[8 + i];
+                    }
+                    if(at < (int)len)
+                        s.gate = (uint16_t)(d[6] | (d[at] << 7));
+                    for(int i = 0; i < notes && at + 2 + 2 * i < (int)len; i++)
+                        s.gates[i] = (uint16_t)(d[at + 1 + 2 * i] | (d[at + 2 + 2 * i] << 7));
                     sq->SetStep(d[0], d[1], d[2], s);
                     Pattern(h, reply, d[0], d[1]);
                 }

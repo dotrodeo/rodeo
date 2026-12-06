@@ -264,11 +264,28 @@ Pot 1..4  the selected track's page     Pot 5..8  track 1..4 level
           (the four sliders on screen)
 
 Encoder bank 1: play                    Encoder bank 2: the step
-E1 turn  track          tap  play/stop  E5 turn  step (the cursor)    tap  step on/off
+E1 turn  track, then MAIN  tap play/stop E5 turn  step; held, nudge   tap  step on/off
 E2 turn  tempo; held, swing tap  record E6 turn  note; held, octave   tap  audition
-E3 turn  pattern (queued) tap mute      E7 turn  velocity             tap  accent
-E4 turn  page           held  save      E8 turn  gate                 tap  tie
+E3 turn  pattern (queued); held, length E7 turn  velocity             tap  accent
+         tap mute; hold 1 s clear       E8 turn  gate                 tap  tie
+E4 turn  page; held, view  hold 1 s save
 ```
+
+- **The Main page** (Derek, 2026-12-06): E1 turned past CHORDS. Its pages hold the
+  globals on the four sliders: PLAY (tempo, swing, meter, master) and SETUP (sync,
+  MIDI mirror, the send effect, its size). Saved songs and mixes go there next.
+- **Clear and nudge** (2026-12-06): E3 held a second clears the track's pattern, and
+  held again while it's still empty brings it back. E5 held and turned moves the
+  note at the roll's cursor (in the steps view, the step) a step; in the roll E6
+  held and turned moves it a semitone or a drum lane.
+- **Gates** go to four bars, and each chord note and drum lane has its own
+  (firmware/src/seq.h). **Patterns** go to four bars too (64 steps; Derek,
+  2026-12-06): one that comes in at a bar starts from its first step, and the
+  screen shows the bar the cursor is in.
+- **The meter** (4/4, 3/4, 2/4, 6/8, 5/8, 7/8) sets the bar: queued patterns start
+  on it, and changing it changes every pattern a bar long to the new bar.
+- **Everything survives a reboot:** the Rodeo autosaves to the card a couple of
+  seconds after the last edit (firmware/src/store.h).
 
 - **The pages' pots pick up:** when the track or page changes, a pot does nothing
   until it's moved, then jumps in from where it is (rodeo-demo's rule for presets).

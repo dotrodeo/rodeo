@@ -114,13 +114,66 @@ void SayStep(const seq::Sequencer& s, int t)
         char names[32] = "";
         for(int i = 0; i < n; i++)
             snprintf(names + strlen(names), sizeof names - strlen(names), "%s%s", i ? " " : "", NoteName(notes[i]));
-        snprintf(said, sizeof said, "step %d: %s, velocity %d, gate %d/8%s%s", cur.step + 1, names, st.vel,
-                 st.gate, st.flags & seq::kAccent ? ", accent" : "", st.flags & seq::kTie ? ", tie" : "");
+        char gate[24];
+        seq::GateName(st.gate, gate, sizeof gate);
+        snprintf(said, sizeof said, "step %d: %s, velocity %d, gate %s%s%s", cur.step + 1, names, st.vel,
+                 gate, st.flags & seq::kAccent ? ", accent" : "", st.flags & seq::kTie ? ", tie" : "");
     }
     else
-        snprintf(said, sizeof said, "step %d: %s, velocity %d, gate %d/8%s%s", cur.step + 1,
-                 NoteName(st.note), st.vel, st.gate, st.flags & seq::kAccent ? ", accent" : "",
+    {
+        char gate[24];
+        seq::GateName(st.gate, gate, sizeof gate);
+        snprintf(said, sizeof said, "step %d: %s, velocity %d, gate %s%s%s", cur.step + 1,
+                 NoteName(st.note), st.vel, gate, st.flags & seq::kAccent ? ", accent" : "",
                  st.flags & seq::kTie ? ", tie" : "");
+    }
+}
+
+const char* NudgeWhyNot(const seq::Sequencer& s, int t, int value, int to)
+{
+    static char why[48];
+    if(!s.NoteAt(t, s.PatternOf(t), cur.step, value, nullptr, nullptr))
+        return "no note at the cursor";
+    snprintf(why, sizeof why, "step %d has %d notes already", to + 1, seq::kChordMax);
+    return why;
+}
+
+// Clearing a pattern (E3 held), and taking it back (held again, on it still empty)
+struct
+{
+    seq::Pattern p;
+    int          track = -1, pattern = -1;
+} cleared;
+
+bool Empty(const seq::Pattern& p)
+{
+    for(const seq::Step& st : p.s)
+        if(st.note)
+            return false;
+    return true;
+}
+
+void ClearOrUndo(seq::Sequencer& s)
+{
+    int t = Track(), pat = s.PatternOf(t);
+    const seq::Pattern& p = s.Get(t, pat);
+    if(Empty(p))
+    {
+        if(cleared.track == t && cleared.pattern == pat)
+        {
+            s.Load(t, pat, cleared.p);
+            cleared.track = -1;
+            snprintf(said, sizeof said, "%s: pattern %d back", seq::TrackName(t), pat + 1);
+        }
+        else
+            snprintf(said, sizeof said, "%s: pattern %d is empty", seq::TrackName(t), pat + 1);
+        return;
+    }
+    cleared.p       = p;
+    cleared.track   = t;
+    cleared.pattern = pat;
+    s.Clear(t, pat);
+    snprintf(said, sizeof said, "%s: pattern %d cleared (hold again to undo)", seq::TrackName(t), pat + 1);
 }
 
 void Pot(int k, float x)
@@ -128,7 +181,8 @@ void Pot(int k, float x)
     int t = Track();
     if(k < 4)
     {
-        int id = params::PageParam(t, params::Get(params::kPage), k);
+        (void)t;
+        int id = params::SliderNow(k);
         if(id >= 0)
             SetParam(id, params::FromPot(id, x));
     }
@@ -144,18 +198,37 @@ void Turn(int e, int steps, bool held, seq::Sequencer& s)
     int t = Track();
     switch(e)
     {
-        case 0: // track
-            SetParam(params::kTrack, Wrap(t + steps, seq::kTracks));
+        case 0: // track, and past the last the Main page
+        {
+            int at = params::Get(params::kMain) ? seq::kTracks : t;
+            at     = Wrap(at + steps, seq::kTracks + 1);
+            if(at == seq::kTracks)
+            {
+                SetParam(params::kMain, 1);
+                snprintf(said, sizeof said, "main");
+                break;
+            }
+            params::Set(params::kMain, 0);
+            SetParam(params::kTrack, at);
             cur.step = Clamp(cur.step, 0, s.Get(Track(), s.PatternOf(Track())).len - 1);
             break;
+        }
         case 1: // tempo; held, swing
             if(held)
                 SetParam(params::kSwing, params::Get(params::kSwing) + 5 * steps);
             else
                 SetParam(params::kTempo, params::Get(params::kTempo) + steps);
             break;
-        case 2: // pattern, at the next bar
+        case 2: // pattern, at the next bar; held, its length
         {
+            if(held)
+            {
+                int len = Clamp(s.Get(t, s.PatternOf(t)).len + steps, 1, seq::kSteps);
+                s.SetLength(t, s.PatternOf(t), len);
+                cur.step = Clamp(cur.step, 0, len - 1);
+                snprintf(said, sizeof said, "%s: %d steps", seq::TrackName(t), len);
+                break;
+            }
             int now  = s.Queued(t) >= 0 ? s.Queued(t) : s.PatternOf(t);
             int next = Clamp(now + steps, 0, seq::kPatterns - 1);
             s.Select(t, next);
@@ -169,19 +242,29 @@ void Turn(int e, int steps, bool held, seq::Sequencer& s)
                 SetParam(params::kView, Wrap(params::Get(params::kView) + steps, 2));
                 break;
             }
-            SetParam(params::kPage, Wrap(params::Get(params::kPage) + steps, params::Pages(t)));
-            snprintf(said, sizeof said, "%s: %s", seq::TrackName(t),
-                     params::PageName(t, params::Get(params::kPage)));
+            SetParam(params::kPage, Wrap(params::Get(params::kPage) + steps, params::PagesNow()));
+            snprintf(said, sizeof said, "%s: %s", params::Get(params::kMain) ? "main" : seq::TrackName(t),
+                     params::PageNow());
             break;
-        case 4: // the cursor; held, the pattern's length
+        case 4: // the cursor; held, nudge: the note at the cursor (the roll) or the step, earlier or later
         {
             int len = s.Get(t, s.PatternOf(t)).len;
             if(held)
             {
-                len = Clamp(len + steps, 1, seq::kSteps);
-                s.SetLength(t, s.PatternOf(t), len);
-                cur.step = Clamp(cur.step, 0, len - 1);
-                snprintf(said, sizeof said, "%s: %d steps", seq::TrackName(t), len);
+                int pat = s.PatternOf(t);
+                if(Roll())
+                {
+                    int value = t == seq::kDrums ? cur.lane : cur.note[t], to = cur.step, tv = value;
+                    if(!s.Nudge(t, pat, cur.step, value, steps, 0, &to, &tv))
+                    {
+                        snprintf(said, sizeof said, "%s", NudgeWhyNot(s, t, value, to));
+                        break;
+                    }
+                    cur.step = to;
+                }
+                else
+                    cur.step = s.MoveStep(t, pat, cur.step, steps);
+                SayStep(s, t);
             }
             else
             {
@@ -194,11 +277,34 @@ void Turn(int e, int steps, bool held, seq::Sequencer& s)
         {
             if(t == seq::kDrums)
             {
-                cur.lane = Wrap(cur.lane + steps, seq::kLanes);
+                if(Roll() && held) // nudge: the hit to another lane
+                {
+                    int to = cur.step, tv = cur.lane;
+                    if(!s.Nudge(t, s.PatternOf(t), cur.step, cur.lane, 0, steps, &to, &tv))
+                    {
+                        snprintf(said, sizeof said, "no hit at the cursor");
+                        break;
+                    }
+                    cur.lane = tv;
+                }
+                else
+                    cur.lane = Wrap(cur.lane + steps, seq::kLanes);
                 SayStep(s, t);
                 break;
             }
             int d = steps * (held ? 12 : 1);
+            if(Roll() && held) // nudge: the note at the cursor up or down
+            {
+                int to = cur.step, tv = cur.note[t];
+                if(!s.Nudge(t, s.PatternOf(t), cur.step, cur.note[t], 0, steps, &to, &tv))
+                {
+                    snprintf(said, sizeof said, "no note at the cursor");
+                    break;
+                }
+                cur.note[t] = (uint8_t)tv;
+                SayStep(s, t);
+                break;
+            }
             if(Roll())
             {
                 cur.note[t] = (uint8_t)Clamp(cur.note[t] + d, 12, 120);
@@ -263,10 +369,32 @@ void Turn(int e, int steps, bool held, seq::Sequencer& s)
             SayStep(s, t);
             break;
         }
-        case 7: // gate
+        case 7: // gate: in the roll the cursor's note's; in the steps all of the step's
         {
             seq::Step st = StepAt(s, t);
-            st.gate      = (uint8_t)Clamp(st.gate + steps, 1, seq::kGateMax);
+            char      name[24];
+            if(Roll() && t != seq::kBass && t != seq::kLead) // a drum lane, or one note of a chord
+            {
+                int value = t == seq::kDrums ? cur.lane : cur.note[t], gate = 0;
+                if(!s.NoteAt(t, s.PatternOf(t), cur.step, value, nullptr, &gate))
+                {
+                    snprintf(said, sizeof said, "no note at the cursor");
+                    break;
+                }
+                gate = seq::GateNext(gate, steps);
+                s.SetNoteGate(t, s.PatternOf(t), cur.step, value, gate);
+                seq::GateName(gate, name, sizeof name);
+                if(t == seq::kDrums)
+                    snprintf(said, sizeof said, "step %d, lane %d: gate %s", cur.step + 1, value + 1, name);
+                else
+                    snprintf(said, sizeof said, "step %d, %s: gate %s", cur.step + 1, NoteName(value), name);
+                break;
+            }
+            // the whole step: each note's own gate moves with the step's
+            st.gate = (uint16_t)seq::GateNext(st.gate, steps);
+            for(uint16_t& g : st.gates)
+                if(g)
+                    g = (uint16_t)seq::GateNext(g, steps);
             PutStep(s, t, st);
             SayStep(s, t);
             break;
@@ -387,10 +515,12 @@ void Encoders(rodeo::SatChain& chain, seq::Sequencer& s, uint32_t now)
                 if(down)
                     n.turned = true;
             }
-            if(e == 3 && down && !n.turned && !n.long_done && now - n.down_at >= kLongMs)
+            if((e == 2 || e == 3) && down && !n.turned && !n.long_done && now - n.down_at >= kLongMs)
             {
-                n.long_done = true; // E4 held: save
-                if(hooks.save)
+                n.long_done = true;
+                if(e == 2) // E3 held: clear the track's pattern, or undo that
+                    ClearOrUndo(s);
+                else if(hooks.save) // E4 held: save
                     hooks.save();
             }
             if(!down && (n.was_down || presses > 0) && !n.turned && !n.long_done)
@@ -418,7 +548,7 @@ const char* Update(rodeo::SatChain& chain, seq::Sequencer& s, bool sounding)
         Find(chain);
 
     // The page's pots pick up from where they are when the page changes
-    int t = Track(), page = params::Get(params::kPage);
+    int t = params::Get(params::kMain) ? seq::kTracks : Track(), page = params::Get(params::kPage);
     if(t != shown_track || page != shown_page)
     {
         shown_track = t;
@@ -454,8 +584,10 @@ const char* Update(rodeo::SatChain& chain, seq::Sequencer& s, bool sounding)
     if(enc_bank[0] >= 0)
     {
         int  step = s.GlobalStep();
-        bool beat = s.Playing() && step >= 0 && step % 4 == 0;
-        chain.SetLed(enc_bank[0], !s.Playing() ? 60 : beat ? 255 : 25, SAT_LED_STEADY);
+        int  meter = params::Get(params::kMeter);
+        int  in_bar = step >= 0 ? step % seq::MeterBar(meter) : -1;
+        bool beat   = s.Playing() && in_bar >= 0 && in_bar % seq::MeterBeat(meter) == 0;
+        chain.SetLed(enc_bank[0], !s.Playing() ? 60 : in_bar == 0 ? 255 : beat ? 140 : 25, SAT_LED_STEADY);
     }
     if(enc_bank[1] >= 0)
         chain.SetLed(enc_bank[1], cur.rec ? 255 : 25, cur.rec && !s.Playing() ? SAT_LED_SLOW_BLINK

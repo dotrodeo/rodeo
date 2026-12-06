@@ -64,7 +64,20 @@ enum : uint8_t
     kSync   = kGlobal + 7, // 0 the internal tempo, 1 MIDI clock
     kMirror = kGlobal + 8, // 1: the sequencer's notes and clock go out of the TRS jack too
     kView   = kGlobal + 9, // the screen's sequencer: 0 steps, 1 a piano roll of the selected track
+    kMeter  = kGlobal + 10, // the time signature (seq::Meter)
+    kMain   = kGlobal + 11, // 1: the panel and the screen are on the Main page, not a track's
+    kHdmi   = kGlobal + 12, // 1: the screen plays the Rodeo's sound out of HDMI too (its audio.h)
 };
+
+/** Where the panel and the screen are, not part of the song: not saved, and not
+ *  an edit for the autosave. */
+inline bool Navigation(int id)
+{
+    return id == kTrack || id == kPage || id == kView || id == kMain;
+}
+
+/** Counts up whenever a parameter that's part of the song changes. */
+uint32_t Rev();
 
 inline int Id(int track, int offset)
 {
@@ -114,10 +127,22 @@ const LfoSettings& Lfo(int track);
 /** Track t's effect, as the audio callback reads it. */
 const insert::Settings& Insert(int track);
 
-// The pages: the four sliders on the screen, and the pots of the first pot bank
+// The pages: the four sliders on the screen, and the pots of the first pot bank.
+// On the Main page (`main` 1) they're the globals' instead of the track's:
+//
+//   PLAY   tempo, swing, meter, master
+//   SETUP  sync, mirror, the send effect, HDMI audio (the send's size is on
+//          each track's MIX page)
 
-/** How many pages track t has (4 or 5: the last two the LFO and the effect). */
+/** How many pages track t has (5 or 6: the LFO, the effect and the mix last). */
 int Pages(int track);
+constexpr int kMainPages = 2;
+/** The pages there are now: the Main page's, or the selected track's. */
+int PagesNow();
+/** The name of the page now ("FILTER", "MAIN"). */
+const char* PageNow();
+/** The id of the page-now's slider k (0..3), or -1. */
+int SliderNow(int k);
 /** The page's name, upper case: "FILTER". */
 const char* PageName(int track, int page);
 /** The id of the page's slider k (0..3). */

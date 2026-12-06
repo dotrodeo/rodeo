@@ -56,6 +56,9 @@ CpuLoadMeter        cpu;
 float               sample_rate = 48000.f;
 
 seq::Sequencer sequencer;
+// The patterns: 64 KB, too much for the DTCM where statics live. Raw bytes, so
+// nothing writes them before the SDRAM is up; Sequencer::Init() clears them.
+alignas(seq::Pattern) uint8_t pattern_bytes[seq::kTracks * seq::kPatterns * sizeof(seq::Pattern)] DSY_SDRAM_BSS;
 
 volatile uint32_t ext_pulses = 0; // MIDI clock pulses: the main loop counts them
 uint32_t          ext_taken  = 0; // and the callback takes them
@@ -153,6 +156,27 @@ void Save()
     Say(ok ? "saved to slot 1" : "save failed: is there a card?");
 }
 
+// The time signature: the sequencer's bar. Changed by hand, the patterns a bar
+// long change with it; loaded from the card, they're as they were saved.
+void Meter()
+{
+    static int      meter = -1;
+    static uint32_t loads = 0;
+    int             m     = params::Get(params::kMeter);
+    if(store::Loads() != loads || meter < 0)
+        loads = store::Loads();
+    else if(m != meter)
+    {
+        int from = seq::MeterBar(meter), to = seq::MeterBar(m);
+        for(int t = 0; t < seq::kTracks; t++)
+            for(int k = 0; k < seq::kPatterns; k++)
+                if(sequencer.Get(t, k).len == from)
+                    sequencer.SetLength(t, k, to);
+    }
+    meter         = m;
+    sequencer.bar = seq::MeterBar(m);
+}
+
 //------------- MIDI, from USB and the TRS jack alike -------------//
 
 void Midi(uint8_t status, uint8_t d1, uint8_t d2)
@@ -202,7 +226,7 @@ void Midi(uint8_t status, uint8_t d1, uint8_t d2)
                 sound::AllOff();
             else if(d1 >= 20 && d1 <= 23) // the page's four sliders
             {
-                int id = params::PageParam(t, params::Get(params::kPage), d1 - 20);
+                int id = params::SliderNow(d1 - 20);
                 if(id >= 0)
                 {
                     params::Set(id, params::FromPot(id, d2 / 127.f));
@@ -284,7 +308,7 @@ void PrintState()
              sequencer.PatternOf(0) + 1, sequencer.PatternOf(1) + 1, sequencer.PatternOf(2) + 1,
              sequencer.PatternOf(3) + 1, panel::GetCursor().rec ? "on" : "off",
              seq::TrackName(params::Get(params::kTrack)),
-             params::PageName(params::Get(params::kTrack), params::Get(params::kPage)),
+             params::PageNow(),
              panel::GetCursor().step + 1, s.sounds > kit ? samples::GetSound(kit).name : "none",
              active, (int)(cpu.GetAvgCpuLoad() * 100.f), (int)(cpu.GetMaxCpuLoad() * 100.f),
              (unsigned long)synth::recoveries,
@@ -343,9 +367,9 @@ int main(void)
     cpu.Init(sample_rate, kBlock);
     sound::prof.Init(System::GetTick, System::GetTickFreq(), sample_rate, kBlock);
 
-    sequencer.Init(sound::SeqOutput());
+    sequencer.Init(sound::SeqOutput(), reinterpret_cast<seq::Pattern (*)[seq::kPatterns]>(pattern_bytes));
     samples::Mount(); // lists the kits; Step() loads them
-    if(!store::Load(1, sequencer))
+    if(!store::LoadCurrent(sequencer)) // what was playing when the power went
         starter::Load(sequencer);
     remote::Init(Say, sequencer, chain);
     panel::Init({sound::KeyOn, sound::KeyOff, Save});
@@ -378,9 +402,11 @@ int main(void)
         sequencer.bpm   = (float)params::Get(params::kTempo);
         sequencer.swing = params::Get(params::kSwing) * 0.01f;
         sequencer.chord = params::Get(params::Id(seq::kChords, params::kChord));
+        Meter();
 
         Say(panel::Update(chain, sequencer, sound::Active() > 0));
         samples::Step();
+        Say(store::Autosave(sequencer, System::GetNow()));
 
         uint32_t now = System::GetNow();
         if(now - blink >= (tud_mounted() ? 250u : 500u))

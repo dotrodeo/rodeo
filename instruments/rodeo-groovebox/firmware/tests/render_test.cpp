@@ -5,7 +5,8 @@
 //
 // Checks: the mix stays finite and out of the soft clip but for rare peaks; each
 // track sounds on its own; a note goes out as MIDI for every note played; random
-// settings never produce NaN.
+// settings never produce NaN; what the card saves (store_text.cpp) reads back
+// the same.
 //
 //   make test
 #include <math.h>
@@ -19,6 +20,7 @@
 #include "insert.h"
 #include "sound.h"
 #include "starter.h"
+#include "store.h"
 #include "synth.h"
 
 // ---- stand-ins for what the board has --------------------------------------------
@@ -152,6 +154,74 @@ Result Render(float seconds, int solo = -1)
     r.clipped = (double)over / (n ? n : 1);
     return r;
 }
+
+// The saved text: every parameter, pattern, note gate, the patterns playing and
+// the mutes, out and back in the same
+void TestStore()
+{
+    static seq::Sequencer a, b;
+    a.Init(nullptr);
+    starter::Load(a);
+    seq::Step c;
+    c.note = 60, c.more[0] = 64, c.more[1] = 67, c.gate = seq::kGateMax, c.gates[2] = 40, c.vels[1] = 30;
+    a.SetStep(seq::kChords, 3, 5, c);
+    seq::Step d;
+    d.note = 0b10000001, d.gate = 3, d.gates[7] = 200;
+    a.SetLength(seq::kDrums, 2, seq::kSteps); // four bars, a hit in the last
+    a.SetStep(seq::kDrums, 2, 15, d);
+    a.SetStep(seq::kDrums, 2, 62, d);
+    for(int t = 0; t < seq::kTracks; t++) // and every pattern four bars, full: the most there is
+        for(int k = 4; k < seq::kPatterns; k++)
+        {
+            a.SetLength(t, k, seq::kSteps);
+            for(int i = 0; i < seq::kSteps; i++)
+            {
+                seq::Step f;
+                f.note = t == seq::kDrums ? 255 : 100, f.vel = 127, f.gate = seq::kGateMax;
+                f.more[0] = f.more[1] = 101;
+                for(int l = 0; l < seq::kLanes; l++)
+                    f.vels[l] = 127, f.gates[l] = seq::kGateMax;
+                a.SetStep(t, k, i, f);
+            }
+        }
+    a.SetLength(seq::kBass, 1, 12);
+    a.Select(seq::kLead, 4);
+    a.SetMute(seq::kChords, true);
+    params::Set(params::kMeter, seq::k78);
+    params::Set(params::Id(seq::kBass, params::kCutoff), 123);
+    params::Set(params::kMain, 1);
+    static char text[96 * 1024];
+    size_t n = store::Format(text, sizeof text, a);
+    Check(n > 0 && n < sizeof text, "store: the text fits");
+    Check(!strstr(text, "\nmain ") && !strstr(text, "\ntrack "), "store: where the panel is isn't saved");
+    params::Set(params::kMeter, seq::k44);
+    params::Set(params::Id(seq::kBass, params::kCutoff), 900);
+    b.Init(nullptr);
+    store::Parse(text, b);
+    bool same = true;
+    for(int t = 0; t < seq::kTracks; t++)
+        for(int k = 0; k < seq::kPatterns; k++)
+        {
+            const seq::Pattern &x = a.Get(t, k), &y = b.Get(t, k);
+            same = same && x.len == y.len;
+            for(int i = 0; i < seq::kSteps; i++)
+            {
+                const seq::Step &u = x.s[i], &v = y.s[i];
+                if(u.note == 0 && v.note == 0)
+                    continue;
+                same = same && u.note == v.note && u.vel == v.vel && u.gate == v.gate && u.flags == v.flags
+                       && !memcmp(u.more, v.more, sizeof u.more) && !memcmp(u.vels, v.vels, sizeof u.vels)
+                       && !memcmp(u.gates, v.gates, sizeof u.gates);
+            }
+        }
+    Check(same, "store: every pattern and step back the same, gates too");
+    Check(b.PatternOf(seq::kLead) == 4 && b.Muted(seq::kChords) && !b.Muted(seq::kBass),
+          "store: the patterns playing and the mutes back");
+    Check(params::Get(params::kMeter) == seq::k78 && params::Get(params::Id(seq::kBass, params::kCutoff)) == 123,
+          "store: the parameters back, the meter too");
+    params::Set(params::kMain, 0);
+    params::Set(params::kMeter, seq::k44);
+}
 } // namespace
 
 int main()
@@ -160,6 +230,8 @@ int main()
     params::Init();
     sound::Init(kRate);
     S.Init(sound::SeqOutput());
+    TestStore();
+    params::Reset();
     starter::Load(S);
 
     Result all = Render(16.f); // eight bars

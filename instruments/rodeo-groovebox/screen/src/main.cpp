@@ -16,8 +16,9 @@
 //   SPLASH_SHOT=splash.png        render the splash (the boot splash's picture) and quit
 //   NOAUDIO=1                     don't capture the Rodeo's sound (audio.h)
 //   HDMI_AUDIO=1                  play the Rodeo's sound out of HDMI too (audio.h; H flips it)
+//   VIEW=1, MAIN=n                the demo in the roll; on the Main page, in meter n
 //
-// Keys: space plays and stops, 1-4 select a track, Tab the next page, R record,
+// Keys: space plays and stops, 1-4 select a track, 5 the Main page, Tab the next page, R record,
 // V the piano roll
 // (with a Rodeo they go to it), H the Rodeo's sound on HDMI, Esc quits.
 #include <algorithm>
@@ -58,7 +59,8 @@
 
 namespace
 {
-constexpr int   W = 1280, H = 720, STEPS = 16;
+constexpr int   W = 1280, H = 720, STEPS = 16; // steps shown: a bar
+constexpr int   MAXSTEPS = 64;                 // a pattern's most: four bars
 constexpr float PI2 = 6.283185307f;
 
 // ------------------------------------------------------------------ palette
@@ -406,14 +408,15 @@ void Poly(float cx, float cy, float r, int n, float a, Color c, float width)
 
 struct Step
 {
-    int note = 0, vel = 100, gate = 4, flags = 0;
+    int note = 0, vel = 100, gate = 4, flags = 0; // gate in eighths of a step, to four bars
     int more[2] = {0, 0}; // the chord track's other notes
     int vels[8] = {};     // a drum lane's or a chord note's own velocity, 0 to follow vel
+    int gates[8] = {};    // and its own gate, 0 to follow gate
 };
 struct Pattern
 {
     int  len = 16;
-    Step s[STEPS];
+    Step s[MAXSTEPS];
 };
 struct Item
 {
@@ -426,8 +429,12 @@ struct Model
     bool    live = false, playing = true, rec = false;
     int     bpm = 120, track = 1, page = 0;
     int     pat[4] = {}, next[4] = {-1, -1, -1, -1};
+    int     from[4] = {}; // the step since Start each track's pattern started on (link.h)
     int     mute = 0, cursor = -1, lane = 0, step = -1;
     int     view = 0, chord = 1; // the sequencer: 0 steps, 1 the piano roll; the chord track's shape
+    bool    main = false;        // the Main page is up, not the track's
+    int     meter = 0;           // the time signature, as firmware/src/seq.h's Meter
+    int     hdmi  = -1;          // the Rodeo's `hdmi` setting: sound out of HDMI too; -1 none (audio.h's own)
     int     pitch = 60;          // the panel's cursor row in the roll
     float   levels[4] = {0.8f, 0.8f, 0.8f, 0.8f}; // pot bank 2, 0..1 (link.h)
     float   master    = 0.8f;                     // the master volume, 0..1 (0.8 about unity)
@@ -444,7 +451,26 @@ struct Model
 } model;
 
 float energy[4];
-float flash[4][STEPS];
+float flash[4][MAXSTEPS];
+
+// The step track t's pattern is on, or -1
+int Here(int t)
+{
+    if(model.step < 0)
+        return -1;
+    int len = std::max(1, model.steps[t].len), k = model.step - model.from[t];
+    return ((k % len) + len) % len;
+}
+
+// The first of the 16 steps showing: the bar the cursor is in (or, with no
+// cursor, the one playing on the selected track)
+int Window()
+{
+    int t = model.track, len = model.steps[t].len;
+    int at = model.live && model.cursor >= 0 ? model.cursor : std::max(0, Here(t));
+    at     = std::min(at, std::max(0, len - 1));
+    return at / STEPS * STEPS;
+}
 
 const char* kDrumPages[5][5]  = {{"KIT", "KIT", "TUNE", "DECAY", "LEVEL"}, {"FILTER", "CUTOFF", "RES", "DRIVE", "SEND"},
                                  {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"}, {"FX", "TYPE", "TIME", "FEEDBK", "MIX"},
@@ -456,6 +482,28 @@ const char* kSynthPages[6][5] = {{"ENVELOPE", "ATTACK", "DECAY", "SUSTAIN", "REL
                                  {"FX", "TYPE", "TIME", "FEEDBK", "MIX"},
                                  {"MIX", "LEVEL", "PAN", "SEND", "SIZE"}};
 int Pages(int t) { return t == 0 ? 5 : 6; }
+
+// The time signature (firmware/src/seq.h): the bar and the beat, in steps
+const char* kMeterNames[6] = {"4/4", "3/4", "2/4", "6/8", "5/8", "7/8"};
+int MeterBar() { static const int b[6] = {16, 12, 8, 12, 10, 14}; return model.meter >= 0 && model.meter < 6 ? b[model.meter] : 16; }
+int MeterBeat() { static const int b[6] = {4, 4, 4, 6, 2, 2}; return model.meter >= 0 && model.meter < 6 ? b[model.meter] : 4; }
+
+// A gate, as seq.cpp's GateName() but short: "3/8", "1.5 ST", "3 BEATS", "2 BARS"
+std::string GateText(int g)
+{
+    char buf[24];
+    if(g < 8)
+        snprintf(buf, sizeof buf, "%d/8", g);
+    else if(g % 128 == 0)
+        snprintf(buf, sizeof buf, "%d BAR%s", g / 128, g == 128 ? "" : "S");
+    else if(g % 32 == 0)
+        snprintf(buf, sizeof buf, "%d BEAT%s", g / 32, g == 32 ? "" : "S");
+    else if(g % 4 == 0)
+        snprintf(buf, sizeof buf, g % 8 ? "%d.5 ST" : "%d ST", g / 8);
+    else
+        snprintf(buf, sizeof buf, "%d+%d/8", g / 8, g % 8);
+    return buf;
+}
 const char* const* PageNames(int t, int page) { return t == 0 ? kDrumPages[page] : kSynthPages[page]; }
 
 // ------------------------------------------------------------------ the world
@@ -522,8 +570,8 @@ void Hit(int t, int note, float vel)
     if(g < 0.02f)
         return;
     energy[t] = fminf(1.3f, energy[t] + g * (0.45f + 0.6f * vel));
-    if(model.step >= 0)
-        flash[t][model.step % model.steps[t].len] = fmaxf(flash[t][model.step % model.steps[t].len], g);
+    if(int h = Here(t); h >= 0)
+        flash[t][h] = fmaxf(flash[t][h], g);
     if(t == 0)
     {
         int lane = note - 36;
@@ -661,7 +709,8 @@ struct Demo
     {
         for(int k = 0; k < 4; k++)
             vals[k] += (targets[k] - vals[k]) * fminf(1.f, dt * 3);
-        const char* const* names = PageNames(model.track, model.page);
+        static const char* const kMain[5] = {"PLAY", "TEMPO", "SWING", "METER", "MASTER"};
+        const char* const* names = model.main ? kMain : PageNames(model.track, model.page);
         model.page_title         = names[0];
         for(int k = 0; k < 4; k++)
         {
@@ -888,12 +937,16 @@ void DrawTop()
         char s[2] = {letters[k], 0};
         Text(s, px + 1, 57, 16, on ? Col(t) : DIM, 1);
     }
-    int beat = model.step >= 0 ? (model.step % 16) / 4 : -1;
-    for(int b = 0; b < 4; b++)
+    // the bar's beats, as the meter has them, and the meter
+    int   beats = (MeterBar() + MeterBeat() - 1) / MeterBeat();
+    int   beat  = model.step >= 0 ? (model.step % MeterBar()) / MeterBeat() : -1;
+    float pitch = std::min(18.f, 72.f / beats);
+    for(int b = 0; b < beats; b++)
     {
         bool on = model.playing && beat == b;
-        Fill(x + 410 + b * 18, on ? 40 : 46, 10, on ? 18 : 8, on ? INK : FAINT);
+        Fill(x + 410 + b * pitch, on ? 40 : 46, pitch * 0.55f, on ? 18 : 8, on ? INK : FAINT);
     }
+    Text(kMeterNames[model.meter >= 0 && model.meter < 6 ? model.meter : 0], x + 88, 38, 11, DIM, 0, 1);
     if(model.rec)
     {
         Disc(x + 506, 50, 7, INK);
@@ -905,14 +958,19 @@ void DrawTop()
 // ------------------------------------------------------------------ the sequencer
 
 const float SEQ_X = 40, SEQ_Y = 488, ROW_H = 50, STEP_X = 160, STEP_W = 36, GAP = 7;
-float StepX(int i) { return STEP_X + i * (STEP_W + GAP) + (i / 4) * 10; }
+// The steps grouped by the meter's beat, a little apart
+float StepX(int i) { int b = MeterBeat(); return STEP_X + i * (STEP_W + GAP) + (i / b) * 10.f * b / 4; }
 
 void DrawRoll(float dt);
 
 void DrawSequencer(float dt)
 {
+    for(auto& track : flash)
+        for(float& f : track)
+            f *= powf(0.03f, dt);
     if(model.view == 1)
         return DrawRoll(dt);
+    int w0 = Window();
     for(int t = 0; t < 4; t++)
     {
         float y = SEQ_Y + t * ROW_H;
@@ -922,16 +980,19 @@ void DrawSequencer(float dt)
         if(sel)
             Fill(SEQ_X, y + 34, 22, 2, Col(t));
         Fill(SEQ_X + 100, y + 18, 3, 12 * fminf(1, energy[t]) + 1, Tint(t, 0.8f));
-        int here = model.step >= 0 ? model.step % p.len : -1;
+        int here = Here(t) - w0;
+        if(p.len > STEPS) // which of its bars is showing
+            Text(("BAR " + std::to_string(w0 / STEPS + 1) + "/" + std::to_string((p.len + STEPS - 1) / STEPS)).c_str(),
+                 SEQ_X, y + 46, 9, w0 < p.len ? DIM : FAINT, 0, 1);
         for(int i = 0; i < STEPS; i++)
         {
-            const Step& st = p.s[i];
-            bool  on = st.note > 0 && i < p.len;
-            float f = flash[t][i], size = STEP_W - 6 + 6 * f;
+            const Step& st = p.s[w0 + i];
+            bool  on = st.note > 0 && w0 + i < p.len;
+            float f = flash[t][w0 + i], size = STEP_W - 6 + 6 * f;
             float cx = StepX(i) + STEP_W / 2, cy = y + 22;
             float bx = cx - size / 2, by = cy - size / 2 + 4, bw = size, bh = size - 8;
             float a = muted ? 0.35f : 1.f;
-            if(i >= p.len)
+            if(w0 + i >= p.len)
                 RectLines(bx, by, bw, bh, Tint(t, 0.06f), 1);
             else if(on)
             {
@@ -949,9 +1010,8 @@ void DrawSequencer(float dt)
             }
             else
                 RectLines(bx, by, bw, bh, model.playing && i == here ? Tint(t, 0.6f) : Tint(t, 0.18f), 1.5f);
-            flash[t][i] *= powf(0.03f, dt);
         }
-        if(model.playing && here >= 0)
+        if(model.playing && here >= 0 && here < STEPS)
             Fill(StepX(here) + 4, y + 42, STEP_W - 8, 2, Tint(t, 0.9f));
         if(muted)
             Fill(SEQ_X, y + 22, 72, 1.5f, DIM);
@@ -960,7 +1020,7 @@ void DrawSequencer(float dt)
     if(model.live && model.cursor >= 0)
     {
         float y = SEQ_Y + model.track * ROW_H;
-        RectLines(StepX(model.cursor) - 3, y + 2, STEP_W + 6, 38, INK, 1.5f);
+        RectLines(StepX(model.cursor - w0) - 3, y + 2, STEP_W + 6, 38, INK, 1.5f);
         if(model.track == 0)
             Text(("LANE " + std::to_string(model.lane + 1)).c_str(), SEQ_X + 100, y + 46, 10, DIM, 2, 1);
     }
@@ -988,6 +1048,21 @@ int NoteVel(int t, const Step& st, int n)
                 return st.vels[k] ? st.vels[k] : st.vel;
     }
     return st.vel;
+}
+
+// A note's own gate, as NoteVel's
+int NoteGate(int t, const Step& st, int n)
+{
+    if(t == 0 && n >= 0 && n < 8)
+        return st.gates[n] ? st.gates[n] : st.gate;
+    if(t == 3)
+    {
+        const int slots[3] = {st.note, st.more[0], st.more[1]};
+        for(int k = 0; k < 3; k++)
+            if(slots[k] && slots[k] == n)
+                return st.gates[k] ? st.gates[k] : st.gate;
+    }
+    return st.gate;
 }
 
 int NotesOf(int t, const Step& st, int* out)
@@ -1020,14 +1095,14 @@ void DrawRoll(float dt)
     const Pattern& p = model.steps[t];
     Color col = Col(t);
     float x0 = StepX(0), x1 = StepX(15) + STEP_W, top = ROLL_Y, bot = ROLL_Y + ROLL_H;
-    int   here = model.step >= 0 ? model.step % p.len : -1;
+    int   w0 = Window(), here = Here(t) - w0; // the bar showing, and the playhead in it
     int   buf[8];
 
     int lo = 0, hi = 7;
     if(t != 0)
     {
         lo = 127, hi = 0;
-        for(int i = 0; i < p.len; i++)
+        for(int i = w0; i < std::min(p.len, w0 + STEPS); i++) // the bar showing's
         {
             int n = NotesOf(t, p.s[i], buf);
             for(int k = 0; k < n; k++)
@@ -1072,43 +1147,64 @@ void DrawRoll(float dt)
                  (t == 0 && n == model.lane && model.live) ? INK : c ? DIM : FAINT, 2, 1);
         }
     }
-    for(int i = 0; i <= 16; i += 4)
-        Fill(i < 16 ? StepX(i) - 5 : x1 + 4, top, 1, ROLL_H, FAINT);
-    if(p.len < 16)
-        Fill(StepX(p.len) - 4, top, x1 - StepX(p.len) + 8, ROLL_H, Color{0, 0, 0, 176});
+    for(int i = 0; i <= 16; i += MeterBeat()) // the beats, and brighter the bar
+        Fill(i < 16 ? StepX(i) - 5 : x1 + 4, top, 1, ROLL_H, i % MeterBar() == 0 && i < 16 ? DIM : FAINT);
+    if(MeterBar() < 16)
+        Fill(StepX(MeterBar()) - 5, top, 1, ROLL_H, DIM);
+    if(p.len - w0 < 16)
+        Fill(StepX(p.len - w0) - 4, top, x1 - StepX(p.len - w0) + 8, ROLL_H, Color{0, 0, 0, 176});
+    if(p.len > STEPS)
+        Text(("BAR " + std::to_string(w0 / STEPS + 1) + "/" + std::to_string((p.len + STEPS - 1) / STEPS)).c_str(),
+             SEQ_X, top + 58, 10, DIM, 0, 2);
 
     float cur_x = 0, cur_y = 0;
     bool  cursor = model.live && model.cursor >= 0;
     if(cursor) // its row and column faint (its cell is outlined over the notes)
     {
-        cur_y = rowY(t == 0 ? model.lane : model.pitch), cur_x = StepX(model.cursor);
+        cur_y = rowY(t == 0 ? model.lane : model.pitch), cur_x = StepX(model.cursor - w0);
         Fill(x0, cur_y, x1 - x0, rh, Color{255, 255, 255, 13});
         Fill(cur_x - 3, top, STEP_W + 6, ROLL_H, Color{255, 255, 255, 13});
     }
-    if(model.playing && here >= 0)
+    if(model.playing && here >= 0 && here < STEPS)
         Fill(StepX(here) + STEP_W / 2 - 1, top, 2, ROLL_H, Tint(t, 0.35f));
 
-    for(int i = 0; i < p.len; i++)
+    // Every note sounding in the bar showing: those starting in it, and those
+    // from earlier bars still held into it
+    for(int i = 0; i < std::min(p.len, w0 + STEPS); i++)
     {
         const Step& st = p.s[i];
         float f = flash[t][i];
-        bool  tie = (st.flags & 2) && t != 0;
-        float w   = t == 0 ? STEP_W : std::max(6.f, st.gate / 8.f * STEP_PITCH - GAP);
-        if(tie)
-            w = std::max(w, STEP_PITCH + 2);
-        int n = NotesOf(t, st, buf);
+        bool tie = (st.flags & 2) && t != 0;
+        int  n   = NotesOf(t, st, buf);
         for(int k = 0; k < n; k++)
         {
             if(buf[k] < lo || buf[k] > hi)
                 continue;
-            float x = StepX(i), y = rowY(buf[k]) + 1.5f, h = std::max(3.f, rh - 3);
+            // each note as long as its own gate, to the roll's end (an arrow if longer)
+            float y = rowY(buf[k]) + 1.5f, h = std::max(3.f, rh - 3);
+            float w = std::max(6.f, NoteGate(t, st, buf[k]) / 8.f * STEP_PITCH - GAP);
+            if(tie)
+                w = std::max(w, STEP_PITCH + 2);
+            float x = i >= w0 ? StepX(i - w0) : x0 + (i - w0) * STEP_PITCH; // from before: off the left
+            if(x + w <= x0)
+                continue;
+            if(x < x0) // held in from an earlier bar
+                w -= x0 - x, x = x0;
+            bool more = x + w > x1 + 4;
+            if(more)
+                w = x1 + 4 - x;
             float nv = NoteVel(t, st, buf[k]) / 127.f;
             Fill(x, y, w, h, Tint(t, 0.1f + 0.8f * nv + 0.4f * f));
             RectLines(x, y, w, h, col, 1.5f);
-            if(st.flags & 1)
+            if(more) // it goes on past the bar
+            {
+                Begin();
+                To(x + w + 3, y + 1), To(x + w + 3 + h / 2, y + h / 2), To(x + w + 3, y + h - 1);
+                Stroke(col, 1.5f);
+            }
+            if(st.flags & 1 && i >= w0)
                 Fill(x, y - 3, 6, 2, INK);
         }
-        flash[t][i] *= powf(0.03f, dt);
     }
 
     if(cursor)
@@ -1129,16 +1225,16 @@ void DrawRoll(float dt)
         float y = bot + 10 + k++ * STRIP;
         const Pattern& q = model.steps[o];
         bool muted = model.mute & (1 << o);
-        int  h2 = model.step >= 0 ? model.step % q.len : -1;
+        int  h2 = Here(o) - w0;
         Text(kTrackName[o], SEQ_X, y + 10, 10, muted ? FAINT : DIM, 0, 2);
         for(int i = 0; i < 16; i++)
         {
-            bool on = i < q.len && q.s[i].note > 0;
+            int  j  = w0 + i;
+            bool on = j < q.len && q.s[j].note > 0;
             Fill(StepX(i), y + 3, STEP_W, 6,
-                 !on ? Tint(o, i < q.len ? 0.08f : 0.03f) : Tint(o, (muted ? 0.3f : 0.75f) + 0.25f * flash[o][i]));
+                 !on ? Tint(o, j < q.len ? 0.08f : 0.03f) : Tint(o, (muted ? 0.3f : 0.75f) + 0.25f * flash[o][j]));
             if(model.playing && i == h2)
                 Fill(StepX(i), y + 10, STEP_W, 1.5f, INK);
-            flash[o][i] *= powf(0.03f, dt);
         }
     }
 }
@@ -1403,10 +1499,23 @@ int CursorVel(int t, const Step& st)
     return st.vel;
 }
 
+// And the gate: in the roll, the note under the cursor's
+int CursorGate(int t, const Step& st)
+{
+    if(model.view == 1 && model.live && (t == 0 || t == 3))
+    {
+        int n = t == 0 ? model.lane : model.pitch, buf[8], k = NotesOf(t, st, buf);
+        for(int i = 0; i < k; i++)
+            if(buf[i] == n)
+                return NoteGate(t, st, n);
+    }
+    return st.gate;
+}
+
 void DrawStep(float x, float y, int t)
 {
     const Pattern& p = model.steps[t];
-    int  i  = model.live && model.cursor >= 0 ? model.cursor : model.step >= 0 ? model.step % p.len : 0;
+    int  i  = model.live && model.cursor >= 0 ? model.cursor : std::max(0, Here(t));
     const Step& st = p.s[i];
     bool on = st.note > 0;
     Text(("STEP " + std::to_string(i + 1)).c_str(), x, y - 26, 11, DIM, 0, 2);
@@ -1425,7 +1534,7 @@ void DrawStep(float x, float y, int t)
     const std::string cells[4][2] = {
         {notes, t == 0 ? "LANES" : t == 3 ? "NOTES" : "NOTE"},
         {on ? std::to_string(CursorVel(t, st)) : "-", "VEL"},
-        {on ? std::to_string(st.gate) + "/8" : "-", "GATE"},
+        {on ? GateText(CursorGate(t, st)) : "-", "GATE"},
         {on && !flags.empty() ? flags : "-", "FLAGS"},
     };
     for(int k = 0; k < 4; k++)
@@ -1456,13 +1565,38 @@ void DrawMixer(float x, float y)
     }
 }
 
+// The Main page's picture: a bar of the meter, a cell a step grouped by its
+// beats, the playhead lighting them; under it, the tempo
+void DrawBar(float x, float y, float w, float h)
+{
+    int   bar = MeterBar(), beat = MeterBeat();
+    int   here = model.playing && model.step >= 0 ? model.step % bar : -1;
+    int   groups = (bar + beat - 1) / beat;
+    float gap = 10, cw = (w - gap * (groups - 1)) / bar;
+    for(int i = 0; i < bar; i++)
+    {
+        float cx = x + i * cw + (i / beat) * gap, top = y + 24, ch = h - 64;
+        bool  downbeat = i % beat == 0, on = i == here;
+        float a = on ? 1.f : downbeat ? 0.45f : 0.18f;
+        Fill(cx + 2, top + (downbeat ? 0 : ch * 0.35f), cw - 4, downbeat ? ch : ch * 0.65f, Hex(0xe9e6f2, a));
+    }
+    char s[48];
+    snprintf(s, sizeof s, "%s   %d BPM", kMeterNames[model.meter >= 0 && model.meter < 6 ? model.meter : 0], model.bpm);
+    Text(s, x, y + h - 8, 14, DIM, 0, 2);
+}
+
 void DrawPage(float dt)
 {
     float x = 900, y = 96, w = 340;
     int   t = model.track;
-    Text(kTrackName[t], x, y + 34, 40, Col(t), 0, 4);
+    bool  main = model.main;
+    Color c = main ? INK : Col(t), c2 = main ? Hex(0xe9e6f2, 0.45f) : Tint(t, 0.45f);
+    Text(main ? "MAIN" : kTrackName[t], x, y + 34, 40, c, 0, 4);
     Text(model.page_title.c_str(), x + w, y + 32, 20, INK, 2, 3);
-    DrawGraph(x, y + 60, w, 130, t);
+    if(main)
+        DrawBar(x, y + 60, w, 130);
+    else
+        DrawGraph(x, y + 60, w, 130, t);
     for(int k = 0; k < 4; k++)
     {
         const Item& it = model.items[k];
@@ -1471,8 +1605,8 @@ void DrawPage(float dt)
         for(int m = 0; m <= 8; m++)
             Fill(sx - 7, bot - (bot - top) * m / 8 - 1, 14, 2, TICK);
         float vy = bot - (bot - top) * shown[k];
-        Fill(sx - 2, vy, 4, bot - vy, Tint(t, 0.45f));
-        Fill(sx - 18, vy - 3, 36, 6, Col(t));
+        Fill(sx - 2, vy, 4, bot - vy, c2);
+        Fill(sx - 18, vy - 3, 36, 6, c);
         Text(it.text.c_str(), sx, bot + 44, it.text.size() > 4 ? 18 : 26, INK, 1);
         Text(it.name.c_str(), sx, bot + 68, 13, DIM, 1, 2);
     }
@@ -1676,6 +1810,8 @@ int main()
     demo.Start();
     if(getenv("VIEW"))
         model.view = atoi(getenv("VIEW")); // a bench check of the roll
+    if(getenv("MAIN")) // and of the Main page, in a meter (seq.h's: 0 4/4 .. 5 7/8)
+        model.main = true, model.meter = atoi(getenv("MAIN")) % 6;
     link_.OnLost = [] { demo.Start(); };
     audio.Start();
     if(getenv("SPLASH") && !strcmp(getenv("SPLASH"), "0"))
@@ -1704,7 +1840,7 @@ int main()
         }
         if(model.live)
         {
-            for(int key : {KEY_SPACE, KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_TAB, KEY_R, KEY_V})
+            for(int key : {KEY_SPACE, KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_FIVE, KEY_TAB, KEY_R, KEY_V})
                 if(IsKeyPressed(key))
                     link_.Key(key);
         }
@@ -1726,8 +1862,15 @@ int main()
         }
         if(IsKeyPressed(KEY_F))
             report = !report;
-        if(IsKeyPressed(KEY_H))
-            audio.hdmi = !audio.hdmi;
+        if(IsKeyPressed(KEY_H)) // with a Rodeo that has the setting, flipped there (the Main page's SETUP)
+        {
+            if(model.live && model.hdmi >= 0)
+                link_.SetParam("hdmi", audio.hdmi ? 0 : 1);
+            else
+                audio.hdmi = !audio.hdmi;
+        }
+        if(model.live && model.hdmi >= 0 && audio.hdmi != (model.hdmi != 0))
+            audio.hdmi = model.hdmi != 0;
         link_.Tick();
         Listen(dt);
         if(splash_until < 0 && (link_.answered || GetTime() > kSplashWait || splash == 0))
