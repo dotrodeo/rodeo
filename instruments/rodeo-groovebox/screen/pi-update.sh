@@ -14,14 +14,16 @@
 #   3. renders the boot splash (the app's own splash, SPLASH_SHOT) and, if it or
 #      the theme changed, installs it as Plymouth's theme (rebuilding the
 #      initramfs: a few minutes on a Zero W); keeps the boot quiet (no rainbow, no
-#      logo, no cursor) and the timers a read-only root has no use for off;
+#      logo, no cursor) and the timers a read-only root has no use for off; and
+#      runs pi-boot-tune.sh (Wi-Fi as a NetworkManager profile, cloud-init off,
+#      unneeded services masked: it says why);
 #   4. restarts the screen and checks it runs;
 #   5. turns the overlay and a read-only /boot back on, reboots, and checks the
 #      root is an overlay and the screen came back by itself.
 #
 # Idempotent: on a fresh Pi it does the first setup too (raspi-config installs
 # overlayroot, so the Pi needs the network that once). A boot takes the Zero W
-# about three minutes. Never opens the Rodeo's serial port (a 'B' on it reboots
+# about two minutes until SSH answers (the screen is up after one). Never opens the Rodeo's serial port (a 'B' on it reboots
 # the Rodeo to its bootloader): the screen talks to it over USB MIDI and audio only.
 #
 #   PI=synthtv@synthtv.local  PI_KEY=~/.ssh/groovebox_pi   (the defaults)
@@ -118,6 +120,10 @@ pi 'sudo systemctl stop groovebox-screen
     grep -q "^disable_splash=1" /boot/firmware/config.txt || echo "disable_splash=1" | sudo tee -a /boot/firmware/config.txt >/dev/null
     # with the root in RAM, the package lists and man index would only fill it
     sudo systemctl disable --now apt-daily.timer apt-daily-upgrade.timer man-db.timer 2>/dev/null || true'
+
+# ---- 3b. a faster boot: Wi-Fi as a NetworkManager profile, no cloud-init, fewer services
+say "a faster boot"
+pi 'sudo bash -s' <pi-boot-tune.sh
 
 # ---- 4. run it
 say "restarting the screen"
