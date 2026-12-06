@@ -1,0 +1,88 @@
+---
+title: rodeo_prof.h
+description: "Where the audio callback's time goes: a profile by section."
+sidebar:
+  order: 18
+editUrl: https://github.com/dotrodeo/rodeo/edit/main/rodeo-sdk/common/rodeo_prof.h
+---
+
+{/* Generated from rodeo-sdk/common/rodeo_prof.h by rodeo-sdk/tools/docs/gen_reference.py. Do not edit:
+    change the header's comments and run `make docs` in rodeo-sdk/. */}
+
+:::note[Generated from the header]
+This page is [`rodeo-sdk/common/rodeo_prof.h`](https://github.com/dotrodeo/rodeo/blob/main/rodeo-sdk/common/rodeo_prof.h) — its comments and declarations.
+To change it, change the header.
+:::
+
+The callback marks the end of each section it runs; the time since the last
+mark is charged to that section. Every `period` blocks the totals are kept as
+the latest profile, as a share of the block's time (1.0 = the whole block), and
+started again. The main loop reads the latest with Latest().
+
+```cpp
+rodeo::AudioProfile<kSections> prof;
+prof.Init(daisy::System::GetTick, daisy::System::GetTickFreq(), sample_rate, block);
+
+void AudioCallback(...)
+{
+    prof.Start();
+    ...;  prof.Mark(kSeq);
+    ...;  prof.Mark(kSynth);
+    prof.EndBlock();
+}
+```
+
+Without Init() (the host tests) every call does nothing.
+
+## AudioProfile
+
+```cpp
+template <int N> class AudioProfile
+```
+
+### AudioProfile::Snapshot
+
+```cpp
+struct Snapshot
+```
+
+**Members**
+
+- `float share[N]` — each section's average, of the block's time
+- `float total` — all of them
+- `float peak` — the longest block
+- `uint32_t blocks` — over how many; 0 before the first period
+
+### AudioProfile::Init
+
+```cpp
+void Init(uint32_t (*tick)(), uint32_t tick_hz, float sample_rate, size_t block, uint32_t period_blocks = 0);
+```
+
+### AudioProfile::Start
+
+```cpp
+void Start();
+```
+
+### AudioProfile::Mark
+
+```cpp
+void Mark(int s);
+```
+
+The time since Start() or the last Mark(), to section s.
+
+### AudioProfile::EndBlock
+
+```cpp
+void EndBlock();
+```
+
+### AudioProfile::Latest
+
+```cpp
+Snapshot Latest() const;
+```
+
+The latest period's profile. From the main loop.

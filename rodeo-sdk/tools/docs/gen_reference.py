@@ -51,6 +51,7 @@ HEADERS = [
     ('rodeo_dsp.h', 12),
     ('rodeo_scope.h', 13),
     ('rodeo_screen.h', 14),
+    ('rodeo_prof.h', 18),
     ('oled_ssd130x_bulk.h', 20),
 ]
 
