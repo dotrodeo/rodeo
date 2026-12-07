@@ -42,7 +42,8 @@ and where each source-of-truth doc lives. Read it before touching hardware or fi
 - `instruments/rodeo-demo/`: the Rev B demo synth, plus its web editor.
 - `instruments/rodeo-phone/`: a phone as Rodeo's effects unit, over USB audio.
 - `instruments/rodeo-groovebox/`: a four-track groovebox; a Raspberry Pi draws its screen.
-- `tools/`: `tools/kicad/` (review and fab scripts) and `tools/rodeo-console/`.
+- `tools/`: `tools/kicad/` (review and fab scripts), `tools/rodeo-console/` and
+  `tools/product-photo/`.
 - `web/`: the site.
 - `planning/`: the design docs.
 
@@ -60,6 +61,7 @@ SMD on the bottom only. Derek lays out the button bank himself.
 | `jlc-production-files` | Gerbers, BOM, CPL, panels, STEP for renders |
 | `review-kicad-board` | Schematic, board and BOM review |
 | `align-3d-models` | Parts without a 3D model |
+| `product-photos` | Module photos: cutout, straighten, matched colour, social/shop crops |
 
 **KiCad and JLC work goes through `tools/kicad/`.** If a script lacks something,
 extend it in the repo; don't write a one-off in a scratchpad.
