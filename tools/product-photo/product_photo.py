@@ -127,6 +127,10 @@ def subject_mask(srgb: np.ndarray, model: str, max_side: int) -> np.ndarray:
     return clean_mask(m)
 
 
+_DEBUG_HOLES = bool(__import__("os").environ.get("PP_DEBUG_HOLES"))
+_DEBUG_HOLES_ALL = __import__("os").environ.get("PP_DEBUG_HOLES") == "all"
+
+
 def _enclosed(binary: np.ndarray) -> np.ndarray:
     """Background pixels fully enclosed by the subject (don't reach the frame edge)."""
     _, labels = cv2.connectedComponents((1 - binary).astype(np.uint8), connectivity=4)
@@ -152,46 +156,108 @@ def resolve_holes(alpha: np.ndarray, srgb: np.ndarray, backdrop_srgb: np.ndarray
         if enclosed.any():
             out[cv2.dilate(enclosed.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0] = 1.0
         return out, 0
-    # mode == "auto"
-    like_bg = np.abs(srgb - backdrop_srgb).max(axis=2) < tol
+    # mode == "auto": find round openings with a circle transform, then keep the ones
+    # that look straight through to the backdrop. A hole shows the backdrop's
+    # colour, usually darker because the board shades it, with a crisp round edge,
+    # set in board. Encoder shafts and knob tops are round and gray too, but sit in
+    # a metal body; square pads have corners outside the circle.
+    lum = srgb.mean(axis=2)
+    bg_lum = float(np.mean(backdrop_srgb))
+    chroma_off = np.abs((srgb - lum[..., None]) - (backdrop_srgb - bg_lum)).max(axis=2)
+    neutral = chroma_off < tol / 2
+    holeish = neutral & (lum > 0.35 * bg_lum) & (lum < 1.15 * bg_lum)
+    metal = neutral & (lum > 0.45 * bg_lum)
     solid = binary.astype(bool) | enclosed
     ys, xs = np.nonzero(solid)
     if len(xs) == 0:
         return alpha, 0
-    size = max(xs.max() - xs.min(), ys.max() - ys.min())
-    min_area = math.pi * (0.01 * size) ** 2  # at least ~2% of the subject across
-    max_area = 0.03 * solid.sum()
+    size = max(np.ptp(xs), np.ptp(ys))
+    x0, y0 = xs.min(), ys.min()
+    sc = min(1.0, 1500 / max(1, size))  # find circles at ~1500 px for speed
+    crop = lum[y0:ys.max() + 1, x0:xs.max() + 1]
+    small = cv2.resize((crop * 255).astype(np.uint8), None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA)
+    small = cv2.GaussianBlur(small, (5, 5), 1.2)
+    rmin, rmax = max(4, int(0.006 * size * sc)), max(6, int(0.06 * size * sc))
+    circles = cv2.HoughCircles(small, cv2.HOUGH_GRADIENT, dp=1.2, minDist=rmin,
+                               param1=120, param2=22, minRadius=rmin, maxRadius=rmax)
     real = np.zeros_like(binary)
-    # candidates: enclosed gaps plus backdrop-coloured blobs inside the subject
-    cand = (enclosed | (like_bg & solid)).astype(np.uint8)
-    cand = cv2.morphologyEx(cand, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    found = 0
+    H, W = alpha.shape
+    yy, xx = np.ogrid[:H, :W]
+    for cx, cy, r in ([] if circles is None else circles[0]):
+        cx, cy, r = cx / sc + x0, cy / sc + y0, r / sc
+        bx0, bx1 = int(max(0, cx - 1.6 * r)), int(min(W, cx + 1.6 * r + 1))
+        by0, by1 = int(max(0, cy - 1.6 * r)), int(min(H, cy + 1.6 * r + 1))
+        if real[int(cy), int(cx)] if 0 <= int(cy) < H and 0 <= int(cx) < W else True:
+            continue  # already have this one
+        # the transform often finds a circle inside the hole: grow it to the edge
+        bx0, bx1 = int(max(0, cx - 2.2 * r)), int(min(W, cx + 2.2 * r + 1))
+        by0, by1 = int(max(0, cy - 2.2 * r)), int(min(H, cy + 2.2 * r + 1))
+        d = np.sqrt((xx[:, bx0:bx1] - cx) ** 2 + (yy[by0:by1] - cy) ** 2)
+        lw = lum[by0:by1, bx0:bx1]
+        c0 = d < 0.6 * r
+        if c0.any():
+            c_med = float(np.median(lw[c0]))
+            for k in np.arange(0.9, 1.6, 0.05):
+                band = (d >= k * r) & (d < (k + 0.05) * r)
+                if band.any() and (np.abs(lw[band] - c_med) < 0.08).mean() < 0.5:
+                    r = r * max(1.0, k)
+                    break
+        hw, mw = holeish[by0:by1, bx0:bx1], metal[by0:by1, bx0:bx1]
+        sw = solid[by0:by1, bx0:bx1]
+        core, inner = d < 0.6 * r, (d > 0.7 * r) & (d < 0.9 * r)
+        outer = (d > 1.1 * r) & (d < 1.3 * r) & sw
+        ring = (d > 1.25 * r) & (d < 1.6 * r) & sw
+        n_out = ((d > 1.1 * r) & (d < 1.3 * r)).sum()
+        if not core.any() or outer.sum() < 0.5 * max(1, n_out) or ring.sum() < 10:
+            continue  # mostly off the board
+        # crisp round edge: just outside the circle the board (black solder mask,
+        # white silkscreen or a gold ring) differs clearly from the opening
+        c_lum = float(np.median(lw[core]))
+        same_out = (np.abs(lw[outer] - c_lum) < 0.08).mean()
+        ring_gap = abs(float(np.median(lw[ring])) - c_lum)
+        ok = (hw[core].mean() > 0.85 and lw[core].std() < 0.085 and hw[inner].mean() > 0.6
+              and same_out < 0.05 and ring_gap > 0.12)
+        if _DEBUG_HOLES and (hw[core].mean() > 0.85 or _DEBUG_HOLES_ALL):
+            print(f"    circle ({cx:.0f},{cy:.0f}) r={r:.0f} core={hw[core].mean():.2f} std={lw[core].std():.3f} "
+                  f"inner={hw[inner].mean():.2f} same_out={same_out:.2f} ring_gap={ring_gap:.2f} "
+                  f"-> {'HOLE' if ok else 'no'}")
+        if not ok:
+            continue
+        disc = (d < 0.95 * r) | ((d < 1.1 * r) & hw)
+        real[by0:by1, bx0:bx1] |= disc.astype(np.uint8)
+        found += 1
+    # Second pass for openings that match the backdrop exactly (a bright sweep seen
+    # straight through): blobs of backdrop colour inside the subject, round and
+    # backdrop-coloured right through the middle. Catches what the circle
+    # transform misses on clean, evenly lit shots.
+    exact = (np.abs(srgb - backdrop_srgb).max(axis=2) < tol) & solid
+    cand = cv2.morphologyEx((exact | enclosed).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     n, labels, stats, _ = cv2.connectedComponentsWithStats(cand, 8)
+    min_area, max_area = math.pi * (0.01 * size) ** 2, 0.03 * solid.sum()
     for i in range(1, n):
-        area = stats[i, cv2.CC_STAT_AREA]
+        if not (min_area <= stats[i, cv2.CC_STAT_AREA] <= max_area):
+            continue
         comp = labels == i
-        frac_bg = like_bg[comp].mean()
-        if area < min_area or area > max_area or frac_bg < 0.6:
-            continue
-        cnts, _ = cv2.findContours(comp.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-        c = max(cnts, key=cv2.contourArea)
-        # round only: silkscreen boxes and lettering on a white backdrop match its
-        # colour too, but don't fill their enclosing circle
-        (cx, cy), r = cv2.minEnclosingCircle(c)
-        if cv2.contourArea(c) < 0.75 * math.pi * r * r:
-            continue
-        # a hole shows backdrop right through its middle; a bold white "O" doesn't
+        if real[comp].any():
+            continue  # the circle pass already has it
+        cs, _ = cv2.findContours(comp.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        c = max(cs, key=cv2.contourArea)
+        (ccx, ccy), cr = cv2.minEnclosingCircle(c)
+        if cv2.contourArea(c) < 0.75 * math.pi * cr * cr:
+            continue  # not round: silkscreen boxes, lettering
         core = np.zeros_like(binary)
-        cv2.circle(core, (int(cx), int(cy)), max(1, int(0.5 * r)), 1, -1)
-        if like_bg[core > 0].mean() < 0.85:
-            continue
+        cv2.circle(core, (int(ccx), int(ccy)), max(1, int(0.5 * cr)), 1, -1)
+        if exact[core > 0].mean() < 0.85:
+            continue  # a bold white "O" isn't backdrop-coloured in the middle
         real |= comp.astype(np.uint8)
+        found += 1
     # fill every enclosed gap that isn't a real hole, then open the real ones
     fill = enclosed & ~real.astype(bool)
     if fill.any():
         out[cv2.dilate(fill.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0] = 1.0
-    nreal = 0
+    nreal = found
     if real.any():
-        nreal = cv2.connectedComponents(real, 8)[0] - 1
         soft = cv2.GaussianBlur(cv2.dilate(real, np.ones((3, 3), np.uint8)).astype(np.float32), (0, 0), 1.0)
         out = np.minimum(out, 1 - soft)
     return out, nreal
@@ -415,6 +481,13 @@ def find_quad(cnt) -> np.ndarray | None:
         s_ = np.linalg.solve(A, p2 - p1)
         res.append(p1 + s_[0] * d1)
     quad = order_corners(np.array(res))
+    # a part overhanging most of a short side can win that side's fit and skew
+    # the quad; real perspective on a top-down shot keeps corners near 90°
+    for i in range(4):
+        v1, v2 = quad[i - 1] - quad[i], quad[(i + 1) % 4] - quad[i]
+        cosang = abs(v1 @ v2) / (np.linalg.norm(v1) * np.linalg.norm(v2) + 1e-9)
+        if math.degrees(math.acos(min(1.0, cosang))) < 82:
+            return None
     # sanity: the quad should cover most of the outline's area
     if cv2.contourArea(quad.astype(np.float32)) < 0.6 * cv2.contourArea(cnt):
         return None
@@ -463,10 +536,11 @@ def straighten(shot: Shot, rgb_lin: np.ndarray, alpha: np.ndarray, mode: str,
             m2 = t @ m
             out = cv2.warpPerspective(stack, m2, (int(x1 - x0), int(y1 - y0)), flags=cv2.INTER_CUBIC,
                                       borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+            a_out = out[..., 3]
             shot.quad = quad.round(1).tolist()
             skew = abs(math.degrees(math.atan2(tr[1] - tl[1], tr[0] - tl[0])))
             shot.angle = round(float(skew if skew < 45 else skew - 90), 2)
-            return out[..., :3].clip(0, None), out[..., 3].clip(0, 1)
+            return out[..., :3].clip(0, None), a_out.clip(0, 1)
     if mode == "level":
         ang = level_angle(cnt)
         if abs(ang) > max_angle:
@@ -637,6 +711,13 @@ def cmd_process(args) -> int:
     (out / "master").mkdir(exist_ok=True)
     formats = parse_formats(args.formats)
     bg = parse_color(args.bg)
+    rotations = {}
+    for part in filter(None, (args.rotate or "").split(",")):
+        name, _, deg = part.partition("=")
+        d = int(deg) % 360
+        if d % 90:
+            raise SystemExit(f"--rotate takes multiples of 90, got {part!r}")
+        rotations[name.strip()] = d
     aspect = None
     if args.aspect:
         a, _, b = args.aspect.partition(":")
@@ -648,6 +729,9 @@ def cmd_process(args) -> int:
         print(f"[1/3] {f.name}: cutout + neutral", flush=True)
         shot = Shot(path=f, name=f.stem)
         srgb = load_srgb(f)
+        turn = rotations.get(f.stem, rotations.get(f.name, 0))
+        if turn:  # clockwise quarter turns, for a shot taken the other way round
+            srgb = np.ascontiguousarray(np.rot90(srgb, k=-(turn // 90)))
         shot.alpha = subject_mask(srgb, args.model, args.mask_size)
         shot.lin = srgb_to_linear(srgb).astype(np.float32)
         shot.backdrop_raw = sample_backdrop(shot.lin, shot.alpha)
@@ -686,9 +770,13 @@ def cmd_process(args) -> int:
         print(f"[2/3] {shot.name}: colour + geometry", flush=True)
         if target is not None:
             apply_gains(shot, target, args.max_gain)
+        if shot.backdrop is None and shot.backdrop_raw is not None:
+            shot.backdrop = shot.backdrop_raw  # --wb none: colour as shot
         if args.exposure:
             shot.lin *= 2 ** args.exposure
-        backdrop = shot.backdrop if shot.backdrop is not None else None
+            if shot.backdrop is not None:
+                shot.backdrop = shot.backdrop * 2 ** args.exposure
+        backdrop = shot.backdrop
         rgb, alpha = straighten(shot, shot.lin, shot.alpha, args.geometry, aspect, args.max_angle)
         prev, ps, hw = shot.preview
         qc_overlay(shot, prev, ps, hw, out / "qc" / f"{shot.name}.jpg", args.card)
@@ -1215,6 +1303,7 @@ def main(argv=None) -> int:
     g.add_argument("--geometry", choices=["level", "flat", "none"], default="level",
                    help="level: rotate square; flat: also undo perspective (top-down shots of flat boards)")
     g.add_argument("--aspect", help="true W:H of the board for --geometry flat, e.g. 20:100")
+    g.add_argument("--rotate", help="turn shots clockwise first, e.g. IMG_0431=90,IMG_0428=180")
     g.add_argument("--max-angle", type=float, default=20, help="don't level a shot tilted more than this")
     g = p.add_argument_group("output")
     g.add_argument("--formats", default=DEFAULT_FORMATS, help=f"name=WxH,... (default {DEFAULT_FORMATS})")
