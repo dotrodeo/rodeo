@@ -222,10 +222,12 @@ struct Out
 };
 Out to_usb, to_jack;
 
-// The last value each CC was sent with, and which way it last moved, so a pot
-// resting on the edge between two values doesn't send them by turns
-int8_t last[128];
-int8_t last_way[128];
+// The last value each CC was sent with, the parameter's value then, and which
+// way it last moved, so a pot resting on the edge between two values doesn't
+// send them by turns
+int8_t  last[128];
+int8_t  last_way[128];
+int16_t last_value[128];
 
 bool UsbPut(const uint8_t* m, size_t n)
 {
@@ -373,11 +375,15 @@ void Panel(const synth::Params& was, const synth::Params& now, bool loaded)
         if(d == 0)
             continue;
         int way = d > 0 ? 1 : -1;
-        // A pot's last step back the way it came waits for a second one
-        if(info->pot && last[m.cc] >= 0 && abs(d) == 1 && way != last_way[m.cc])
+        // A pot turned back the way it came waits for a second step, in the CC
+        // and in the parameter both: sustain's 0..100 steps coarser than CC
+        // 109's 0..127, so its 49 <-> 50 % is CC 62 <-> 64, two at once
+        if(info->pot && last[m.cc] >= 0 && way != last_way[m.cc]
+           && (abs(d) < 2 || abs(b - last_value[m.cc]) < 2))
             continue;
-        last[m.cc]     = (int8_t)v;
-        last_way[m.cc] = (int8_t)way;
+        last[m.cc]       = (int8_t)v;
+        last_way[m.cc]   = (int8_t)way;
+        last_value[m.cc] = (int16_t)b;
         to_usb.Cc(m.cc, v);
         to_jack.Cc(m.cc, v);
     }

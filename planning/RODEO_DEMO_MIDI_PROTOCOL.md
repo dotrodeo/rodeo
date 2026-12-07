@@ -148,7 +148,10 @@ every CC both ways). A choice goes out as the middle of its share of the 128.
   computer, Program Change) doesn't go back out, so a DAW playing a recording back
   doesn't hear it twice.
 * A pot resting between two values doesn't send them by turns: a step back the
-  way it came waits for a second step.
+  way it came waits for a second step, of the CC and of the parameter both.
+  Drive and sustain (0–100 %) step coarser than their CCs, so one step of
+  theirs can be two of the CC's (sustain 49 ↔ 50 % is CC 62 ↔ 64); on the board,
+  pot 7 resting there sent 30 CCs a second before that second test.
 * A preset loaded from the panel (E1 held and turned) goes out as its Program
   Change, not as the CCs of everything it changed.
 * CCs never go out in the middle of one of the host protocol's SysEx messages; they
