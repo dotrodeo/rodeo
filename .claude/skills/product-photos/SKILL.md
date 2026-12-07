@@ -97,6 +97,25 @@ Fixes: wrong cutout, try `--model birefnet-general`; wrong quad, try `--aspect` 
 fall back to `--geometry level`; one shot far off in colour, check it was lit the
 same, or use a gray card.
 
+## Turntable videos
+
+For a clip of one board on a turntable, use the `video` command (README:
+"Turntable video"). Take `--board WxH` and `--radius` from the board's KiCad
+Edge.Cuts and the mounting holes from its MountingHole footprints, and pass a
+`master/` PNG from a still of the same board as `--ref` so the colour matches.
+
+```bash
+$PY $T video clip.mp4 -o clip-out --work clip-work --board 90x112 --radius 4 \
+  --ref shoot/out-top/master/IMG_4796.png
+```
+
+Before handing over, read `<name>-report.json`: the turn should be close to 360°,
+the roll a few degrees at most, and `holes_per_frame` should peak at the board's
+hole count. Watch the before/after clip, and pull a few frames of the transparent
+WebM over magenta to check that the holes are open and shiny parts at the edge
+(SD socket, white connectors) weren't cut away. Shooting advice: tripod, one full
+turn or a little more, and the board as near the turntable's centre as you can.
+
 ## 5. Deliver
 
 Put outputs next to the originals (`<shoot>/out-*`), not in the repo: photos are

@@ -51,3 +51,35 @@ through their middle, such as mounting holes, even where the cutout model missed
 them, and fills every other gap the model leaves in a board. White silkscreen on a
 white backdrop isn't mistaken for a hole because it isn't round, or (a bold "O")
 isn't backdrop-coloured in the middle. `fill` closes every gap; `keep` trusts the model.
+
+## Turntable video
+
+`video` cleans up a clip of one board turning on a turntable:
+
+```bash
+~/.venvs/product-photo/bin/python tools/product-photo/product_photo.py video clip.mp4 -o clip-out \
+  --board 90x112 --radius 4 --ref shoot-out/master/IMG_4796.png
+```
+
+- Every frame is cut out (u2net, about 3 frames a second on 4 cores; `--work DIR` keeps
+  the frames and masks so a re-run skips this).
+- The board's known shape cleans each mask: `--board WxH` and `--radius` come from its
+  KiCad Edge.Cuts, the mounting holes from `--hole-inset`/`--hole-d` (four corner holes)
+  or `--holes 'x,y;...'`. Holes are cut where they really are, the board's face is
+  filled where the model missed shiny parts, and backdrop the model kept outside the
+  board is trimmed (`--no-trim-halo` turns that off for boards with white parts
+  overhanging an edge).
+- The camera's roll is measured from the board's corners: each traces an ellipse
+  around the turntable whose long axis is level when the camera is. It needs most of a
+  turn; otherwise pass `--roll`.
+- The board is centred in every frame, which removes hand shake and the wobble of a
+  board placed off-centre, at one scale for the whole clip (`--fill`).
+- `--ref` matches a still's colour: one per-channel gain and offset in linear light
+  that maps the clip's silkscreen white and solder mask onto the still's.
+- The turn is closed into a loop: trimmed where the board comes back to its first
+  frame, or, when the clip stops just short, with a few blended frames.
+
+It writes `<name>-square/portrait/story.mp4` (H.264, padded with the background),
+`<name>-transparent.webm` (VP9 with alpha, for pages), `<name>-before-after.mp4` and
+`<name>-report.json` (turn, roll, colour, holes found per frame, warnings). Needs
+`ffmpeg` on the PATH.
