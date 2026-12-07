@@ -10,7 +10,8 @@
 #
 #   1. turns the overlay off and reboots, if it is on;
 #   2. copies src/, the Makefile, the service and plymouth/ to ~/screen, builds
-#      the screen there, and installs the service if it changed;
+#      the screen there, fills the service template in with the Pi's user, and
+#      installs the service if it changed;
 #   3. renders the boot splash (the app's own splash, SPLASH_SHOT) and, if it or
 #      the theme changed, installs it as Plymouth's theme (rebuilding the
 #      initramfs: a few minutes on a Zero W); keeps the boot quiet (no rainbow, no
@@ -26,14 +27,20 @@
 # about 100 s until SSH answers (the screen's first frame is ~32 s in). Never opens the Rodeo's serial port (a 'B' on it reboots
 # the Rodeo to its bootloader): the screen talks to it over USB MIDI and audio only.
 #
-#   PI=synthtv@synthtv.local  PI_KEY=~/.ssh/groovebox_pi   (the defaults)
+# Which Pi: GROOVEBOX_PI (user@host) and GROOVEBOX_PI_KEY, from the environment
+# or from local.env at the repo root (gitignored; copy local.env.example). PI and
+# PI_KEY still override both. Defaults: rodeo@rodeo-groovebox.local and
+# ~/.ssh/groovebox_pi.
 set -euo pipefail
 
-PI=${PI:-synthtv@synthtv.local}
-PI_KEY=${PI_KEY:-$HOME/.ssh/groovebox_pi}
+cd "$(dirname "$0")"
+ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo ../../..)
+# shellcheck source=/dev/null
+[ -f "$ROOT/local.env" ] && . "$ROOT/local.env"
+PI=${PI:-${GROOVEBOX_PI:-rodeo@rodeo-groovebox.local}}
+PI_KEY=${PI_KEY:-${GROOVEBOX_PI_KEY:-$HOME/.ssh/groovebox_pi}}
 STAY_RW=0
 [ "${1:-}" = "--stay-rw" ] && STAY_RW=1
-cd "$(dirname "$0")"
 
 SSH_OPTS=(-i "$PI_KEY" -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=10)
 pi() { ssh "${SSH_OPTS[@]}" "$PI" "$@"; }
@@ -86,9 +93,10 @@ pi 'sudo mount -o remount,rw /boot/firmware' # read-only in fstab; writable for 
 # ---- 2. build
 say "copying and building"
 rsync -a --delete -e "ssh ${SSH_OPTS[*]}" src/ "$PI:screen/src/"
-rsync -a -e "ssh ${SSH_OPTS[*]}" Makefile groovebox-screen.service "$PI:screen/"
+rsync -a -e "ssh ${SSH_OPTS[*]}" Makefile groovebox-screen.service.in "$PI:screen/"
 rsync -a --delete -e "ssh ${SSH_OPTS[*]}" plymouth/ "$PI:screen/plymouth/"
 pi 'cd ~/screen && { make >make.log 2>&1 || { tail -30 make.log; exit 1; }; }'
+pi 'cd ~/screen && sed "s|@USER@|$(id -un)|g; s|@HOME@|$HOME|g" groovebox-screen.service.in >groovebox-screen.service'
 if ! pi 'cmp -s ~/screen/groovebox-screen.service /etc/systemd/system/groovebox-screen.service'; then
     say "installing the service"
     pi 'sudo cp ~/screen/groovebox-screen.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable groovebox-screen'

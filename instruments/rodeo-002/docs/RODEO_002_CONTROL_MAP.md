@@ -17,11 +17,11 @@ Platform facts referenced here come from
 [`RODEO_HUB_I2C_CONTRACT.md`](../../../rev-a/rodeo-motherboard/docs/RODEO_HUB_I2C_CONTRACT.md); the
 channel convention `ch = chip·12 + AINindex` is the platform's, shared with rodeo-001.
 
-> **Status: 🔒 PANEL LAYOUT LOCKED (Derek, 2026-09-20).** The grid, the 30 × 35 mm pitch, and
+> **Status: 🔒 PANEL LAYOUT LOCKED (maintainer, 2026-09-20).** The grid, the 30 × 35 mm pitch, and
 > the pot-channel and encoder-slot assignments below are frozen — firmware and harness build to
 > them. Nothing is wired yet. Changes from here need an explicit decision, not a drift.
 >
-> **Channel map revised 2026-09-21 (Derek):** pots split 8 + 8 across both ADC chips for a
+> **Channel map revised 2026-09-21 (maintainer):** pots split 8 + 8 across both ADC chips for a
 > faster scan. The panel is unchanged; only which motherboard header each pot plugs into moved.
 
 ## Surface
@@ -65,13 +65,13 @@ Every encoder is physically adjacent to the one pot it pairs with, and nothing i
 
 * The shaft is off-centre (10 mm left / 15 mm right) **identically on both board types**, so
   boards in a common orientation tile exactly and the pot and encoder columns line up.
-* **Pitch: 30 × 35 mm** (Derek, 2026-09-20). Boards collide below 25 × 30 mm, so this leaves
+* **Pitch: 30 × 35 mm** (maintainer, 2026-09-20). Boards collide below 25 × 30 mm, so this leaves
   ~5 mm of gap both ways. The in-plane cable exit needs only a few millimetres before it can
   bend back behind the board plane, so 5 mm below each board is enough. **Rows 1–3's cables
   must pass the rows below them**, so 37–38 mm vertical is easier to harness if the panel
   proportions still look right — not required.
 * **The motherboard (100 × 80 mm) and `rodeo-encoder-hub` (45 × 45 mm) mount directly to the
-  3D-printed case**, not to the panel (Derek, 2026-09-20). Only the 21 control satellites and the
+  3D-printed case**, not to the panel (maintainer, 2026-09-20). Only the 21 control satellites and the
   OLED hang on the panel, so the harness is the only thing crossing between the two.
 * The Alps RK09K pot and EC11E encoder bushings are the same size — one hole diameter serves
   all 21 (verify against the parts in hand).
@@ -124,7 +124,7 @@ Within each chip the grid is read left-to-right, top-to-bottom onto consecutive 
   patch. Space mix and Character modulate a chain slot rather than a voice and are applied once
   per audio block (`common/lfo_dest.h`); the rest are applied inside each voice.
 * **Master volume is global**: never stored in a preset, so a preset load cannot move it
-  (Derek, 2026-09-21). It moved behind SHIFT on 2026-09-24, freeing a main-layer pot — and **it
+  (maintainer, 2026-09-21). It moved behind SHIFT on 2026-09-24, freeing a main-layer pot — and **it
   now waits for pickup like every other pot**. It used to be exempt, which was right while it
   sat on the main layer where that knob's position *was* the volume; behind SHIFT the same knob
   belongs to Sustain, so going live the instant SHIFT went down jumped the output level to
@@ -247,7 +247,7 @@ action on this instrument that has to land on a beat.
 With nothing open, **turning NAV steps through the presets and loads them** — one detent, one new
 sound. It used to open the menu instead, which meant the menu appeared when you had only meant to
 look at something: the one gesture left that still did two things, in the layer you spend all your
-time in. Derek, 2026-09-29: *"only have the menu open on tap, and move the preset selector to the
+time in. The maintainer, 2026-09-29: *"only have the menu open on tap, and move the preset selector to the
 new encoder."*
 
 Two details worth knowing:
@@ -256,7 +256,7 @@ Two details worth knowing:
   plays **Init**, under the name `-- empty --`. Skipping them was the first attempt, and it was
   wrong twice over: it made the bank a different length depending on how much of it you had filled
   in, and it treated "nothing saved here" as "nowhere to go". An empty slot is exactly somewhere to
-  go — it is where you build the next sound before saving it there. Derek, 2026-09-29: *"I don't
+  go — it is where you build the next sound before saving it there. The maintainer, 2026-09-29: *"I don't
   think empty user slots should be silent."*
 * **It cycles from what is playing, and the browser follows.** Opening *Load* lands on the current
   preset rather than on slot 1.
@@ -277,7 +277,7 @@ about before you turn.
 long-press that armed the gesture recorder, told apart from a shift only by whether anything
 else had been touched — an invisible rule at the moment it mattered, and wrong in both
 directions: hesitate while holding shift and you armed the recorder; graze a pot while arming
-and nothing happened. Derek, 2026-09-24: *"that feels confusing and easy to mess up."*
+and nothing happened. The maintainer, 2026-09-24: *"that feels confusing and easy to mess up."*
 
 Everything now hangs off MAIN's **tap**, so the only press rule left is **tap acts, hold
 shifts**.
@@ -293,7 +293,7 @@ shifts**.
 of 6×8, the selection inverted, and a scroll bar when there are more than five. Before this each
 list showed *one* entry at a time, so turning was blind — you could not see what was above or
 below and had to memorise the order. That was most of what "difficult and inconsistent to
-navigate" meant (Derek, 2026-09-29).
+navigate" meant (maintainer, 2026-09-29).
 
 **The menu does not time out, and nothing on the panel closes it** (v3.0.0). It used to close
 after five seconds, which is precisely the moment it should not — it went away while the player
@@ -304,7 +304,7 @@ no hand is touching, so a looping take could close the menu by itself.
 
 **The menu has precedence.** It closes when you close it, and not before. Playing still works
 while it is open — the knobs move their parameters as usual, the menu simply keeps the screen.
-Derek, 2026-09-29.
+The maintainer, 2026-09-29.
 
 Entries: **Save preset · Patch settings · Global settings · Factory reset** — four, comfortably
 inside the five that fit without scrolling. Gesture left the menu for MAIN's tap; Close left it
@@ -378,7 +378,7 @@ hidden.
   of playback, so you can play over a gesture without stopping it.
 * **Up to 16 s, sampled at the pot scan rate** — ~108 Hz with the 8 + 8 channel split.
   Recording faster than the pots are read would only store repeated samples.
-* Gestures **are saved with presets** (Derek, 2026-09-21; built 2026-09-24): a preset with a
+* Gestures **are saved with presets** (maintainer, 2026-09-21; built 2026-09-24): a preset with a
   gesture starts looping the moment it loads, including the one loaded at power-up. Clearing a
   loop affects only the live state — the stored preset keeps its gesture until it is saved
   again, and saving a slot with no gesture running clears the stored one.
@@ -420,7 +420,7 @@ to be sounding* became something nobody had asked since bring-up. The number is 
 `01`, `09`, `10` — so the name always begins at the same x; a name that shuffles sideways between
 slots 9 and 10 is harder to read while scrolling than one that does not. There are **no spaces
 around the hyphen** (`01-Init`): two characters of name are worth more than air around a separator
-that was never ambiguous. Derek, 2026-09-29.
+that was never ambiguous. The maintainer, 2026-09-29.
 
 It is the **playing** slot, not the browser's selection: scrolling the browser past a slot is not
 loading it, and the header must not claim otherwise. Twelve characters of name, two digits and the
@@ -500,7 +500,7 @@ END of the enum, same as the LFO's.
 
 Master volume is also global but lives on its pot. **MIDI channel must never be in a preset** —
 loading one could otherwise leave the synth listening on a channel the keyboard isn't sending
-(Derek, 2026-09-21).
+(maintainer, 2026-09-21).
 
 ## Unused platform resources
 

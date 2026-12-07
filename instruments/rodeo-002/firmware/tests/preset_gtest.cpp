@@ -1,7 +1,7 @@
 // Presets: the stored format, and the factory bank.
 //
 // The property that matters most is that storage does not depend on the ORDER
-// of EngineId. Derek is weighing up dropping four engines (2026-09-24), and
+// of EngineId. The maintainer is weighing up dropping four engines (2026-09-24), and
 // removing one renumbers every engine after it -- which, if presets stored the
 // enum value, would silently turn every saved patch into a different sound.
 
@@ -225,7 +225,7 @@ TEST(Preset, TheFactoryBankIsValidAndLoadable)
         EXPECT_FALSE(b.slot[i].used) << "slot " << i << " should be empty, not a copy";
 }
 
-// Derek is weighing up dropping these four (2026-09-24). No factory preset may
+// The maintainer is weighing up dropping these four (2026-09-24). No factory preset may
 // depend on one, so that dropping them orphans nothing.
 TEST(Preset, NoFactoryPresetUsesAnEngineOnTheChoppingBlock)
 {

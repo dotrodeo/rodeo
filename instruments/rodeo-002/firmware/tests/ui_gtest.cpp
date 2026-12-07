@@ -114,7 +114,7 @@ TEST(Ui, ShiftSwapsTheLayerAndPickupProtectsBothSides)
 // pickup. It used to be, which was right while it sat on the main layer where
 // the knob's position was always the volume. Behind SHIFT, that same knob's
 // position belongs to Sustain, so going live the instant SHIFT went down jumped
-// the output level to wherever Sustain was sitting (Derek, 2026-09-24).
+// the output level to wherever Sustain was sitting (maintainer, 2026-09-24).
 TEST(Ui, VolumeWaitsToBeCaughtLikeEverythingElse)
 {
     Rig         r;
@@ -268,7 +268,7 @@ TEST(Ui, DisplayReportsEngineSlotAndSlots)
 // MAIN's hold is SHIFT and nothing else. Everything else hangs off its TAP,
 // through a modal menu, because a hold that sometimes meant shift and sometimes
 // armed the recorder -- told apart only by whether anything else had been
-// touched -- was invisible at the moment it mattered (Derek, 2026-09-24).
+// touched -- was invisible at the moment it mattered (maintainer, 2026-09-24).
 // The rule left is: tap acts, hold shifts.
 
 namespace
@@ -329,7 +329,7 @@ TEST(Ui, OnlyNavsTapOpensTheMenu)
 
     // Turning NAV used to open it as well. It no longer does: with the menu
     // closed the turn belongs to the preset selector, and a gesture that means
-    // two things is the thing we set out to remove (Derek, 2026-09-29).
+    // two things is the thing we set out to remove (maintainer, 2026-09-29).
     NavBack(r);
     ASSERT_EQ(r.ui.Mode(), UiMode::kNormal);
     r.Turn(kNav, 1);
@@ -354,7 +354,7 @@ TEST(Ui, NavTurnCyclesEverySlotIncludingTheEmptyOnes)
     // Backwards off slot 0 lands on the LAST slot, empty or not. An empty slot
     // plays Init, so there is nothing to protect anyone from by skipping it --
     // and skipping would make the bank a different length depending on how
-    // much of it you had filled in (Derek, 2026-09-29).
+    // much of it you had filled in (maintainer, 2026-09-29).
     r.ui.NotePresetLoaded(bank.slot[0], 0);
     r.Turn(kNav, -1);
     req = r.ui.TakePresetRequest();
@@ -375,7 +375,7 @@ TEST(Ui, NavTurnCyclesEverySlotIncludingTheEmptyOnes)
 
 // An empty slot is a slot you can play. The bank has to hand one out with a
 // patch in it, or cycling onto it would be silence under a knob you are meant
-// to turn (Derek, 2026-09-29: "I don't think empty user slots should be
+// to turn (maintainer, 2026-09-29: "I don't think empty user slots should be
 // silent").
 TEST(Preset, AnEmptySlotHoldsInitUnderAnEmptyName)
 {
@@ -479,7 +479,7 @@ TEST(Ui, NavMovesTheSelectionAndMainDoesNot)
 
 // Loading left the menu when NAV's turn became the selector: a list you scroll
 // to reach a preset is a slower way to do what one detent now does, and two
-// ways to do the same thing is what this revision is for (Derek, 2026-09-29).
+// ways to do the same thing is what this revision is for (maintainer, 2026-09-29).
 // Save keeps its browser, because choosing WHERE to write is a real question.
 TEST(Ui, TheMenuHasNoLoadEntry)
 {
@@ -506,7 +506,7 @@ TEST(Ui, SavingChoosesASlotAndThenNamesIt)
 // THE MENU HAS PRECEDENCE. A pot brushed on the way past -- or moved by a
 // gesture playing back, which no hand touched at all -- used to drop you out of
 // it mid-thought, which is the same complaint the five-second timeout earned
-// (Derek, 2026-09-29). Playing still works with the menu open; the menu just
+// (maintainer, 2026-09-29). Playing still works with the menu open; the menu just
 // keeps the screen until you leave it.
 TEST(Ui, NothingOnThePanelClosesTheMenu)
 {
@@ -543,7 +543,7 @@ TEST(Ui, NothingOnThePanelClosesTheMenu)
 }
 
 // The menu used to close itself after five seconds, which is precisely the
-// moment it should not: it went away while Derek was still deciding what to
+// moment it should not: it went away while the maintainer was still deciding what to
 // pick (2026-09-25). Nothing is lost by leaving it open, and NAV's hold is the
 // way out.
 TEST(Ui, TheMenuWaitsAsLongAsItTakesAndNavHoldLeaves)
@@ -819,7 +819,7 @@ TEST(Ui, AnUntouchedPanelNeverMarksThePresetDirty)
 // A pot at rest has to mean it. The ADCs deliver a channel ~108 times a second,
 // so one bad conversion persists across many passes of the main loop -- counting
 // passes would never catch it, and the screen would show a parameter nobody
-// touched (Derek, 2026-09-24: "little ghost UI parameter changes").
+// touched (maintainer, 2026-09-24: "little ghost UI parameter changes").
 TEST(Ui, AStrayReadingDoesNotMoveAParameterOrClaimTheScreen)
 {
     Rig         r;
@@ -1172,7 +1172,7 @@ TEST(Ui, FactoryResetStartsOnNoEveryTimeAndNeedsNavToFire)
 
 // A readout that shows the same text for two different settings tells you the
 // knob did nothing. Patch gain steps half a decibel, so it has to SHOW the half
-// decibel -- it was rounding to whole dB and printing "+8 dB" twice (Derek,
+// decibel -- it was rounding to whole dB and printing "+8 dB" twice (maintainer,
 // 2026-10-01). Walked end to end, every detent must read differently from the
 // one before it, and the ends must stop.
 TEST(Ui, EveryGainDetentReadsDifferentlyFromTheLast)

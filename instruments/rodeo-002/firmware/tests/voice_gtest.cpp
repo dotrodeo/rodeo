@@ -460,7 +460,7 @@ TEST(VoiceManager, RepeatedNotesKeepSoundingWithNoSustain)
 // Glide slides into a note that arrives while a key is still down. It must not
 // slide into one that arrives after everything was released -- which is what
 // Unison did, because it restarts the SAME voices for every note and a voice
-// still ringing out its release counted as sounding (Derek, 2026-09-24: "every
+// still ringing out its release counted as sounding (maintainer, 2026-09-24: "every
 // keypress glides, instead of just legato notes").
 namespace
 {

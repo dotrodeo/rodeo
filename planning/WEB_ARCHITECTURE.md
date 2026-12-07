@@ -8,7 +8,7 @@ updated: 2026-10-15
 
 # Rodeo Web — Technical Architecture
 
-**Owner:** Derek. The decision record for how the site is built and shipped. Reasons are
+**Owner:** the maintainer. The decision record for how the site is built and shipped. Reasons are
 recorded alongside decisions, because several of these look arbitrary without them.
 
 > **The build log was removed on 2026-12-01.** Its posts, pages and feed are in git

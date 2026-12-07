@@ -1,7 +1,7 @@
 ---
 title: "rodeo-groovebox — plan"
 tags: [rodeo, rodeo-groovebox, instrument, plan, rev-b, sequencer, raspberry-pi, usb-host, usb-audio, usb-midi]
-status: planned; Derek answered the open questions 2026-12-01. The firmware (steps 3-5) is written and host-tested, not yet run on a Rodeo: instruments/rodeo-groovebox/docs/RODEO_GROOVEBOX_CONCEPT.md
+status: planned; the maintainer answered the open questions 2026-12-01. The firmware (steps 3-5) is written and host-tested, not yet run on a Rodeo: instruments/rodeo-groovebox/docs/RODEO_GROOVEBOX_CONCEPT.md
 created: 2026-12-01
 updated: 2026-12-01
 ---
@@ -19,7 +19,7 @@ The look is approved as a starting point (2026-12-01):
 pastel per track, one shared world the four tracks draw together, and a page per
 track that draws what its controls do. This plan is about everything behind it.
 
-## Decided so far (Derek)
+## Decided so far (maintainer)
 
 | | |
 |---|---|
@@ -255,7 +255,7 @@ Nothing saves by itself, so a performance can't overwrite a good set by accident
 
 ### The panel
 
-Two pot banks and two encoder banks, the set rodeo-demo uses, so it runs on Derek's
+Two pot banks and two encoder banks, the set rodeo-demo uses, so it runs on the maintainer's
 current Rodeo. Of each kind, the first bank after the Seed is bank 1.
 
 ```
@@ -271,7 +271,7 @@ E3 turn  pattern (queued); held, length E7 turn  velocity             tap  accen
 E4 turn  page; held, view  hold 1 s save
 ```
 
-- **The Main page** (Derek, 2026-12-06): E1 turned past CHORDS. Its pages hold the
+- **The Main page** (maintainer, 2026-12-06): E1 turned past CHORDS. Its pages hold the
   globals on the four sliders: PLAY (tempo, swing, meter, master) and SETUP (sync,
   MIDI mirror, the send effect, its size). Saved songs and mixes go there next.
 - **Clear and nudge** (2026-12-06): E3 held a second clears the track's pattern, and
@@ -279,7 +279,7 @@ E4 turn  page; held, view  hold 1 s save
   note at the roll's cursor (in the steps view, the step) a step; in the roll E6
   held and turned moves it a semitone or a drum lane.
 - **Gates** go to four bars, and each chord note and drum lane has its own
-  (firmware/src/seq.h). **Patterns** go to four bars too (64 steps; Derek,
+  (firmware/src/seq.h). **Patterns** go to four bars too (64 steps; the maintainer,
   2026-12-06): one that comes in at a bar starts from its first step, and the
   screen shows the bar the cursor is in.
 - **The meter** (4/4, 3/4, 2/4, 6/8, 5/8, 7/8) sets the bar: queued patterns start
@@ -296,7 +296,7 @@ E4 turn  page; held, view  hold 1 s save
   what its four sliders do.
 - **LEDs:** encoder bank 1 flashes on the beat while playing; encoder bank 2 lights
   while recording; the pot banks follow the selected track's level.
-- **Steps are entered on the encoders only** (Derek, 2026-12-01): no button banks.
+- **Steps are entered on the encoders only** (maintainer, 2026-12-01): no button banks.
 
 ## The screen (on the Pi)
 
@@ -331,13 +331,13 @@ The app is the prototype, split along the same lines:
 
 The same program builds for macOS. On the Mac it runs at full speed in a window,
 against the fake Rodeo or a real one plugged into the Mac (CoreMIDI and Core Audio
-see the Rodeo exactly as the Pi does). Derek tunes the look there and only copies a
+see the Rodeo exactly as the Pi does). The maintainer tunes the look there and only copies a
 build to the Pi to check frame rate. The HTML prototype stays in the repo as the
 reference for the look until the raylib version matches it, then it is retired.
 
 ### In a browser
 
-Derek wants the screen in a browser too, to make testing easier. raylib builds to
+The maintainer wants the screen in a browser too, to make testing easier. raylib builds to
 WebAssembly with Emscripten (its `PLATFORM_WEB`, WebGL 1, which is GLES2's twin), so
 the same source gives a page:
 
@@ -348,12 +348,12 @@ the same source gives a page:
   sit behind an interface so each build plugs in its own). Web MIDI with SysEx only
   works on `localhost` (5173 and 5174 are the allowed ports) or HTTPS, as for the
   console.
-- **The build needs the Emscripten SDK,** a few hundred MB. It runs on the Mac or in
-  CI, not on compute, whose disk is failing.
+- **The build needs the Emscripten SDK,** a few hundred MB. It runs on a desktop
+  machine or in CI.
 
 ### On a Pi Zero W
 
-The Zero W is what Derek has: one ARMv6 core at 1 GHz, no NEON, 512 MB, and the same
+The Zero W is what the maintainer has: one ARMv6 core at 1 GHz, no NEON, 512 MB, and the same
 VideoCore IV GPU as the Zero 2 W. The GPU does the drawing, so the line art should
 hold its frame rate; the doubt is the one core doing drawing, FFT, MIDI and USB audio
 together under Linux. So:
@@ -434,7 +434,7 @@ ARMv6 core, 28 ms a frame. All shapes now go into one triangle buffer drawn with
 call, and text stays raylib's: about 10 ms a frame in all. So: no multisampling, and
 the display's native mode.
 
-## Answered (Derek, 2026-12-01)
+## Answered (maintainer, 2026-12-01)
 
 1. **Pi:** the Zero W on hand (see "On a Pi Zero W").
 2. **Step entry:** encoders only.

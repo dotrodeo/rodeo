@@ -1,6 +1,6 @@
 // rodeo-002 — how loud is a preset, and why?
 //
-// Derek, 2026-10-01: "the maximum volume output has quite a wide range. Some
+// The maintainer, 2026-10-01: "the maximum volume output has quite a wide range. Some
 // patches are very loud, other patches are very quiet."
 //
 // Before choosing between a per-preset gain and a normaliser, it is worth

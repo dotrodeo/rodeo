@@ -152,7 +152,7 @@ class VoiceManager
             x.env.SetAttackTime(ExpMap(p.attack, 0.001f, 8.f));
             x.env.SetDecayTime(ExpMap(p.decay, 0.005f, 8.f));
             x.env.SetSustainLevel(p.sustain);
-            // ADS (Derek, 2026-09-24): the Decay knob sets the fall time
+            // ADS (maintainer, 2026-09-24): the Decay knob sets the fall time
             // whether or not the key is still down, so there is no separate
             // release. The stored `release` field was kept in step with it for
             // a while in case the two were ever separated again; nothing read
@@ -241,7 +241,7 @@ class VoiceManager
      *  the same place and the pair was two copies of one signal; now each voice
      *  sits where PanFor puts it, scaled by Spread, so a held chord opens out
      *  instead of stacking on one point. Spread at 0 is the old mono sum
-     *  exactly (Derek, 2026-09-29: "a little more complexity/depth/richness"). */
+     *  exactly (maintainer, 2026-09-29: "a little more complexity/depth/richness"). */
     void Render(float* l, float* r, size_t n)
     {
         const Patch& p = patch_;
@@ -316,7 +316,7 @@ class VoiceManager
             const float morph_v = Clamp(morph + env * to_morph * 0.5f + morph_mod, 0.f, 1.f);
             // Unison detune. This was 0.06 -- SIX CENTS at full spread, under a
             // comment claiming a semitone, which is why Spread sounded like it
-            // did nothing (Derek, 2026-09-22: "not getting a lot of value out of
+            // did nothing (maintainer, 2026-09-22: "not getting a lot of value out of
             // the Spread control"). A quarter tone is what a unison stack wants.
             const float detune = x.detune * spread_p * 0.25f; // +/- 25 cents
             // The voice's own tuning error, plus its wander. Always on, always
@@ -474,7 +474,7 @@ class VoiceManager
      *  which is right in Poly, where a new note almost always lands on a free
      *  voice, and wrong everywhere else. Unison restarts the SAME voices for
      *  every note, so a voice ringing out its release still counted as sounding
-     *  and every keypress glided in from the last note (Derek, 2026-09-24). A
+     *  and every keypress glided in from the last note (maintainer, 2026-09-24). A
      *  stolen Poly voice had the same problem, from an unrelated pitch. */
     void Start(Voice& x, int note, float vel, float detune, bool legato = false)
     {

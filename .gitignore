@@ -34,6 +34,8 @@ config.mk
 
 # --- Non-public files ---
 kickstarter/
+# per-machine settings for the scripts (see local.env.example)
+local.env
 
 # --- Rodeo KiCad tools: local Python environment ---
 tools/kicad/.venv/

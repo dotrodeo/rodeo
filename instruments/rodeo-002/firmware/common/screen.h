@@ -97,7 +97,7 @@ static void DrawEnvelope(Display& display, const DisplayState& d)
     // NO MINIMUM WIDTH. A segment's width is its time and nothing else, so a
     // time of zero draws a vertical line -- which is what zero means. Giving
     // each segment a few pixels of floor drew a slope at zero and implied an
-    // attack that was not there (Derek, 2026-09-24).
+    // attack that was not there (maintainer, 2026-09-24).
     const int wa   = static_cast<int>(d.env[0] * 32.f);
     const int wd   = static_cast<int>(d.env[1] * 32.f);
     const int hold = 16;
@@ -143,7 +143,7 @@ void Draw(Display& display, const DisplayState& d, Scope& scope)
     // worth more than the air around a separator that is already unambiguous.
     // The number is zero-padded so the name always starts at the same x: you
     // scroll this list with NAV now, and a name that shuffles left and right
-    // between slots 9 and 10 is harder to read than one that does not (Derek,
+    // between slots 9 and 10 is harder to read than one that does not (maintainer,
     // 2026-09-29). It is the PLAYING slot, not the browser's, so the header
     // keeps saying what you are hearing while you scroll past it.
     //
@@ -238,7 +238,7 @@ void Draw(Display& display, const DisplayState& d, Scope& scope)
     // screen the scope has all 43.
     // ALWAYS THE SAME HEIGHT. The rows under the strip stay reserved whether or
     // not there is a readout in them, so the waveform never changes size under
-    // you (Derek, 2026-09-24) -- a scope that resizes as a popup comes and goes
+    // you (maintainer, 2026-09-24) -- a scope that resizes as a popup comes and goes
     // is harder to read than a smaller one that holds still.
     const bool envelope = d.readout == Readout::kEnvelope;
     if(d.mode == UiMode::kNormal && !envelope)
@@ -294,7 +294,7 @@ void Draw(Display& display, const DisplayState& d, Scope& scope)
     // THE MODAL LAYER IS A LIST, AND IT TAKES THE WHOLE SCREEN. It used to be
     // a box showing one entry at a time, which meant turning blind: you could
     // not see what was above or below, so the order had to be memorised. That
-    // is most of what "difficult to navigate" was (Derek, 2026-09-29). The Ui
+    // is most of what "difficult to navigate" was (maintainer, 2026-09-29). The Ui
     // has already worked out which rows are visible and what they say, so this
     // draws rows without knowing whether they are presets, settings or a menu.
     if(d.mode != UiMode::kNormal)

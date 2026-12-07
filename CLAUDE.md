@@ -10,9 +10,9 @@ and where each source-of-truth doc lives. Read it before touching hardware or fi
 ## Working rules
 
 - **Commit on `main`**, with an explicit pathspec. No feature branches unless asked.
-- **Push only when Derek says so** ("push it", or "commit and push"). Before pushing,
+- **Push only when the maintainer says so** ("push it", or "commit and push"). Before pushing,
   `git fetch` and check `main..origin/main` for commits that landed meanwhile.
-- **Never sweep in work that isn't yours.** The checkout often has Derek's uncommitted
+- **Never sweep in work that isn't yours.** The checkout often has the maintainer's uncommitted
   KiCad edits and untracked folders: leave them alone, and never `git add -A` or `.`.
 - **A change made in a worktree isn't done until it's on `main`.** Check with
   `git log --oneline -- <path>`.
@@ -23,7 +23,7 @@ and where each source-of-truth doc lives. Read it before touching hardware or fi
 
 ## Public claims
 
-- **A board is "ordered" or "at the fab" only when Derek says the order is placed.**
+- **A board is "ordered" or "at the fab" only when the maintainer says the order is placed.**
   After an upload it is "uploaded to JLC, not yet ordered". The site states hardware
   status publicly, and an inferred "at the fab" once had to be reverted.
 - Website specs render only from `web/src/data/boards.ts`, never in prose
@@ -48,7 +48,7 @@ and where each source-of-truth doc lives. Read it before touching hardware or fi
 - `planning/`: the design docs.
 
 **Satellites follow the satellite pattern, not the daughterboards':** 20 mm strips,
-SMD on the bottom only. Derek lays out the button bank himself.
+SMD on the bottom only. The maintainer lays out the button bank himself.
 
 ## Skills
 
@@ -90,6 +90,9 @@ npm --prefix web run check                   # types, claims, assets
 
 - **Web MIDI with SysEx is allowed on `localhost:5173` and `:5174` only.** Run the
   console on 5173 and the editor on 5174; any other port hangs on the permission prompt.
+- **Per-machine values live in `local.env`** at the repo root (gitignored; copy
+  `local.env.example`): the groovebox Pi's address and key, a serial port. Never commit
+  a home path, hostname, LAN address or account id; the repo is public.
 - **macOS has no `timeout`.**
 - **mido scripts must end with `sys.stdout.flush(); os._exit(0)`**, or they hang on exit.
 - **OpenSCAD** (`hardware/mounting/`) needs the sandbox off, and takes about a minute

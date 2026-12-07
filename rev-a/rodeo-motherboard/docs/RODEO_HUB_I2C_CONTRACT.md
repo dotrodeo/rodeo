@@ -5,7 +5,7 @@ status: locked — silicon-verified by Bumble 2026-08-20
 created: 2026-08-20
 updated: 2026-08-20
 owner: Fizz (firmware/DSP)
-reviewers: [Bumble (hardware — verify against silicon), derek]
+reviewers: [Bumble (hardware — verify against silicon), maintainer]
 ---
 
 # Rodeo Encoder-Hub ↔ Motherboard — I²C Register Contract
@@ -31,7 +31,7 @@ Reproduced here so the map and the hardware build from one ground. Bumble owns t
 | Item | Value |
 |---|---|
 | **Role** | Hub = I²C **target**; motherboard Daisy = I²C **master** |
-| **Bus** | I²C1, hub pins PB6 (SCL) / PB7 (SDA). **Shared bus:** the SSD1309 **OLED @ `0x3C`** (feedback display) + up to 4 hubs (`0x30–0x33`). The OLED is on **I²C**, not SPI — SPI1 is fully consumed by the two ADS114S08 ADCs, so the SPI-OLED variant is deferred to Rev-B (Decision A / `RODEO_CONTROL_MAP.md`, 2026-08-15, confirmed Derek 2026-08-20). No address collision: `0x3C` vs `0x30–0x33` |
+| **Bus** | I²C1, hub pins PB6 (SCL) / PB7 (SDA). **Shared bus:** the SSD1309 **OLED @ `0x3C`** (feedback display) + up to 4 hubs (`0x30–0x33`). The OLED is on **I²C**, not SPI — SPI1 is fully consumed by the two ADS114S08 ADCs, so the SPI-OLED variant is deferred to Rev-B (Decision A / `RODEO_CONTROL_MAP.md`, 2026-08-15, confirmed by the maintainer 2026-08-20). No address collision: `0x3C` vs `0x30–0x33` |
 | **Address** | 7-bit **0x30–0x33**, set by 2 cuttable jumpers (PD0 + PA15); both bridged = base **0x30** |
 | **Speed** | Boot **100 kHz**; move to **400 kHz** once the full populated bus is validated |
 | **Pull-ups** | **Hub is the Rev-A bus anchor (LOCKED 2026-08-20).** Produced motherboard has none, Daisy's ~40 kΩ internal pulls can't carry the bus, and the HiLetgo SSD1309 has none — so the hub carries **2× 2.2 kΩ, SDA→+3V3 and SCL→+3V3** (Qwiic/MCU +3V3 rail, *not* `LED_3V3`), near J1/J2. **No jumper** (Rev-A space) — safe because every Rev-A hub always pairs with a Rev-A (pull-less) motherboard; both revise to Rev-B together, so a double-pulled bus never happens. Consequence (accepted): OLED shares the bus, so **no hub = no I²C**. Firmware is **indifferent to the anchor** — it only needs valid bus pulls at bring-up. **Rev-B:** pulls move to the motherboard. Bumble owns placement |

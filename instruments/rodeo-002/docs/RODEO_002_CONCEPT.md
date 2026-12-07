@@ -15,10 +15,10 @@ granular delay.** It is played from an external MIDI keyboard; it has no keybed 
 sequencer.
 
 It is deliberately *not* rodeo-001. rodeo-001's governing rule was **no hidden controls**;
-rodeo-002 accepts a **single shift layer** (Derek, 2026-09-20) in exchange for far more
+rodeo-002 accepts a **single shift layer** (maintainer, 2026-09-20) in exchange for far more
 parameters than its 21 physical controls could otherwise reach.
 
-## Fixed constraints (Derek, 2026-09-20)
+## Fixed constraints (maintainer, 2026-09-20)
 
 | | |
 |---|---|
@@ -68,13 +68,13 @@ running**. Poly mode caps at 8 regardless — a higher number here is headroom, 
 | Wavetable | *deferred* — would port from Plaits (MIT) | unmeasured | — |
 | Chord | *deferred* — would port from Plaits (MIT) | unmeasured, ~4–6 osc/voice | — |
 
-**Wavetable and Chord are deferred** (Derek, 2026-09-20): not ported for now, so the shipping
+**Wavetable and Chord are deferred** (maintainer, 2026-09-20): not ported for now, so the shipping
 engine list is the twelve measured above.
 
-**MODAL IS DROPPED** (Derek, 2026-09-22): at 46% for a single voice it could not run at all
+**MODAL IS DROPPED** (maintainer, 2026-09-22): at 46% for a single voice it could not run at all
 beside an expensive Space type, and designing around it was not worth it.
 
-**GRAINLET, PARTICLE, STRING AND KARPLUS ARE DROPPED** (Derek, 2026-09-29, after living with
+**GRAINLET, PARTICLE, STRING AND KARPLUS ARE DROPPED** (maintainer, 2026-09-29, after living with
 the instrument): four engines nobody reached for, two of which could not be played
 polyphonically at all. That leaves **seven engines** — virtual analog, variable saw, 2-op FM,
 formant, Vosim, harmonic-16, Z-osc — every one of them polyphonic, so nothing overrides the
@@ -94,7 +94,7 @@ Plaits-derived modules Émilie Gillet contributed upstream, so the "Plaits-like"
 a matter of *driving* them from common macros rather than porting new DSP. Anything still
 missing comes from the MIT-licensed Mutable source.
 
-**Per voice, after the engine:** a DaisySP `Svf` (Derek chose a real multimode filter over a
+**Per voice, after the engine:** a DaisySP `Svf` (the maintainer chose a real multimode filter over a
 Plaits-style low-pass gate), **one ADSR** and one LFO.
 
 **One envelope, shared** (decided 2026-09-21). The single ADSR drives the amp directly, and
@@ -107,7 +107,7 @@ detuned by Spread).
 
 ### Patch gain (2026-10-01)
 
-Derek: *"the maximum volume output has quite a wide range. Some patches are very loud, other
+The maintainer: *"the maximum volume output has quite a wide range. Some patches are very loud, other
 patches are very quiet."* Measured, that was **19.3 dB of peak spread** across the sixteen factory
 presets — a lot more than "some patches are just louder".
 
@@ -120,7 +120,7 @@ stored, per-preset number can fix it.
 adjusted half a decibel at a time — **and shown to the half decibel**, since the step is half a
 decibel. It first rounded to whole dB, which printed `+8 dB` for two different settings and so said
 the knob had done nothing; a readout that cannot tell two states apart is worse than no readout
-(Derek, 2026-10-01). Each adjustment also snaps to the half-decibel grid rather than running the
+(maintainer, 2026-10-01). Each adjustment also snaps to the half-decibel grid rather than running the
 value through log and exp and keeping the error, so the text is exactly the state. Sixty-one
 distinct readings end to end, enforced by `Ui.EveryGainDetentReadsDifferentlyFromTheLast`. It is applied **after the chain**, as a separate trim from the
 master volume, for two reasons: turning a preset down must not also turn its drive down, and the
@@ -147,7 +147,7 @@ bumped at all.
 
 ### Effects review (2026-09-29)
 
-Derek: *"I suspected some of them may not be working as expected."* All twenty types were measured
+The maintainer: *"I suspected some of them may not be working as expected."* All twenty types were measured
 against what their names claim, not just for stability — the existing tests already asked whether
 each type was stable, transparent at zero and audible at full, and a phaser that is really a
 low-pass passes all three. `tests/fx_review_gtest.cpp` holds the harness and prints every number.
@@ -209,7 +209,7 @@ is for.
 
 ### Analog behaviour (2026-09-29)
 
-Derek: *"I mostly just want to add a little more complexity/depth/richness."* Two things every
+The maintainer: *"I mostly just want to add a little more complexity/depth/richness."* Two things every
 analog polysynth does for free and a digital one has to be told to do. Both cost effectively
 nothing — no CPU worth measuring, no RAM, and **no panel controls at all**.
 
@@ -268,7 +268,7 @@ Poly is Poly on every engine.
 | Everything 8-voice or better | 8 | yes | up to 4 |
 | Vosim, Z-osc | 7 | yes | up to 4 |
 
-**The voice outranks the voice count** (Derek, 2026-09-21). FM, Harmonic and Grainlet run 8
+**The voice outranks the voice count** (maintainer, 2026-09-21). FM, Harmonic and Grainlet run 8
 voices at 66–69% in the plain build, 63.5–64.7% under the bootloader — close to the ceiling
 either way, with ~5 points of room for the finished voice. If the finished voice (LFO, voice management, any
 richer-voice additions) pushes one of them past 70%, **that engine drops to 6 voices** rather
@@ -290,7 +290,7 @@ voice sum, not per voice.
 
 ### Effect types (decided 2026-09-21)
 
-Chain order is **fixed: Character → Movement → Texture → Space**. Derek approved the lists
+Chain order is **fixed: Character → Movement → Texture → Space**. The maintainer approved the lists
 below as the starting set, to be revisited during implementation if something doesn't earn
 its place.
 
@@ -351,7 +351,7 @@ spread; **Freeze works in every type**.
 | Wash | Grains feed a diffuser — an ambient, reverb-like tail | size | regeneration | diffusion |
 | Reverb | A plain reverb | pre-delay | decay | **shimmer** — pitched grains fed into the tail |
 
-**Reverb is DaisySP-LGPL's `ReverbSc`** (Derek, 2026-09-21). Its controls map naturally:
+**Reverb is DaisySP-LGPL's `ReverbSc`** (maintainer, 2026-09-21). Its controls map naturally:
 Feedback is `SetFeedback`, Damp is `SetLpFreq`, and Freeze holds the tail indefinitely. Grain
 turns the grain engine into a shimmer: grains pitched by the grain-pitch pot, fed back into the
 reverb. It is the only type that runs the granular engine *and* a reverb together, so it is
@@ -485,7 +485,7 @@ ceiling with that chain running (log above; bootloader build):
 A *light* chain is a different story: Warm + Chorus + Crush + Echo costs ~16%, and FM keeps 8
 voices under it. The cap is what makes the difference visible instead of audible.
 
-**Polyphony is capped from the cost table** (Derek, 2026-09-21), implemented in
+**Polyphony is capped from the cost table** (maintainer, 2026-09-21), implemented in
 [`cost_model.h`](../firmware/common/cost_model.h) and pinned to the hardware logs by host
 tests — it predicts measured load within 2 points. The worst case is reachable by any player,
 and an overload is an audible dropout, not a slowdown — so the firmware computes a safe voice
@@ -507,7 +507,7 @@ so the **Init** preset sits at morph 0.35 rather than 0.5.
 
 One envelope drives amp and filter, and it has **three controls, not four**: Attack, Decay and
 Sustain, with **Decay setting the fall time whether or not the key is still held** (Moog style,
-Derek's call). The expressive range is the same in practice — a separate release is rarely set
+The maintainer's call). The expressive range is the same in practice — a separate release is rarely set
 to something very different from the decay — and it buys back a panel slot, which is what let
 the whole envelope come onto the main layer and Filter env come out of the shift layer.
 
@@ -550,11 +550,11 @@ Patches in the Daisy's QSPI flash: engine, all pot values (both layers), all fou
 and their parameters, voice mode, the patch-settings page, **and the gesture loop if one was
 recorded**. Browsing and saving live on the main encoder (see the control map).
 
-**Not in presets** (Derek, 2026-09-21): **MIDI channel** and **master volume** are global. A
+**Not in presets** (maintainer, 2026-09-21): **MIDI channel** and **master volume** are global. A
 preset that stored the MIDI channel could leave the synth deaf to the keyboard, and one that
 stored volume would jump the output level on load. Pot calibration is global too.
 
-**Gestures save with presets** (Derek, 2026-09-21), so a preset can move by itself: it starts
+**Gestures save with presets** (maintainer, 2026-09-21), so a preset can move by itself: it starts
 its loop when loaded. Size is the only cost: gestures sample at the pot scan rate (~108 Hz —
 see the control map), so a full 16-second, 16-pot gesture is ~55 KB, and 64 presets with full
 gestures would take ~3.5 MB of the QSPI (which also holds the program image — see *Firmware
@@ -562,7 +562,7 @@ platform*). Storing only the pots that actually moved makes a
 typical gesture far smaller.
 
 **The instrument boots into the preset it was left on**, as STORED — unsaved edits are
-discarded (Derek, 2026-09-24), so power-up is always a known-good sound and the header's `*` is
+discarded (maintainer, 2026-09-24), so power-up is always a known-good sound and the header's `*` is
 what tells you the patch has drifted since. Slot 1 if nothing has been chosen yet. The slot is
 written to its own sector a few seconds after it changes, never the instant a preset is chosen:
 the write is a 64 KB erase.
@@ -642,12 +642,12 @@ and runs it from there, which is also fast memory, so DSP cost should carry over
   only as good as the worst sample ever taken, and persisting it made one bad sample permanent.
 * **Re-run `bench_voices` under `BOOT_SRAM` once** (`make APP_TYPE=BOOT_SRAM`) to confirm the
   benchmark numbers carry over before relying on them in that mode.
-* **Licence: the rodeo-002 firmware is always open source** (Derek, 2026-09-21), so the LGPL
+* **Licence: the rodeo-002 firmware is always open source** (maintainer, 2026-09-21), so the LGPL
   half of DaisySP (`ReverbSc`, `Compressor`, …) is fair game. Enable it with
   `USE_DAISYSP_LGPL = 1` in the app Makefile; the library is already built in the vendored
   tree (`DaisySP-LGPL/build/libdaisysp-lgpl.a`).
 * **The enclosure needs access to the Daisy's own micro-USB** — updates and the debug log both
-  go through it, and the panel USB-C is power-only. Derek is designing this into the case.
+  go through it, and the panel USB-C is power-only. The maintainer is designing this into the case.
 
 ## rodeo-002 firmware v1.0.0 — 2026-09-25
 
@@ -674,11 +674,11 @@ menu, and a **boot splash** carrying the version.
 **MAJOR, not minor.** Nothing was taken away, but the bank grew, which changes the stored
 layout: a v1 bank is rejected and the factory sixteen come back, so anything saved over a
 factory slot is lost. That is the case the rule exists for — *a bank that has to be re-saved* —
-and the version number is the only warning a player gets. No migration, by Derek's call
+and the version number is the only warning a player gets. No migration, by the maintainer's call
 (2026-09-29).
 
 **Factory reset clears presets, gestures and instrument state — not the panel wiring map**
-(Derek, 2026-09-29), which is a fact about which cables were built rather than a preference;
+(maintainer, 2026-09-29), which is a fact about which cables were built rather than a preference;
 clearing it would mean re-proving all 24 pots for no gain. It is the one destructive thing on
 the instrument and so the one thing that must be *answered*: the confirmation page starts on
 `NO` and has to be turned to `YES` before a tap does anything. A hold could not serve, because a
@@ -720,7 +720,7 @@ slots erases it properly anyway.
   which is honest, whereas a copy of Init looks like a sound someone chose. **Half of this was
   wrong, and v3.0.0 fixed it**: once NAV cycled presets, refusing to load made an empty slot a
   hole in the scroll, so an empty slot now *plays* Init while still being *named* `-- empty --`.
-  The name is what carries the honesty; the silence was carrying nothing (Derek, 2026-09-29:
+  The name is what carries the honesty; the silence was carrying nothing (maintainer, 2026-09-29:
   *"I don't think empty user slots should be silent"*). Init is substituted at load time rather
   than written into the bank, so banks already in flash need no version bump and lose nothing.
   `FillEmptySlots`
@@ -738,7 +738,7 @@ were dropped on 2026-09-29** — that question is closed.
 
 ## Open questions
 
-1. ~~Gesture recorder~~ **RESOLVED (Derek, 2026-09-21), BUILT 2026-09-24** (`common/gesture.h`).
+1. ~~Gesture recorder~~ **RESOLVED (maintainer, 2026-09-21), BUILT 2026-09-24** (`common/gesture.h`).
    It moved off MAIN's long-press onto a menu entry — see the control map — because a hold that
    sometimes meant shift and sometimes armed a recorder was confusable in both directions.
    **Saved with presets since 2026-09-24**, and it cost no stored format change at all: a take
@@ -749,17 +749,17 @@ were dropped on 2026-09-29** — that question is closed.
    not 100), because erasing stalls the panel for the best part of a second. Saving a slot
    *without* a gesture writes an empty header, which clears whatever was there: an old loop must
    not attach itself to a new sound.
-2. ~~The three physical models miss the 6-voice minimum~~ **RESOLVED (Derek, 2026-09-20):**
+2. ~~The three physical models miss the 6-voice minimum~~ **RESOLVED (maintainer, 2026-09-20):**
    keep them, restricted to Mono/Unison — see Voice modes above.
-3. ~~Panel layout~~ **LOCKED (Derek, 2026-09-20):** 4×4 pots, a column of 4 slot encoders, MAIN
+3. ~~Panel layout~~ **LOCKED (maintainer, 2026-09-20):** 4×4 pots, a column of 4 slot encoders, MAIN
    isolated under the OLED, 30 × 35 mm pitch — see the control map.
-4. ~~Texture-slot effect lists~~ **RESOLVED (Derek, 2026-09-21):** see *Effect types* — 5 / 5 /
+4. ~~Texture-slot effect lists~~ **RESOLVED (maintainer, 2026-09-21):** see *Effect types* — 5 / 5 /
    5 / 5, printed secondaries Bias / Rate / Tone / Damp, fixed chain order. Every type still
    needs a cost measurement.
 5. ~~MIDI CC in/out map for the pots~~ **RESOLVED, BUILT 2026-09-25.** In and out share one
    map (firmware README). Out is throttled to one message per 10 ms, round-robin: MIDI carries
    ~330 three-byte messages a second and 32 parameters would saturate it.
-6. ~~The real chain's cost~~ **RESOLVED (Derek, 2026-09-22):** grain engine optimised
+6. ~~The real chain's cost~~ **RESOLVED (maintainer, 2026-09-22):** grain engine optimised
    (Space types −14 to −23%), worst chain now 35.4%; polyphony cap implemented in
    `cost_model.h`; Modal dropped, which removes the only unplayable combination. **Deferred:**
    replacing ReverbSc with a lighter in-house reverb (it is 11.6 of Reverb's 20.6) — worth

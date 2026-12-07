@@ -20,7 +20,7 @@ Changed `rodeo-sdk/host-js`? Its tests too: `node --test` there.
 
 ## 2. Servers: only ports 5173 and 5174
 
-Chrome grants Web MIDI SysEx per origin, and Derek has allowed `localhost:5173` and
+Chrome grants Web MIDI SysEx per origin, and the maintainer has allowed `localhost:5173` and
 `localhost:5174`. Any other port stops at a permission prompt and `requestMIDIAccess`
 hangs. Convention: console on 5173, editor on 5174.
 
@@ -29,12 +29,12 @@ cd tools/rodeo-console && npx vite --port 5173 --strictPort                 # ba
 cd instruments/rodeo-demo/editor && npx vite --port 5174 --strictPort       # background
 ```
 
-Run them in the background and leave them up if Derek is going to test; say which
+Run them in the background and leave them up if the maintainer is going to test; say which
 URL. Stop them when he asks.
 
 ## 3. Drive it in Claude in Chrome
 
-Use Derek's Chrome (it holds the MIDI permission), in a new tab you close afterwards.
+Use the maintainer's Chrome (it holds the MIDI permission), in a new tab you close afterwards.
 Connect in the page and check the port, in one `javascript_tool` call:
 
 ```js

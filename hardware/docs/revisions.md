@@ -53,7 +53,7 @@ brought up.
 ### Motherboard (`rodeo-motherboard`)
 
 - **Battery polarity: swap J1 and add reverse protection.** Found at bring-up
-  (2026-10-28): every cell Derek has is wired opposite to J1 (pin 1 `BATT_N`,
+  (2026-10-28): every cell the maintainer has is wired opposite to J1 (pin 1 `BATT_N`,
   pin 2 `BATT_P`), so the first one went in reversed, and the board got very
   hot. Afterwards the MAX17048 (U4) answers on I²C but VCELL, SOC and CRATE
   read 0 with 4.1 V on the cell; it was probably damaged through its VDD/CELL

@@ -23,7 +23,7 @@
 //      calibrate and no state that can go bad. This is rodeo-002's approach
 //      (instruments/rodeo-002/firmware/common/panel_pot.h), which replaced
 //      learning each pot's travel after that failed on hardware: a learned
-//      bottom is only as good as the worst sample ever taken. Derek: "I'd
+//      bottom is only as good as the worst sample ever taken. The maintainer: "I'd
 //      rather have a little dead zone and have access to the full value range
 //      than have perfectly calibrated pots."
 //

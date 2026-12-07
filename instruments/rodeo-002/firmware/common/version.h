@@ -4,7 +4,7 @@
 // the motherboard, the satellites, rodeo-001 -- and each of those versions
 // itself; a bare version number here would claim the lot. Tags are written
 // `rodeo-002/v1.0.0` for the same reason -- component first, so a listing groups
-// by component rather than by version (Derek, 2026-09-25).
+// by component rather than by version (maintainer, 2026-09-25).
 //
 // Semantic versioning. For an instrument that means:
 //
@@ -46,7 +46,7 @@
 // in one detent -- and the menu now has precedence over the panel: nothing you
 // touch closes it, so it cannot go away mid-thought.
 
-// v4.0.0 drops Grainlet, Particle, String and Karplus (Derek, 2026-09-29,
+// v4.0.0 drops Grainlet, Particle, String and Karplus (maintainer, 2026-09-29,
 // after living with the instrument): four engines nobody reached for, two of
 // which could not be played polyphonically. MAJOR because a preset that names
 // one no longer loads intact -- it falls back to virtual-analog and says so.
@@ -81,7 +81,7 @@
 // not change.
 
 // v5.0.0 gives every preset its own GAIN, because the factory bank spanned 19 dB
-// of peak level and switching presets meant riding the master volume (Derek,
+// of peak level and switching presets meant riding the master volume (maintainer,
 // 2026-10-01). It is a trim after the chain, so turning a preset down does not
 // also turn its drive down, and it is on the patch settings page in dB.
 //

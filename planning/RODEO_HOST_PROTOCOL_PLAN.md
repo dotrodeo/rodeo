@@ -1,6 +1,6 @@
 # The host protocol in rodeo-sdk — plan
 
-Status: 2026-11-09. Steps 1–4 are done: the SDK's `rodeo::Host` (`rodeo-sdk/common/host.h`, `examples/host`), rodeo-demo on it, the shared client (`rodeo-sdk/host-js`), and the console split into a generic `tools/rodeo-console` and the rodeo-demo editor (`instruments/rodeo-demo/editor`). Step 5, the phone app, is not planned: Derek isn't sure the app goes ahead.
+Status: 2026-11-09. Steps 1–4 are done: the SDK's `rodeo::Host` (`rodeo-sdk/common/host.h`, `examples/host`), rodeo-demo on it, the shared client (`rodeo-sdk/host-js`), and the console split into a generic `tools/rodeo-console` and the rodeo-demo editor (`instruments/rodeo-demo/editor`). Step 5, the phone app, is not planned: the maintainer isn't sure the app goes ahead.
 
 ## Why
 
@@ -155,7 +155,7 @@ bit per control.
 
    The `#S` state line went from rodeo-demo the same day (`state_line.cpp`,
    `j` and `J`): nothing read it any more.
-5. **The phone app** (branch `rodeo-mobile-app`): not planned. Derek isn't sure
+5. **The phone app** (branch `rodeo-mobile-app`): not planned. The maintainer isn't sure
    the app goes ahead (2026-11-09). If it does, it moves onto
    `@dotrodeo/rodeo-host` (Metro needs the folder in `watchFolders`).
 

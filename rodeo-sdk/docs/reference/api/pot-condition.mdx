@@ -28,7 +28,7 @@ programmer. It also means one place to look when a knob misbehaves.
 WHAT IT DOES, in order:
 
 1. Smooths: a one-pole lowpass, updated once per reading (once a SCAN on the chain, every 4 ms). The first reading is taken as-is, so a pot doesn't sweep up from 0 when a satellite is found.
-2. Gives up a dead zone at each end of travel: a FIXED range, not a learned one. Every pot reaches a true 0 and 1 on its first turn, with nothing to calibrate and no state that can go bad. This is rodeo-002's approach (instruments/rodeo-002/firmware/common/panel_pot.h), which replaced learning each pot's travel after that failed on hardware: a learned bottom is only as good as the worst sample ever taken. Derek: "I'd rather have a little dead zone and have access to the full value range than have perfectly calibrated pots."
+2. Gives up a dead zone at each end of travel: a FIXED range, not a learned one. Every pot reaches a true 0 and 1 on its first turn, with nothing to calibrate and no state that can go bad. This is rodeo-002's approach (instruments/rodeo-002/firmware/common/panel_pot.h), which replaced learning each pot's travel after that failed on hardware: a learned bottom is only as good as the worst sample ever taken. The maintainer: "I'd rather have a little dead zone and have access to the full value range than have perfectly calibrated pots."
 
 Smoothing comes first on purpose: a one-pole only approaches its target, so
 without the dead zone after it a knob at its stop would read 0.999 for ever.

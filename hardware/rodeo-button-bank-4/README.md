@@ -6,7 +6,7 @@ satellite, after the [pot bank](../rodeo-pot-bank-4/README.md) and the
 [encoder bank](../rodeo-encoder-bank-4/README.md). Wire contract:
 [`RODEO_SATELLITE_CHAIN_CONTRACT.md`](../rodeo-motherboard/docs/RODEO_SATELLITE_CHAIN_CONTRACT.md).
 
-Specified 2026-10-19; schematic drawn 2026-10-19; laid out by Derek and routed 2026-10-22.
+Specified 2026-10-19; schematic drawn 2026-10-19; laid out by the maintainer and routed 2026-10-22.
 
 ## Decisions
 

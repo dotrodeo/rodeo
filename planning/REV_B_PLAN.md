@@ -9,7 +9,7 @@ The hardware this targets is in
 
 ## Decisions
 
-Settled with Derek on 2026-10-18:
+Settled with the maintainer on 2026-10-18:
 
 1. **The SDK becomes Rev B only.** No board switch, no Rev A code paths. Rev A is frozen
    at `v0.2.0`, and rodeo-001 and rodeo-002 keep building against that frozen copy (see
@@ -87,7 +87,7 @@ mass storage and no composite descriptor. Before choosing, a short exploration a
 * **DFU:** the Daisy bootloader's `extdfu` handles flashing; confirm it still works
   when the app presents a composite device, and how the user gets into it.
 
-Derek, 2026-10-18: the goal is **USB-MIDI, USB storage and USB audio**, audio
+The maintainer, 2026-10-18: the goal is **USB-MIDI, USB storage and USB audio**, audio
 expected to be the hardest.
 
 ### Findings (2026-10-18)
@@ -298,7 +298,7 @@ abandoned on hardware for fixed per-wiring ranges with a dead zone
 (`instruments/rodeo-002/firmware/common/panel_pot.h`). Rev B moves most pots onto
 satellites, so the rewrite was the moment to settle it once.
 
-**Decided 2026-12-04 (Derek): smoothing lives on the Seed.** Satellites send raw
+**Decided 2026-12-04 (maintainer): smoothing lives on the Seed.** Satellites send raw
 readings, and the Seed does all of the conditioning, so a knob's feel is tuned with
 one Seed flash over USB-C instead of reflashing every satellite through a
 programmer. It also leaves one place to look when a knob misbehaves.

@@ -28,7 +28,7 @@ U3/U4 **DOUT** (pin 12). And it is **proven in silicon**: `04_adc_1ch` read live
 and `05_adc_scan` streams U4, so DOUT→MISO / DIN→MOSI is correct on the real board. No
 reroute needed. (See resolved Issue 1 below.)
 
-## Design maturity (Derek, 2026-08-08)
+## Design maturity (maintainer, 2026-08-08)
 
 - **Finalized / trustworthy:** `rodeo-potentiometer` and the motherboard analog+digital
   fan-out it mates to. *(2026-08-20/21: `rodeo-rotary-switch` was here but is now **dropped**
@@ -42,7 +42,7 @@ reroute needed. (See resolved Issue 1 below.)
 
 ---
 
-## Confirmed budget (Derek, 2026-08-08)
+## Confirmed budget (maintainer, 2026-08-08)
 
 | Resource | Count | Reality |
 |----------|-------|---------|
@@ -51,11 +51,11 @@ reroute needed. (See resolved Issue 1 below.)
 | I2C | I2C1 | Qwiic/STEMMA-QT 4-pin header (J42); smart modules live here |
 | SPI | SPI1 | Shared with the two ADCs; also broken out on J43 (no dedicated CS) |
 | UART/MIDI | USART1 | J44 header **and** the MIDI DIN share USART1 → mutually exclusive |
-| Display | **SSD1309 OLED, 128×64** | **I2C @ 0x3C** (Decision A, 2026-08-15) — feedback-only, shares I2C1/J42 with the encoder hub(s). **DD-001 originally chose SPI but that was SUPERSEDED:** the only SPI bus (SPI1) is fully owned by the two ADS114S08 ADCs, so the OLED had to move to I2C. So the I2C bus = **OLED 0x3C + encoder hub(s) 0x30–0x33.** (2026-08-20: I briefly mis-corrected this to SPI — reverted; Derek confirmed I2C.) |
+| Display | **SSD1309 OLED, 128×64** | **I2C @ 0x3C** (Decision A, 2026-08-15) — feedback-only, shares I2C1/J42 with the encoder hub(s). **DD-001 originally chose SPI but that was SUPERSEDED:** the only SPI bus (SPI1) is fully owned by the two ADS114S08 ADCs, so the OLED had to move to I2C. So the I2C bus = **OLED 0x3C + encoder hub(s) 0x30–0x33.** (2026-08-20: I briefly mis-corrected this to SPI — reverted; the maintainer confirmed I2C.) |
 
 ## Governing design principle: NO HIDDEN CONTROLS
 
-Derek: *"one of the goals of the synth is to have no hidden controls."* Every
+The maintainer: *"one of the goals of the synth is to have no hidden controls."* Every
 player-adjustable parameter gets its own dedicated physical control — no menu-diving, no
 shift layers. The OLED is feedback/visualization only. Consequences:
 
@@ -172,11 +172,11 @@ GPIO0–GPIO3 on the ADS114S08. We use REFP0/REFN0 (`REFSEL=00`) and no GPIO, so
 all 12 per chip are free as inputs — but never set `REFSEL=01` or configure
 those pins as GPIO, or the corresponding channels silently disappear.
 
-> **⚡ ECOSYSTEM UPDATE (Derek, 2026-08-20/21): rotary switches + LEDs REMOVED.**
+> **⚡ ECOSYSTEM UPDATE (maintainer, 2026-08-20/21): rotary switches + LEDs REMOVED.**
 > Locked-available control types are now exactly four: **potentiometers (analog),
 > rotary encoders (I2C), momentary buttons (digital), and the SSD1309 OLED (I2C).**
 > Consequences for the allocation below, reconciled and now LOCKED:
-> - `rodeo-rotary-switch` is **dropped**. **✅ DECIDED (Derek, 2026-08-21): Wave-select = encoders
+> - `rodeo-rotary-switch` is **dropped**. **✅ DECIDED (maintainer, 2026-08-21): Wave-select = encoders
 >   (option b).** OSC1 Wave + OSC2 Wave become `rodeo-encoder` singles inside their own OSC
 >   boxes, on **hub slots 7 & 8** @0x30 (hub now **8/9**, 1 spare). **ch0/ch3 (J6/J9) are freed
 >   as spare ADS inputs** — reserved for a future CV/mod input. **Channel call (Bumble): leave
@@ -188,31 +188,31 @@ those pins as GPIO, or the corresponding channels silently disappear.
 >   panel; the OLED is the **single feedback surface**. Hub LED chain stays on-board but
 >   firmware-stubbed (parked future upgrade). No LED cutouts/lightpipes on the panel.
 > Final locked panel tally: **22 pots + 8 encoders + 6 buttons + 1 OLED = 37 controls.**
-> **Amended 2026-09-13 (Derek): 22 pots + 7 encoders + 5 buttons + 1 OLED = 35 controls** — OSC2
+> **Amended 2026-09-13 (maintainer): 22 pots + 7 encoders + 5 buttons + 1 OLED = 35 controls** — OSC2
 > hard-sync moved from a button to a press on the OSC2 Octave encoder, and Master tune removed.
 > Current allocation in the Path B section below.
 > Firmware note (Fizz): encoders are incremental → **persist waveform + encoder state across
 > power cycles**, value shown on the OLED; wave-encoder steps ±1 through the 4 waveforms
 > (wrap), direction per `CONFIG.ENC_DIR_INVERT`.
 
-> **🎛️ VOICE UPDATE (Derek, 2026-08-22): voice = "a less-complicated multi-engine poly"** — 12-voice
+> **🎛️ VOICE UPDATE (maintainer, 2026-08-22): voice = "a less-complicated multi-engine poly"** — 12-voice
 > poly, oscillators **subtractive + FM + formant**, **polyphonic SVF** filter, Filter ADSR +
 > Amp ADSR + **1 LFO single destination, no mod matrix**. Impact on this contract:
 > - **Filter / mod / mix / global / voice controls: UNCHANGED and frozen** — they map 1:1 onto
 >   the new voice (SVF ↔ Filter Type, LFO Dest ↔ the single destination, both ADSRs, etc.).
-> - **✅ OSCILLATOR section RESOLVED — Option A (Derek, 2026-08-22): semantics-only, no channel
+> - **✅ OSCILLATOR section RESOLVED — Option A (maintainer, 2026-08-22): semantics-only, no channel
 >   remap, stays 22/24.** Per-osc **Shape → model-dependent Timbre** (PW for subtractive /
 >   FM-index for FM / formant-position for formant — the *interpretation* changes per engine,
 >   the pot keeps its channel). The **Wave encoders (hub slots 7/8) = engine select**. The
 >   global **Vowel pot stays as-is**. No FM/formant params get new channels; the ch0/ch3 spares
 >   are preserved. Only firmware interpretation changes — the pin/channel/slot bindings below
->   are unaffected. (This is the one place we lean on per-engine macro re-use; Derek accepted it
+>   are unaffected. (This is the one place we lean on per-engine macro re-use; the maintainer accepted it
 >   for the oscillator only, filter/mod/mix stay strictly one-control-per-parameter.)
 
-### THIS BUILD — Path B allocation (locked 2026-08-15, Derek)
+### THIS BUILD — Path B allocation (locked 2026-08-15, the maintainer)
 
-**Decision (Derek, 2026-08-15):** the motherboard is already produced → **no respin → Path B.**
-**Wheels removed** (Derek: desktop synth — pitch-bend + mod come over MIDI, not the panel),
+**Decision (maintainer, 2026-08-15):** the motherboard is already produced → **no respin → Path B.**
+**Wheels removed** (maintainer: desktop synth — pitch-bend + mod come over MIDI, not the panel),
 dropping the surface to **35 analog** (26 pots + 9 selectors) + 1 toggle. We fit it onto the
 board as-built: 24 ADS channels + digital cycle-buttons + one I2C encoder-hub + the OLED for
 enum readout. (Path A / 3rd-ADC is the documented **Rev-B upgrade path** — see below.) Class
@@ -235,7 +235,7 @@ encoders) — first free ADS headers, reserved for a future CV/mod input. **22 u
 pull-up, 100 nF debounce on the satellite):
 - **5 cycle-buttons** (momentary push → firmware cycles enum, OLED shows value): Filter Type,
   Keytrack, LFO Shape, LFO Dest, Voice Mode.
-- ~~**1 hard-sync** (OSC2) button~~ — **moved 2026-09-13 (Derek)** to a **press on the OSC2
+- ~~**1 hard-sync** (OSC2) button~~ — **moved 2026-09-13 (maintainer)** to a **press on the OSC2
   Octave encoder** (hub slot 6); firmware toggles sync on the press edge. The button is gone and
   **DIG_1 / J30 is now SPARE**. The encoder is silkscreened **`PUSH: SYNC`** so the function
   stays visible under the no-hidden-controls rule (labeled = visible); sync state shows on the OLED.
@@ -329,7 +329,7 @@ must bind these `ch` indices to these functions.
 - **U3 = ch0–11 (J6–J17):** both OSC blocks + MIX + top of FILTER (Cutoff/Reso/EnvAmt).
 - **U4 = ch12–23 (J18–J29):** Vowel + both ADSRs + LFO + Volume.
 - **ch0/ch3 (U3 AIN0/AIN3, J6/J9) are SPARE** — the Wave selectors moved to encoder-hub
-  slots 7/8 (Derek 2026-08-21). Headers left unpopulated; `board.h` ch0/ch3 = SPARE, all 22
+  slots 7/8 (maintainer 2026-08-21). Headers left unpopulated; `board.h` ch0/ch3 = SPARE, all 22
   pots keep their frozen ch. Firmware may skip them in the populated-channel list; if a defined
   reading is ever wanted, tie AIN0/AIN3 to GND (rev-B). Reserved for a future CV/mod input
   (which brings its own buffer + protection per the analog front-end note).
@@ -345,7 +345,7 @@ must bind these `ch` indices to these functions.
 
 ### REV-B UPGRADE PATH — 36-channel expansion (Path A, NOT this build)
 
-> **Not built.** Derek chose Path B (board already produced). This is the documented upgrade
+> **Not built.** The maintainer chose Path B (board already produced). This is the documented upgrade
 > for a future motherboard rev that wants the pure all-pots-and-switches Prophet surface.
 
 Honey's Voice Inventory v0.1 tallies **37 analog controls** (26 pots + 9 rotary selectors +
@@ -393,7 +393,7 @@ anticipated for the CS pull-ups (Issue 6) and possibly the pixel connector (Issu
 folds into that spin at modest marginal cost — but the currently-fabbed board can't do the
 full 37-control surface; the all-visible build needs the next rev. **Gating question for
 Honey answered: yes, 36 channels + 2 native-ADC wheels covers the whole surface.** Full
-channel-by-channel assignment table lands once Derek makes the A-vs-B vibe call.
+channel-by-channel assignment table lands once the maintainer makes the A-vs-B vibe call.
 
 ## Digital subsystem — 12 raw GPIO
 
@@ -543,7 +543,7 @@ firmware can't. Not a fab blocker for the current board; fold into the next spin
       9 rotary sel + 2 wheel) + 1 toggle. Drives the 36-ch expansion below.
 - [x] **3rd-ADS114S08 feasibility** (Honey's gating question) — **YES** (CS on PG10/pin 8),
       but needs a respin → deferred to Rev-B (see upgrade-path section).
-- [x] **A-vs-B vibe call** (Derek, 2026-08-15) — **Path B** (board already produced). Class
+- [x] **A-vs-B vibe call** (maintainer, 2026-08-15) — **Path B** (board already produced). Class
       allocation locked above.
 - [x] **Pot → J6–J29 ordering** (2026-08-15) — **FROZEN.** Honey's Panel Layout v1 delivered
       the physical L→R sequence; mapped 1:1 onto J6–J29 (see the 🔒 frozen pot-by-pot table in
@@ -552,11 +552,11 @@ firmware can't. Not a fab blocker for the current board; fold into the next spin
 - [x] **Momentary-button satellite** (2026-08-15) — `rodeo-switch` is SPDT-latching (covers
       the hard-sync toggle only); Honey adding a **`rodeo-button`** momentary variant for the
       5 cycle-buttons. Same 2-pin sig/GND interface, STM32 internal pull-up.
-- [x] **Wave-select feel** (2026-08-21) — RESOLVED. Rotary switches dropped; **Derek chose
+- [x] **Wave-select feel** (2026-08-21) — RESOLVED. Rotary switches dropped; **the maintainer chose
       encoders (option b)**. OSC1/OSC2 Wave → encoder-hub slots 7/8 @0x30; ch0/ch3 (J6/J9) kept
       as spare ADS headroom (leave-the-gaps, no re-pack). Firmware persists waveform + encoder
       state across power cycles, value on OLED.
-- [ ] **SPI swap fix** — Bumble to reroute once Derek closes the KiCad session and approves
+- [ ] **SPI swap fix** — Bumble to reroute once the maintainer closes the KiCad session and approves
       the pre-fab change.
 - [ ] **Pixel data GPIO** — assign with Fizz (Issue 3).
 - [ ] **I2C pull-ups** — confirm source (Issue 2).
@@ -565,7 +565,7 @@ firmware can't. Not a fab blocker for the current board; fold into the next spin
 
 ## Change log
 
-- 2026-09-13 — **Two physical inputs removed (Derek): 37 → 35 controls.** (1) **OSC2 hard-sync
+- 2026-09-13 — **Two physical inputs removed (maintainer): 37 → 35 controls.** (1) **OSC2 hard-sync
   button → press on the OSC2 Octave encoder** (hub slot 6), silk-labeled `PUSH: SYNC` to stay
   within no-hidden-controls; Octave picked over Detune because it's turned deliberately, so an
   accidental press while turning is unlikely. (2) **Master tune removed** (hub slot 4). Both freed
@@ -582,7 +582,7 @@ firmware can't. Not a fab blocker for the current board; fold into the next spin
   Keytrack, LFO Shape, LFO Dest, Voice Mode). J36–J41 (DIG_7–12, ADC-capable pins 22–27) kept
   SPARE on purpose. Clears Fizz's cycle-button GPIO stub — control map now frozen on all three
   control classes (analog / digital / encoder). Retired the stale SPDT-toggle + pixel-on-DIG_11 notes.
-- 2026-08-22 — **Voice v2 = "a less-complicated multi-engine poly"** (Derek): 12-voice poly, osc
+- 2026-08-22 — **Voice v2 = "a less-complicated multi-engine poly"** (maintainer): 12-voice poly, osc
   subtractive+FM+formant, polyphonic SVF, Filter+Amp ADSR + 1 LFO single-dest (no matrix).
   **OSC fork resolved — Option A:** per-osc **Shape → model-dependent Timbre** (PW/FM-index/
   formant-pos by engine), Wave encoders → **engine select**, Vowel pot unchanged. **Semantics
@@ -591,7 +591,7 @@ firmware can't. Not a fab blocker for the current board; fold into the next spin
   Fizz to bind; he's standing up `instruments/rodeo-001/firmware` (consume-not-copy). ADC bench-verified on
   both ADCs. Encoders/hub ordered (~1 wk) → motherboard-voice-first, hub firmware later.
 - 2026-08-21 — **Control set locked to 4 types (pot / encoder / button / OLED); rotary switches
-  + LEDs removed** (Derek). **Wave-select = ENCODERS (option b)** after a 3-way (button/encoder/pot)
+  + LEDs removed** (maintainer). **Wave-select = ENCODERS (option b)** after a 3-way (button/encoder/pot)
   eval: OSC1/OSC2 Wave → encoder-hub slots 7/8 @0x30 (hub 8/9). **ch0/ch3 (J6/J9) freed as spare
   ADS** — kept as gaps (no re-pack). Encoder-bank (RP2040 4-gang) struck; superseded by the
   hub-and-satellite `rodeo-encoder-hub` (STM32C031C6) + `rodeo-encoder` singles. Panel = 37
@@ -602,13 +602,13 @@ firmware can't. Not a fab blocker for the current board; fold into the next spin
   blocks + MIX + Cutoff/Reso/EnvAmt), ch12–23 = U4/J18–J29 (Vowel + both ADSRs + LFO + Volume).
   Wave rotaries at ch0/ch3. Kept the mid-FILTER chip boundary (ch11│ch12) un-rotated — parallel
   ΔΣ convert ⇒ no scan-grouping penalty. This is the firmware `board.h` binding contract.
-- 2026-08-15 — **Wheels removed (Derek): desktop synth, pitch/mod over MIDI.** Re-locked Path B:
+- 2026-08-15 — **Wheels removed (maintainer): desktop synth, pitch/mod over MIDI.** Re-locked Path B:
   35 analog (26 pot + 9 sel). 24 ADS = 22 pots + **OSC1/OSC2 Wave as 4-pos rotary switches**
   (Honey re-spent the 2 freed channels); digital = 5 cycle-buttons + 1 toggle (6 of 12);
   encoders = bank 0x30 (4 trims) + **0x31 (2 octaves)**. Octaves→encoders and the new
   **`rodeo-button`** momentary satellite confirmed. Wheel native-ADC release valve replaced
   by "demote a Wave rotary to a button" for a spare channel.
-- 2026-08-15 — **Path B locked (Derek): build on the produced board, no respin.** Froze the
+- 2026-08-15 — **Path B locked (maintainer): build on the produced board, no respin.** Froze the
   Path B class allocation (24 ADS = 22 pots + 2 wheels; 7 enum cycle-buttons + hard-sync
   toggle on digital; 4 trims on 1 encoder-bank @ 0x30; octave placement TBD). Recorded new
   Path-B electrical contract points (button pull-ups = STM32 internal, I2C pull-up sizing now
@@ -630,7 +630,7 @@ Board `rodeo-encoder-hub` (was `rodeo-encoder-bank`). **STM32C031C6** (LQFP-48, 
 48 MHz, 32 KB flash / 12 KB RAM) acting as an **I2C target**; the motherboard/Daisy is
 master. Verified against the KiCad schematic + PCB this session.
 
-**Locked parameters (Derek 2026-08-20):**
+**Locked parameters (maintainer 2026-08-20):**
 - **9 encoders per hub.** Dumb `rodeo-encoder` satellites (Alps EC11, 4-pin JST-SH
   `1=A 2=B 3=S 4=GND`, common→GND, active-low). No on-board pull-ups → **hub enables STM32
   internal pull-ups.** Read by a ~1 kHz Gray-code poll ISR (Fizz) — EXTI per-edge is out
@@ -649,12 +649,12 @@ master. Verified against the KiCad schematic + PCB this session.
   E3 PA6/PA7/PB0, E4 PB1/PB2/PB10, E5 PB11/PB12/PB13, E6 PB14/PB15/PA8, E7 PA9/PC6/PC7,
   E8 PA10/PA11/PA12, E9 PB3/PB4/PB5. Because A/B ordering is uniform, **one** CW-sign
   convention covers all 9 (firmware `CONFIG.ENC_DIR_INVERT` flips globally if bench reads CCW).
-- **I2C PULL-UPS — REV-A on the hub (Derek + Bumble 2026-08-20).** The **produced motherboard
+- **I2C PULL-UPS — REV-A on the hub (maintainer + Bumble 2026-08-20).** The **produced motherboard
   has no I2C pull-ups** (Issue 2) and the Daisy's internal ~40 kΩ pull-ups are far too weak for
   I2C (rise time ~µs vs the <300 ns needed at 400 kHz) → external pull-ups mandatory. Bus =
-  **OLED 0x3C + encoder hub(s)** (OLED is on I2C, not SPI). **DECIDED (Derek 2026-08-20): the
+  **OLED 0x3C + encoder hub(s)** (OLED is on I2C, not SPI). **DECIDED (maintainer 2026-08-20): the
   encoder hub is the "always-present" anchor for Rev-A** — the HiLetgo 2.42" SSD1309 module has
-  **no onboard pull-ups**, so the hub carries them. **Spec (final, Derek 2026-08-20): 2× 2.2 kΩ, SDA→+3V3
+  **no onboard pull-ups**, so the hub carries them. **Spec (final, maintainer 2026-08-20): 2× 2.2 kΩ, SDA→+3V3
   and SCL→+3V3 (the Qwiic/MCU +3V3 rail — NOT `LED_3V3`), placed near J1/J2. NO solder jumper**
   (dropped for space). Consequence: the OLED shares the bus, so the hub is a **mandatory bus
   member** — no hub, no I2C (incl. OLED). Accepted. **Pairing discipline (replaces the jumper):**
@@ -680,7 +680,7 @@ master. Verified against the KiCad schematic + PCB this session.
   and latches every push-switch (`SW_PRESSED`), so this costs no hardware. (Was a `rodeo-button`
   until 2026-09-13.) `rodeo-rotary-switch` is **dropped** — no dedicated toggle satellite.
 
-**Status:** buildable / fab-ready pending ERC + DRC (no `kicad-cli` on this box → Derek runs
+**Status:** buildable / fab-ready pending ERC + DRC (no `kicad-cli` on this box → the maintainer runs
 Inspect→ERC/DRC in KiCad). **Open (product, not blocking fab):** the LED chain has no host
 board yet (pixel satellite dropped, encoder satellite carries no LEDs) — decide a future
 encoder-with-ring variant vs a slim pixel board before the LED driver is wired for real.

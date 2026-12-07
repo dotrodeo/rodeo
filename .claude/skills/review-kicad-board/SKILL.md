@@ -1,12 +1,12 @@
 ---
 name: review-kicad-board
-description: Review a Rodeo KiCad schematic or board: connectivity against the design's connection table, LCSC numbers and JLC stock, mounting-grid fit, and the project's board-family conventions. Use when Derek asks to review, check, or audit a schematic, a board, or a BOM.
+description: Review a Rodeo KiCad schematic or board: connectivity against the design's connection table, LCSC numbers and JLC stock, mounting-grid fit, and the project's board-family conventions. Use when the maintainer asks to review, check, or audit a schematic, a board, or a BOM.
 ---
 
 # Review a Rodeo board
 
 Use the tools in `tools/kicad/` (they export a fresh netlist each run, so they see the
-**saved** files: ask Derek to save first). Report findings as a list ranked by
+**saved** files: ask the maintainer to save first). Report findings as a list ranked by
 consequence: wrong net or wrong part first, cosmetic last. Don't edit his schematic or
 layout unless asked; when asked to set fields, `lcsc_fill.py` needs the schematic
 **closed** in KiCad or KiCad overwrites the change on its next save.
@@ -18,7 +18,7 @@ layout unless asked; when asked to set fields, `lcsc_fill.py` needs the schemati
   - **Rear daughterboards** (MIDI, audio, power…): rear-rail M3 holes, I/O on one edge.
   - **Satellites** (pot bank, encoder bank, button bank): 20 mm strips hanging from the
     top panel, SMD on the bottom only, the satellite ring connector. **Satellites follow
-    the satellite pattern, not the daughterboards'.** Derek lays out the button bank
+    the satellite pattern, not the daughterboards'.** The maintainer lays out the button bank
     himself; review it, don't redesign it.
   - **Motherboard:** the frame's hole pattern.
 - The main checkout is often on a feature branch ahead of main; check the branch before

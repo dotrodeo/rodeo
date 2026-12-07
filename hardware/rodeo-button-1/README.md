@@ -9,7 +9,7 @@ contract:
 [`RODEO_SATELLITE_CHAIN_CONTRACT.md`](../rodeo-motherboard/docs/RODEO_SATELLITE_CHAIN_CONTRACT.md).
 
 Specified 2026-10-26. Schematic and layout: a first pass by Claude, 2026-10-26,
-derived from Derek's single pot files (see [Layout](#layout)). For Derek's review.
+derived from the maintainer's single pot files (see [Layout](#layout)). For the maintainer's review.
 
 ## Decisions
 
@@ -27,7 +27,7 @@ derived from Derek's single pot files (see [Layout](#layout)). For Derek's revie
 * **The single pot's pin map,** with the switch where the pot's wiper was: PA2,
   with the internal pull-up and C1 (now 10 nF) on it. `PRESENT` is PC3, the LED PC6,
   and the ID divider is fed from PC2, all as on the single pot. The board is the
-  single pot's with a switch in place of the pot, so most of Derek's routing
+  single pot's with a switch in place of the pot, so most of the maintainer's routing
   carries over. (The first draft used the button bank's pins; the pot's won,
   because the layout follows it.)
 * **Two M2 standoffs, no bushing.** The board hangs from the top panel like the
@@ -78,7 +78,7 @@ made by script rather than by hand:
   landed on tracks of four nets (`PRESENT`, `NRST`, `DATA_RET` and PC0's 33 Ω), so
   those were ripped up and re-routed, along with `SW`'s run to the old wiper pin,
   by a grid router: 0.2 mm tracks, 0.2 mm clearance, B.Cu preferred, 0.6/0.3 mm vias.
-  Everything else is Derek's routing, untouched.
+  Everything else is the maintainer's routing, untouched.
 * **DRC, with schematic parity:** the same three edge-clearance errors as the single
   pot, all at D1's lens hole (expected, as its README says); no unconnected items,
   no footprint or parity errors.
@@ -195,7 +195,7 @@ DNP and off the BOM.
 
 ## Open
 
-* **Derek's review of the layout,** above all the re-routed tracks.
+* **The maintainer's review of the layout,** above all the re-routed tracks.
 * **RGB instead of red?** A WS2812B-2020 like the bank's would match the bank's
   colours on the same panel. The costs:
   * both sides assembled, since the LED must face the panel;

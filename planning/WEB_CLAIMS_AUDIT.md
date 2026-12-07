@@ -8,7 +8,7 @@ updated: 2026-09-29
 
 # Rodeo Web — Claims Audit & Accuracy Guardrail
 
-**Owner:** Derek. What the website is allowed to say today, what it must not say, and the
+**Owner:** the maintainer. What the website is allowed to say today, what it must not say, and the
 mechanism that keeps the two apart as the hardware moves.
 
 Every `path:line` citation below was checked against the working tree on 2026-09-17. They
@@ -230,7 +230,7 @@ block at `:18-27` lists what is wired vs stubbed.
 | OLED feedback | `planned` | `main.cpp:521-524` |
 | **Effects of any kind** | `not-planned` | None exist anywhere in the repo |
 | Enclosure envelope ~380–420 × 190–220 mm | `planned`, render as **"(draft)"** | `instruments/rodeo-001/docs/RODEO_ENCLOSURE_SPEC.md:4` (`status: draft`), `:439` |
-| Panel aesthetic (Cassette Futurism, two-layer acrylic) | `planned` — still "proposed, for Derek's nod", colour pairing open | `instruments/rodeo-001/docs/RODEO_ENCLOSURE_SPEC.md:474-491` |
+| Panel aesthetic (Cassette Futurism, two-layer acrylic) | `planned` — still "proposed, for the maintainer's nod", colour pairing open | `instruments/rodeo-001/docs/RODEO_ENCLOSURE_SPEC.md:474-491` |
 
 Note the demonstrated poly examples (`06_poly_synth`, `09_poly_synth_oled`) are **6-voice**;
 the only 12-voice code is the scaffold. Don't conflate them.

@@ -26,17 +26,17 @@ first and filled after. The OLED is feedback-only and does not reduce control ar
 
 | Item | Value | Source / confidence |
 |------|-------|---------------------|
-| Compute board | Daisy Seed on Rodeo Synthesizer Motherboard | Derek |
+| Compute board | Daisy Seed on Rodeo Synthesizer Motherboard | The maintainer |
 | Daisy Seed footprint | ~51 × 18 mm, 0.1" dual-row castellated headers, USB on one short edge | Commonly published Seed dims — **VERIFY against actual board** |
 | Rodeo motherboard mounting pattern | **95.0 × 75.0 mm**, 4× M2 (2.2 mm holes) at corners (100.3/195.3, 55.8/130.8) | `rev-a/rodeo-motherboard/kicad/rodeo-motherboard.kicad_pcb` — verified |
 | Rodeo motherboard outline | ~95×75 mm active area; **overall outline not yet finalized on Edge.Cuts** (board is mid-edit) | Same file — provisional |
-| Analog channels | 24 | Derek |
-| Digital I/O | 12 | Derek |
-| Display | **HiLetgo 2.42″ SSD1309, 128×64, I²C @0x3C** (locked Derek 2026-08-21) | Derek / Bumble |
+| Analog channels | 24 | The maintainer |
+| Digital I/O | 12 | The maintainer |
+| Display | **HiLetgo 2.42″ SSD1309, 128×64, I²C @0x3C** (locked by the maintainer 2026-08-21) | The maintainer / Bumble |
 
 ## Motherboard reference ingested — 2026-08-08
 
-Derek pointed the project at `/Users/derek/proj/rodeo`; the motherboard KiCad project
+The maintainer pointed the project at the repo checkout; the motherboard KiCad project
 (`rev-a/rodeo-motherboard/kicad/rodeo-motherboard.kicad_pcb`, KiCad 9, **mid-edit — read-only, numbers
 provisional**) resolves the standing placement blocker. Extracted (as of this state):
 
@@ -76,7 +76,7 @@ Known so far: encoder-bank 95×62 mm, 20 mm pitch, M2.5. Others pending extracti
 ## The pivotal mechanical fork: board-mounted vs. panel-mounted controls
 
 This decision, more than any other, sets tolerances, assembly labor, internal volume, and
-how tightly my panel couples to Bumble's/Derek's PCB. It should be settled with Derek early.
+how tightly my panel couples to Bumble's/the maintainer's PCB. It should be settled with the maintainer early.
 
 - **Board-mounted controls** — pots/encoders/jacks soldered to a control PCB that sits
   directly behind the panel, shafts/bushings protruding through panel cutouts.
@@ -93,9 +93,9 @@ how tightly my panel couples to Bumble's/Derek's PCB. It should be settled with 
   - − Heavier, more expensive at volume.
 
 Hybrid is common: jacks + a few controls board-mounted, the rest panel-mounted + wired.
-**Recommendation pending control count** — but flag for Derek now, it gates everything.
+**Recommendation pending control count** — but flag for the maintainer now, it gates everything.
 
-### Converged recommendation (Honey + Bumble, 2026-08-08) — pending Derek's call
+### Converged recommendation (Honey + Bumble, 2026-08-08) — pending the maintainer's call
 
 Bumble co-owns this fork on analog-noise grounds (pot wipers are high-impedance nodes;
 board-mounting = shortest wiper→ADC runs, RC filter at the pin, no harness antennas). We
@@ -134,9 +134,9 @@ their bushing/shoulder heights above the panel must be compatible — either mat
 heights, or I absorb the difference in knob/cap height selection, or the panel gets local
 recesses. This is why the "bushing/actuator height" column matters per-row.
 
-## Voice architecture & control inventory v0.1 (Derek, 2026-08-15)
+## Voice architecture & control inventory v0.1 (maintainer, 2026-08-15)
 
-Derek's brief: **"between a Prophet-5 and a modern multi-engine poly"** — the clarity of a
+The maintainer's brief: **"between a Prophet-5 and a modern multi-engine poly"** — the clarity of a
 straightforward subtractive synth, with a few modern tricks (formants, supersaws, unison),
 but *two notches less fiddly* than the modern multi-engine synths. Locked answers:
 
@@ -156,7 +156,7 @@ out by signal flow. The three modern features are **always-on dial-in controls, 
 - **Formant → a filter "Vowel" morph** (A-E-I-O-U), not a formant *oscillator*. A filter
   character you dial, always available regardless of oscillator settings. Prophet-like.
 
-### Voice v1 UPDATE — locked by Derek 2026-08-23 ("a less-complicated multi-engine poly")
+### Voice v1 UPDATE — locked by the maintainer 2026-08-23 ("a less-complicated multi-engine poly")
 
 Firmware gate cleared; Fizz is standing up `instruments/rodeo-001/firmware`. Locked voice:
 - **12-voice polyphony** (unchanged).
@@ -172,7 +172,7 @@ Firmware gate cleared; Fizz is standing up `instruments/rodeo-001/firmware`. Loc
 **LFO Dest button** (the single-destination selector; press-to-cycle, OLED readout). Nothing to
 carve; headroom remains (6/12 digital, ch0/ch3 analog, 1 encoder slot).
 
-**✅ RESOLVED — Option A locked (Derek via Fizz, 2026-08-23):** each oscillator's Shape/PW pot
+**✅ RESOLVED — Option A locked (maintainer via Fizz, 2026-08-23):** each oscillator's Shape/PW pot
 becomes a **model-dependent "Timbre" knob** — one normalized 0–1 param whose meaning follows the
 Wave-encoder engine (PW for pulse, **FM-index for FM**, **formant-position for formant**). The
 filter **"Vowel" pot stays as-is** (a formant *filter* ≠ a formant *oscillator* — complementary,
@@ -220,7 +220,7 @@ silk-screened positions), **tog** (toggle/button), **wheel** (performance).
 | ~~GLOBAL~~ | ~~Master tune~~ | — | **removed 2026-09-13** |
 | GLOBAL | Master volume | pot | |
 
-**Pitch bend + mod wheel: NOT on the panel** (Derek, 2026-08-15) — supported over **MIDI**
+**Pitch bend + mod wheel: NOT on the panel** (maintainer, 2026-08-15) — supported over **MIDI**
 instead; Rodeo is a desktop synth. Removes 2 analog controls and frees 2 ADC channels.
 
 **Tally by class:** 26 pots + 9 rotary selectors = **35 analog** · 1 toggle (of 12 digital).
@@ -229,7 +229,7 @@ Sub-oscillator intentionally dropped (two full oscillators cover it); noise kept
 ### ⚠ Finding: the all-visible surface exceeds the 24-channel analog budget
 
 This is *not* over-scoping — a fully-visible, one-knob-per-function 2-oscillator synth is
-inherently a ~35-control instrument (a Prophet-5 has ~40). Derek asked for Prophet *clarity*,
+inherently a ~35-control instrument (a Prophet-5 has ~40). The maintainer asked for Prophet *clarity*,
 not Prophet *minimalism*. The mismatch is purely the board: the control map budgets **24
 analog channels** (2× ADS114S08), and every pot / rotary-selector / wheel consumes one. We
 need **~37 → we are ~13 over.** Three ways to close the gap:
@@ -237,23 +237,23 @@ need **~37 → we are ~13 over.** Three ways to close the gap:
 - **A — Expand analog channels (recommended, honors the vibe).** Add a **3rd ADS114S08**
   (12-ch) on SPI1 → 36 channels, plus 1 wheel on a spare Seed native ADC pin, and the whole
   surface is pots + labeled rotary switches, *all visible, zero display dependence* — the
-  Prophet-5 experience Derek is after. Cost: one more ADC chip + one CS line. **Bumble's call.**
+  Prophet-5 experience the maintainer is after. Cost: one more ADC chip + one CS line. **Bumble's call.**
 - **B — Offload selectors + trims to I2C encoder-banks (no board change).** Encoders are
   *free* of the 24/12 budget. Put the ~10 discrete selects + set-and-forget trims (octaves,
   waves, modes, detune, glide, tune) on 2–3 encoder-banks; keep the 24 ADC channels for the
   live-sweep pots. "No hidden controls" is preserved via the encoder RGB rings + OLED — but
-  it leans a notch *toward* the encoders-with-display look Derek is moving away from.
+  it leans a notch *toward* the encoders-with-display look the maintainer is moving away from.
 - **C — Cut ~13 controls.** Real feature reduction (drop filter Type, drop per-osc Spread to
   one global, fixed keytrack, share one ADSR, etc.). Cheapest, least capable.
 
 **Honey's recommendation: Path A.** The design is right-sized; the board budget is the only
 thing in the way, and one more ADC chip buys the all-knobs-and-switches Prophet surface
 outright. Path B is the clean no-hardware-change fallback. Pending Bumble (channel budget /
-3rd-ADC feasibility) + Derek (vibe call: pure pots-and-switches vs. some encoders).
+3rd-ADC feasibility) + the maintainer (vibe call: pure pots-and-switches vs. some encoders).
 
-### DECISION (Derek, 2026-08-15): Path B — build on the produced board
+### DECISION (maintainer, 2026-08-15): Path B — build on the produced board
 
-Derek: *"Adding another ADC isn't feasible, the main board is already produced. I'm ok with
+The maintainer: *"Adding another ADC isn't feasible, the main board is already produced. I'm ok with
 single encoders or encoder banks. The synth will have an OLED so we can lean on that to
 provide clarity where we need."* Bumble confirmed the 3rd ADS114S08 (U5 on PG10/pin 8) is
 electrically clean — **but it needs a motherboard respin**, and the board is already made.
@@ -273,19 +273,19 @@ enum readout.
 real pots with pointers; enum selectors become one-button-one-parameter (labeled, OLED shows
 state — not menu-diving); only the fine trims + octave steps ride encoders. So it reads as
 "pots + labeled buttons + a small encoder cluster," not a wall of encoders. The OLED does the
-clarity work Derek asked it to. Exact channel-by-channel split firms up in the panel layout +
+clarity work the maintainer asked it to. Exact channel-by-channel split firms up in the panel layout +
 Bumble's control-map table.
 
-**One feel choice for Derek (non-blocking — I'll default as noted):** enum selectors
+**One feel choice for the maintainer (non-blocking — I'll default as noted):** enum selectors
 (Wave/Octave/etc.) default to **cycle-button + OLED**. If you'd rather a couple feel like true
 detented **rotary switches**, we'd free an ADC channel per switch by promoting that many
 live-sweep pots to encoders — a straight swap, say the word.
 
-### FROZEN allocation (Wave-select DECIDED — Derek 2026-08-21: encoders)
+### FROZEN allocation (Wave-select DECIDED — the maintainer 2026-08-21: encoders)
 
-**Ecosystem (Derek, 2026-08-21):** locked control set = **potentiometers (analog), rotary
+**Ecosystem (maintainer, 2026-08-21):** locked control set = **potentiometers (analog), rotary
 encoders (I²C), momentary buttons (digital), HiLetgo 2.42″ SSD1309 OLED (I²C)**. Rotary
-switches and LED indicators REMOVED. **OSC Wave-select = rotary ENCODERS (Derek's pick,
+switches and LED indicators REMOVED. **OSC Wave-select = rotary ENCODERS (the maintainer's pick,
 option b, 2026-08-21)** — detented click, sits in each OSC box; ch0/ch3 now free as spare
 analog. Final frozen tally:
 
@@ -300,7 +300,7 @@ analog. Final frozen tally:
 hard-sync moved from a button to the OSC 2 Octave encoder's press, and Master tune removed.)*
 
 - **7 encoders** as individual `rodeo-encoder` singles on the one `rodeo-encoder-hub` (I²C
-  @0x30, 9-cap, 7/9 used): **OSC1 Wave, OSC2 Wave** (the Derek pick) + OSC1/OSC2 Octave + OSC2
+  @0x30, 9-cap, 7/9 used): **OSC1 Wave, OSC2 Wave** (the maintainer's pick) + OSC1/OSC2 Octave + OSC2
   detune, unison detune, glide. **OSC 2 Octave doubles as the hard-sync toggle on press** —
   silkscreen it `PUSH: SYNC`. Off the 24/12 budget. OLED `0x3C` shares the bus.
   *Firmware note (Fizz):* encoders are incremental → the current waveform (and other encoder
@@ -332,7 +332,7 @@ from each `.kicad_pcb`:
 | `rodeo-encoder` (individual) | **25 × 25 mm** (measured Edge.Cuts) | EC11 detented encoder + push | encoder bushing Ø7 | I²C to hub | **free-placed single** → `rodeo-encoder-hub` (9-cap, @0x30); groups per-function like a pot |
 | `rodeo-button` | **25 × 25 mm** (measured Edge.Cuts) | momentary pushbutton | button bushing | 2-pin JST-SH | **digital workhorse** — all 5 enum cycle actions; free-placed single |
 | `rodeo-encoder-hub` | STM32C0 hub PCB (behind-panel, not a control) | — | board-mount, internal | I²C @0x30 | **9-encoder cap**; carries the voice's 7 (7/9) |
-| ~~`rodeo-encoder-bank` (4-gang)~~ | — | — | — | — | **REMOVED (Derek 2026-08-21)** — replaced by hub + individual `rodeo-encoder` singles |
+| ~~`rodeo-encoder-bank` (4-gang)~~ | — | — | — | — | **REMOVED (maintainer 2026-08-21)** — replaced by hub + individual `rodeo-encoder` singles |
 | ~~`rodeo-rotary-switch`~~ | — | — | — | — | **REMOVED** — no rotary switches in ecosystem |
 | ~~`rodeo-switch` (SPDT)~~ | — | — | — | — | **REMOVED** — hard-sync is now a press on the OSC 2 Octave encoder |
 | ~~`rodeo-pixel`~~ | — | — | — | — | **REMOVED** — LED indicators dropped; all feedback on OLED |
@@ -346,7 +346,7 @@ encoders co-locate with their function (e.g. a Wave encoder inside its own OSC b
 like a pot. Encoders are I²C to the behind-panel `rodeo-encoder-hub`; only the shaft/bushing
 lands on the panel.
 
-## Panel Layout v2 (2026-08-21) — Wave = encoders (Derek's pick)
+## Panel Layout v2 (2026-08-21) — Wave = encoders (the maintainer's pick)
 
 Signal-flow, two bands, left → right, on the uniform 25 mm grid. Every control is a free-placed
 single co-located with its function; the OLED is the only element on the right. **The 2 OSC
@@ -442,11 +442,11 @@ LOCKED 2026-08-15). The motherboard (95 × 75) + Seed sit inside with room to sp
 not the boards, set the size (bottom-up per our governing principle). With Wave→encoder the
 right side now carries **only the OLED** (ENC-BANK block gone) — freeing that real estate to
 center/enlarge the 2.42″ display. Final W×D firms up once the 25 mm-grid placement is
-dimensioned (v2 detail pass) and the OLED window lands from Derek's caliper reading.
+dimensioned (v2 detail pass) and the OLED window lands from the maintainer's caliper reading.
 
-## Enclosure construction & aesthetic (Derek, 2026-08-15)
+## Enclosure construction & aesthetic (maintainer, 2026-08-15)
 
-Derek's calls: **(1) desktop with a slight tilt**, size driven by fabrication; **(2) hybrid
+The maintainer's calls: **(1) desktop with a slight tilt**, size driven by fabrication; **(2) hybrid
 fab — 3D printing (256³ mm build volume) + CO2 laser (12×18″ = 305×457 mm bed); (3)
 Cassette-Futurism** aesthetic (retrofuturist ~1970s–90s: earth tones, Supergraphic Ultramodern,
 laser-grid, chunky late-Cold-War hardware).
@@ -471,7 +471,7 @@ Construction: two 3D-printed end-cheeks carry the laser-cut panel at a slight ti
 a laser-cut base tray between them. Motherboard (95×75, 4× M2) on standoff bosses off the base
 or cheeks; satellite carriers hang on each control's own panel bushing.
 
-### Aesthetic direction — Cassette Futurism (proposed, for Derek's nod)
+### Aesthetic direction — Cassette Futurism (proposed, for the maintainer's nod)
 
 - **Panel:** **two-layer laser acrylic** — a colored cap over a contrasting core, engraved
   *through* the cap so labels read in the core color. Earth-tone pairing (e.g. **cream-over-
@@ -486,7 +486,7 @@ or cheeks; satellite carriers hang on each control's own panel bushing.
 - **Freed constraint:** with the panel non-metal, engraving *is* the labeling (no separate
   silkscreen step) — plays straight into the cassette-futurist look.
 
-**Open for Derek (non-blocking, I'll proceed on the recommendation):** two-layer acrylic vs.
+**Open for the maintainer (non-blocking, I'll proceed on the recommendation):** two-layer acrylic vs.
 plywood panel, and the earth-tone color pairing. Everything else I can dimension now.
 
 ## Panel cutout schedule v1 (prep while enclosure calls pend)
@@ -501,11 +501,11 @@ datasheet pull before templates are cut.
 | Pot (Alps RK09K) ×22 | round hole | **Ø7.0 mm** (M7 bushing) | 3.2 mm lug hole @ offset | high (RK09K std) |
 | Encoder (Alps EC11) ×7 | round hole | **Ø7.0 mm** (M7 bushing) | 3.2 mm lug hole @ offset | high (EC11 std) · incl. 2 OSC Wave · OSC 2 Octave needs `PUSH: SYNC` silk |
 | Button (`rodeo-button`) ×5 | round hole | TBD w/ chosen switch (target ~Ø6–7 mm bushing) | — | derive from `rodeo-button` footprint |
-| OLED (**HiLetgo 2.42″ SSD1309, I²C**) | rect window + 4× mount | module PCB ~**72 × 43 mm**; active window **55.01 × 27.49 mm** | 4× mount holes — ⚠VERIFY pattern | window high (confirmed w/ Bumble); **hole pattern not published → Derek to caliper the physical module (4 centers + Ø); do NOT cut standoffs from a guess** |
+| OLED (**HiLetgo 2.42″ SSD1309, I²C**) | rect window + 4× mount | module PCB ~**72 × 43 mm**; active window **55.01 × 27.49 mm** | 4× mount holes — ⚠VERIFY pattern | window high (confirmed w/ Bumble); **hole pattern not published → the maintainer to caliper the physical module (4 centers + Ø); do NOT cut standoffs from a guess** |
 | Audio / USB-C / power | rear I/O edge | on motherboard I/O edge (jacks 11 mm pitch, per mobo) | — | high (from mobo) |
 
 **~~Wave rotary (SRBV14)~~ and ~~Sync toggle (NKK GW12)~~ rows removed** — rotary switches and
-the SPDT toggle are gone from the ecosystem (Derek 2026-08-21); both functions now ride
+the SPDT toggle are gone from the ecosystem (maintainer 2026-08-21); both functions now ride
 `rodeo-button`. Two ⚠VERIFY datasheet blockers (SRBV14 rotary bushing, GW12 toggle) thereby
 **evaporate**; the OLED variant blocker is **resolved to a concrete part** (HiLetgo 2.42″
 SSD1309) — only its 4-hole mounting pattern still needs the mechanical drawing before cutting.
@@ -551,16 +551,16 @@ I also need, per control:
 
 - [ ] **Motherboard reference** — footprint, mounting-hole pattern, connector positions +
       heights (audio/MIDI/USB/power), Seed header location. **Shared blocker with Bumble.**
-- [ ] **Control wishlist / count** — from Derek; sizes the panel and therefore the case.
-- [ ] **Board-mount vs wired** decision (see fork above) — Derek.
+- [ ] **Control wishlist / count** — from the maintainer; sizes the panel and therefore the case.
+- [ ] **Board-mount vs wired** decision (see fork above) — the maintainer.
 - [ ] **CV/gate jack count** — sets rear-edge real estate; joint with Bumble (each jack ≈
       one analog channel + one rear-edge jack cutout).
-- [x] **Form factor** — LOCKED (Derek 2026-08-15): desktop, slight tilt (~10°), size driven by fab.
-- [x] **Fabrication method** — LOCKED (Derek 2026-08-15): hybrid = 3D-printed end-cheeks + CO2-laser-cut panel/base (CNC-alu retired; CO2 can't cut metal).
-- [x] **Aesthetic direction** — LOCKED (Derek 2026-08-15): Cassette-Futurism.
-- [ ] **Panel material + color** (non-blocking; I default two-layer acrylic) — two-layer acrylic vs plywood + color pairing — Derek.
-- [ ] **OSC Wave feel** (a button / c pot; both trivial per Honey+Bumble) — Derek's feel call, freezes placements.
-- [ ] **OLED 4-hole mounting pattern** — not published; Derek to caliper the physical module.
+- [x] **Form factor** — LOCKED (maintainer 2026-08-15): desktop, slight tilt (~10°), size driven by fab.
+- [x] **Fabrication method** — LOCKED (maintainer 2026-08-15): hybrid = 3D-printed end-cheeks + CO2-laser-cut panel/base (CNC-alu retired; CO2 can't cut metal).
+- [x] **Aesthetic direction** — LOCKED (maintainer 2026-08-15): Cassette-Futurism.
+- [ ] **Panel material + color** (non-blocking; I default two-layer acrylic) — two-layer acrylic vs plywood + color pairing — the maintainer.
+- [ ] **OSC Wave feel** (a button / c pot; both trivial per Honey+Bumble) — the maintainer's feel call, freezes placements.
+- [ ] **OLED 4-hole mounting pattern** — not published; the maintainer to caliper the physical module.
 
 ## Rear-edge jack geometry (planning rule of thumb, pre-layout)
 
@@ -572,13 +572,13 @@ count is a joint Bumble/Honey decision, not just an electrical one.
 
 ## Change log
 
-- 2026-09-13 (latest) — **Two physical inputs removed (Derek): 37 → 35 controls.** The **Sync
+- 2026-09-13 (latest) — **Two physical inputs removed (maintainer): 37 → 35 controls.** The **Sync
   button is gone** — OSC 2 hard-sync is now a **press on the OSC 2 Octave encoder** (silk
   `PUSH: SYNC`; `e*` in Panel Layout v2) — and the **GLOBAL Master-tune encoder is removed**.
   Tally now 22 pots + 7 encoders + 5 buttons + 1 OLED. Freed DIG_1 / J30 and hub slot 4 left as
   gaps, so no other control moves. Updated frozen tally, inventory, satellite table, Panel
   Layout v2 art + placement notes, button binding table, cutout schedule, `rodeo-button` qty.
-- 2026-08-21 — **OSC Wave-select DECIDED = encoders** (Derek, option b). Final frozen
+- 2026-08-21 — **OSC Wave-select DECIDED = encoders** (maintainer, option b). Final frozen
   tally: **22 pots + 8 encoders + 6 buttons + 1 OLED = 37 controls.** Both OSC Wave selectors
   become `rodeo-encoder` singles in their OSC boxes (8/9 on the one hub @0x30); ch0/ch3 (J6/J9)
   freed as the first-ever spare ADS channels (future CV/mod in). Buttons drop 8→6 (5 enum +
@@ -587,8 +587,8 @@ count is a joint Bumble/Honey decision, not just an electrical one.
   (enc ×8 / btn ×6), ADC table (ch0/ch3 SPARE), envelope note. Firmware flag for Fizz: encoders
   are incremental → persist waveform + encoder state across power cycles, value on OLED.
   Remaining on me: button bushing Ø off the `rodeo-button` footprint, then dimensioned v2 cut
-  templates once Derek calipers the OLED 4-hole pattern.
-- 2026-08-21 (later) — **Encoder architecture changed** (Derek): the fixed 4-gang
+  templates once the maintainer calipers the OLED 4-hole pattern.
+- 2026-08-21 (later) — **Encoder architecture changed** (maintainer): the fixed 4-gang
   `rodeo-encoder-bank` is **gone**, replaced by a hub-and-satellite scheme — STM32C0
   `rodeo-encoder-hub` (**9-encoder cap**, one hub @0x30 carrying the voice's 6) + individual
   `rodeo-encoder` satellites. **Panel impact: encoders are now free-placed singles like pots
@@ -598,10 +598,10 @@ count is a joint Bumble/Honey decision, not just an electrical one.
   = 25 × 25 mm** (both individual, M2-class corners). Tiling kit → **uniform ~25 mm grid**
   (pot 25×30, encoder 25×25, button 25×25). Updated tiling table, pitch rules (v2), Wave-feel
   note, and flagged Panel Layout v1 floorplan SUPERSEDED (shows old ENC BANK + rotaries).
-  Satellite projects confirmed on disk under `/Users/derek/proj/rodeo/`: `rodeo-encoder`,
+  Satellite projects confirmed in the repo checkout: `rodeo-encoder`,
   `rodeo-encoder-hub`, `rodeo-button` exist; `rodeo-encoder-bank`, `rodeo-switch`, `rodeo-pixel`
   gone. Revised panel lean: **(b) best action / (c) panel-face legibility / (a) minimalist.**
-- 2026-08-21 — **Ecosystem locked to 4 control types** (Derek): potentiometers (analog),
+- 2026-08-21 — **Ecosystem locked to 4 control types** (maintainer): potentiometers (analog),
   rotary encoders (I²C), momentary buttons (digital), HiLetgo 2.42″ SSD1309 OLED (I²C).
   **Rotary switches + LED indicators REMOVED.** Panel impact: cutout families collapse to
   {pot bushing, encoder bushing (same family), button, one OLED window}; **zero LED
@@ -610,13 +610,13 @@ count is a joint Bumble/Honey decision, not just an electrical one.
   digital actions incl. hard-sync). Bumble's re-reconciled tally: **22 pots + 8 buttons + 6
   encoders + 1 OLED = 37 controls**; 2 analog channels (ch0/ch3) freed by the Wave rehome.
   Panel real estate absorbs +2 buttons easily (nets simpler: −2 rotary 30×30 tiles, −1 SPDT
-  tile). **OSC Wave feel open for Derek** — (a) cycle-button ≈ (c) pot-as-4-zone > (b) encoder
+  tile). **OSC Wave feel open for the maintainer** — (a) cycle-button ≈ (c) pot-as-4-zone > (b) encoder
   (Honey+Bumble agree; encoder-bank's fixed 4-gang geometry can't co-locate Wave with its OSC
   pots). OLED cutout: outline confirmed (PCB ~72×43, window 55.01×27.49 mm); 4-hole pattern
-  not published → Derek to caliper the module. **Also corrected stale blocker:** enclosure
-  form/fab/aesthetic were already LOCKED 2026-08-15 — not pending Derek.
+  not published → the maintainer to caliper the module. **Also corrected stale blocker:** enclosure
+  form/fab/aesthetic were already LOCKED 2026-08-15 — not pending the maintainer.
 
-- 2026-08-15 — **Enclosure construction & aesthetic** locked from Derek's calls (desktop
+- 2026-08-15 — **Enclosure construction & aesthetic** locked from the maintainer's calls (desktop
   slight tilt; hybrid fab = 3D print 256³ + CO2 laser 305×457; Cassette-Futurism). Key
   finding: the **256 mm print axis < ~400 mm panel < 457 mm laser axis**, so the build splits
   along tool lines — **panel = CO2-laser-cut/engraved flat sheet** (acrylic or ply; CO2 can't
@@ -625,24 +625,24 @@ count is a joint Bumble/Honey decision, not just an electrical one.
   laser panel at ~10° (front lip ~30 / rear ~55–60 mm), laser base tray between. Aesthetic:
   two-layer engrave-through acrylic (cream-over-burnt-orange / mustard-over-brown),
   supergraphic section-blocks, fluted 70s knobs, earth-tone printed cheeks. Non-blocking
-  choices left for Derek: panel material (acrylic vs ply) + color pairing.
+  choices left for the maintainer: panel material (acrylic vs ply) + color pairing.
 - 2026-08-15 — **Panel Layout v1** + satellite geometry table (tiling kit) added. Extracted
   Edge.Cuts from all 5 satellite `.kicad_pcb`s (pot 25×30, rotary 30×30, switch 20×30, pixel
   40×30, encoder-bank 100×67 / 20 mm pitch). Set pitch rules (25 mm H / 30 mm row). Two-band
   signal-flow floorplan; froze the physical **ADC channel sequence ch0→23 = J6→J29** for
   Bumble to map 1:1. Overall envelope first-pass ~380–420 × 190–220 mm. Gated on form-factor /
-  fab method / aesthetic from Derek.
-- 2026-08-15 — **Wheels removed** (Derek: pitch-bend + mod over MIDI; desktop synth). Surface
+  fab method / aesthetic from the maintainer.
+- 2026-08-15 — **Wheels removed** (maintainer: pitch-bend + mod over MIDI; desktop synth). Surface
   → 35 analog (26 pot + 9 sel). Spent the 2 freed ADC channels promoting **OSC1/OSC2 Wave to
   rotary switches** (`rodeo-rotary-switch`); ADS back to full 24. Bumble froze Path B class
   allocation in the control map; octaves confirmed as encoders (2nd bank `0x31`); digital enum
   buttons drop to 5 (+sync). Flagged **new `rodeo-button` momentary satellite** needed
   (`rodeo-switch` is verified SW_SPDT latching — good for sync toggle, not the cycle-buttons).
-- 2026-08-15 — **Path B decided** (Derek: board already produced, no respin; OK with
+- 2026-08-15 — **Path B decided** (maintainer: board already produced, no respin; OK with
   encoders/banks + lean on OLED). Recorded Path B allocation: 24 ADC = 22 live-sweep pots +
   2 wheels; enum selectors → digital cycle-buttons w/ OLED; fine trims + octaves → 1–2 I2C
   encoder-banks. Path A (3rd ADS114S08 / U5 on PG10) reframed as documented Rev-B upgrade path.
-- 2026-08-15 — Added **Voice architecture & control inventory v0.1** from Derek's brief
+- 2026-08-15 — Added **Voice architecture & control inventory v0.1** from the maintainer's brief
   (Prophet-5 × modern multi-engine poly, 12-voice poly + mono, 2 full osc, no seq/arp). Full 37-analog
   control list; surfaced the finding that an all-visible 2-osc surface exceeds the 24-channel
   ADC budget by ~13, with three resolutions (A: 3rd ADS114S08 — recommended; B: encoder-bank

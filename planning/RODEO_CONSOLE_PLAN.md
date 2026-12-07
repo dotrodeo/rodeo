@@ -9,7 +9,7 @@ updated: 2026-11-02
 # rodeo-console — plan
 
 A browser page for working with a Rodeo on the bench: build the SD card, play the
-instrument, and watch the satellite chain. **A tool for Derek first**, Chrome-only,
+instrument, and watch the satellite chain. **A tool for the maintainer first**, Chrome-only,
 rough where rough is cheaper. Built so it can become the thing backers use later,
 which means the expensive parts — decoding audio, the preset model, the card's
 rules — are written once and do not care how the files get across.

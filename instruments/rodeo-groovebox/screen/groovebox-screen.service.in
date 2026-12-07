@@ -1,5 +1,7 @@
-# rodeo-groovebox's screen, started at boot on the Pi. Installed by pi-update.sh,
-# or by hand (from ~/screen):
+# rodeo-groovebox's screen, started at boot on the Pi. A template: pi-update.sh
+# fills in the user and home placeholders below with the Pi's login user (the
+# sed is in pi-update.sh) and installs it as groovebox-screen.service. By hand,
+# after that sed:
 #   sudo cp groovebox-screen.service /etc/systemd/system/
 #   sudo systemctl enable --now groovebox-screen
 # It draws to the display directly, so nothing else may hold it (no desktop).
@@ -32,14 +34,14 @@ Before=shutdown.target
 [Service]
 Type=notify
 TimeoutStartSec=60
-User=synthtv
-WorkingDirectory=/home/synthtv/screen
+User=@USER@
+WorkingDirectory=@HOME@/screen
 Nice=-5
 LimitRTPRIO=20
 Environment=HDMI_AUDIO=1
 ExecStartPre=-+/bin/sh -c 'chgrp video /dev/dri/card0 && chmod g+rw /dev/dri/card0; chgrp render /dev/dri/renderD128 && chmod g+rw /dev/dri/renderD128'
 ExecStartPre=-+/usr/bin/plymouth quit --retain-splash
-ExecStart=/home/synthtv/screen/groovebox-screen
+ExecStart=@HOME@/screen/groovebox-screen
 Restart=always
 RestartSec=2
 

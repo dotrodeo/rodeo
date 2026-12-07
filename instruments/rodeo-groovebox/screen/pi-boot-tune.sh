@@ -158,6 +158,6 @@ fi
 systemctl daemon-reload
 
 # ---- what still sets the box up without cloud-init
-echo "hostname: $(cat /etc/hostname); user: $(getent passwd synthtv | cut -d: -f1,7);" \
+echo "hostname: $(cat /etc/hostname); user: $(getent passwd "${SUDO_USER:-root}" | cut -d: -f1,7);" \
     "timezone: $(readlink /etc/localtime);" \
     "ssh: $(systemctl is-enabled ssh); avahi: $(systemctl is-enabled avahi-daemon)"

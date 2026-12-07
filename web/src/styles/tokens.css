@@ -1,7 +1,7 @@
 /* Rodeo design tokens — layer 1, the raw palette.
  *
  * These were originally sampled from a kicad-cli render of the motherboard.
- * As of 2026-10-05 that is no longer the rule: Derek chose round, legible hex
+ * As of 2026-10-05 that is no longer the rule: the maintainer chose round, legible hex
  * values over measured ones. The board is still where the *identity* comes
  * from — black mask, white legend, plated yellow — but the exact numbers are
  * now chosen for the screen. See planning/WEB_BRAND.md.
