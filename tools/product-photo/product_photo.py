@@ -436,7 +436,7 @@ def _ransac_line(t: np.ndarray, off: np.ndarray, tol: float, rng) -> tuple[float
     return float(m), float(c)
 
 
-def find_quad(cnt) -> np.ndarray | None:
+def find_quad(cnt, min_corner: float = 82.0) -> np.ndarray | None:
     """Four corners of a (possibly rounded) rectangular board outline. Each side
     is the dominant straight edge of the outermost outline, so rounded corners
     and parts that overhang part of a side don't move it."""
@@ -483,10 +483,11 @@ def find_quad(cnt) -> np.ndarray | None:
     quad = order_corners(np.array(res))
     # a part overhanging most of a short side can win that side's fit and skew
     # the quad; real perspective on a top-down shot keeps corners near 90°
+    # (angled video frames pass min_corner=0)
     for i in range(4):
         v1, v2 = quad[i - 1] - quad[i], quad[(i + 1) % 4] - quad[i]
         cosang = abs(v1 @ v2) / (np.linalg.norm(v1) * np.linalg.norm(v2) + 1e-9)
-        if math.degrees(math.acos(min(1.0, cosang))) < 82:
+        if math.degrees(math.acos(min(1.0, cosang))) < min_corner:
             return None
     # sanity: the quad should cover most of the outline's area
     if cv2.contourArea(quad.astype(np.float32)) < 0.6 * cv2.contourArea(cnt):
@@ -912,7 +913,7 @@ def _refine_quad(srgb: np.ndarray, alpha: np.ndarray, quad: np.ndarray) -> np.nd
     """The board's corners fitted to the mask without the halo under its near edge."""
     a = solidify(alpha)
     cnt = largest_contour(np.where(_halo(srgb, a), 0, a))
-    q2 = find_quad(cnt) if cnt is not None else None
+    q2 = find_quad(cnt, min_corner=0) if cnt is not None else None
     if q2 is None:
         return quad
     q2 = np.asarray(q2, np.float64)
@@ -1085,7 +1086,7 @@ def cmd_video(args) -> int:
             cv2.imwrite(str(mp), (subject_mask(srgb, args.model, args.mask_size) * 255).round().astype(np.uint8))
         alpha = cv2.imread(str(mp), 0).astype(np.float32) / 255
         cnt = largest_contour(alpha)
-        q = find_quad(cnt) if cnt is not None else None
+        q = find_quad(cnt, min_corner=0) if cnt is not None else None
         if q is None:
             if prev is None:
                 raise SystemExit(f"no board found in frame {k}")
