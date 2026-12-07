@@ -1260,7 +1260,8 @@ def main(argv=None) -> int:
     g.add_argument("--formats", default="square=1080x1080,portrait=1080x1350,story=1080x1920",
                    help="name=WxH,... padded with the background")
     g.add_argument("--no-loop", dest="loop", action="store_false", help="don't close the turn into a loop")
-    g.add_argument("--no-transparent", dest="transparent", action="store_false", help="skip the transparent WebM")
+    g.add_argument("--transparent", action="store_true",
+                   help="also write transparent WebM and ProRes 4444 (the board's edge wobbles: rough)")
     g.add_argument("--no-before-after", dest="before_after", action="store_false", help="skip the comparison clip")
     g.add_argument("--crf", type=int, default=17, help="H.264 quality (lower is better)")
     v.set_defaults(func=cmd_video)

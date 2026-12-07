@@ -111,9 +111,10 @@ $PY $T video clip.mp4 -o clip-out --work clip-work --board 90x112 --radius 4 \
 
 Before handing over, read `<name>-report.json`: the turn should be close to 360°,
 the roll a few degrees at most, and `holes_per_frame` should peak at the board's
-hole count. Watch the before/after clip, and pull a few frames of the transparent
-WebM over magenta to check that the holes are open and shiny parts at the edge
-(SD socket, white connectors) weren't cut away. Shooting advice: tripod, one full
+hole count. Watch the before/after clip and step through the square one to check
+that the holes are open and shiny parts at the edge (SD socket, white connectors)
+weren't cut away. Deliver white-background versions only: the transparent cut
+(`--transparent`) still wobbles at the edge and the maintainer turned it down. Shooting advice: tripod, one full
 turn or a little more, and the board as near the turntable's centre as you can.
 
 ## 5. Deliver

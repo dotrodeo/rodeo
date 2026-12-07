@@ -82,6 +82,10 @@ isn't backdrop-coloured in the middle. `fill` closes every gap; `keep` trusts th
   frame, or, when the clip stops just short, with a few blended frames.
 
 It writes `<name>-square/portrait/story.mp4` (H.264, padded with the background),
-`<name>-transparent.webm` (VP9 with alpha, for pages), `<name>-transparent.mov` (ProRes 4444, for QuickTime, Final Cut, Keynote), `<name>-before-after.mp4` and
+`<name>-before-after.mp4` and
 `<name>-report.json` (turn, roll, colour, holes found per frame, warnings). Needs
 `ffmpeg` on the PATH.
+
+`--transparent` also writes `<name>-transparent.webm` and `.mov` (ProRes 4444), but
+they're off by default: without the backdrop to hide it, the per-frame cutout still
+wobbles at the board's edge, and the maintainer judged it not usable.
