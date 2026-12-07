@@ -106,6 +106,7 @@ def main():
     print(f"hello: {hello['fw']} protocol {hello['proto']} build {hello['build']}, "
           f"{len(params)} parameters, {hello['tracks']} tracks of {hello['steps']} steps")
     check(hello['fw'] == 'rodeo-groovebox' and hello['proto'] == 2, 'hello: rodeo-groovebox, protocol 2')
+    check(hello['steps'] == 64, 'hello: patterns of up to 64 steps (four bars)')
     check(all(f'{t}.level' in params for t in TRACKS) and 'tempo' in params, 'hello: every track and the tempo')
 
     if '--watch' in sys.argv:
@@ -129,7 +130,9 @@ def main():
         send(out, PATTERN, [t, state['pat'][t]])
         p = one(inp, PATTERN + 0x40)
         on = sum(1 for s in p['s'] if s[0])
-        check(p['t'] == t and len(p['s']) == 16, f"pattern: {TRACKS[t]} {p['n'] + 1}, {p['len']} steps, {on} on")
+        # every step the pattern could hold (four bars), whatever its length now
+        check(p['t'] == t and len(p['s']) == hello['steps'] and 1 <= p['len'] <= hello['steps'],
+              f"pattern: {TRACKS[t]} {p['n'] + 1}, {p['len']} of {len(p['s'])} steps, {on} on")
 
     # Set a step on the lead's last pattern, see the revision move, then put it back
     send(out, PATTERN, [2, 7])
