@@ -14,8 +14,10 @@ It puts back what it changes: the effects, the send effect, the transport. Over
 95 % average the firmware drops the track effects (`shed`), so a row with shed
 on undercounts them.
 """
+import fcntl
 import json
 import os
+import struct
 import sys
 import time
 
@@ -33,6 +35,23 @@ class Raw:
     def __init__(self, path):
         self.fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
         self.buf, self.inside, self.queue = [], False, []
+        self.grow()
+
+    def grow(self):
+        # ALSA's default 4 KB input buffer overruns on the ~9 KB hello before
+        # Python reads it: 64 KB, as the screen sets (screen/src/link.h). The
+        # kernel's struct snd_rawmidi_params: stream, buffer_size, avail_min,
+        # a flags word, 16 reserved bytes; SNDRV_RAWMIDI_IOCTL_PARAMS is
+        # _IOWR('W', 0x10, it). Native layout, so 32- and 64-bit both fit.
+        fmt = '@iNNI16s'
+        size = struct.calcsize(fmt)
+        size += -size % struct.calcsize('@N')  # the struct's own padding
+        req = (3 << 30) | (size << 16) | (ord('W') << 8) | 0x10
+        params = struct.pack(fmt, 1, 64 * 1024, 1, 0, bytes(16)).ljust(size, b'\0')
+        try:
+            fcntl.ioctl(self.fd, req, params)
+        except OSError as e:
+            print(f'(could not grow the MIDI input buffer: {e}; the hello may be cut)', file=sys.stderr)
 
     def send(self, m):
         os.write(self.fd, bytes([0xF0] + list(m.data) + [0xF7]))
