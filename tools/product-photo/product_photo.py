@@ -123,20 +123,88 @@ def subject_mask(srgb: np.ndarray, model: str, max_side: int) -> np.ndarray:
     return clean_mask(m)
 
 
-def fill_holes(alpha: np.ndarray) -> np.ndarray:
-    """Fill gaps fully enclosed by the subject (the model's mistakes on busy PCBs)."""
-    binary = (alpha > 0.5).astype(np.uint8)
-    inv = 1 - binary
-    # background regions that reach the frame edge are outside; the rest are holes
-    _, labels = cv2.connectedComponents(inv, connectivity=4)
+def _enclosed(binary: np.ndarray) -> np.ndarray:
+    """Background pixels fully enclosed by the subject (don't reach the frame edge)."""
+    _, labels = cv2.connectedComponents((1 - binary).astype(np.uint8), connectivity=4)
     edge_labels = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
-    outside = np.isin(labels, edge_labels[edge_labels > 0]) | (binary == 1)
-    holes = ~outside
-    if holes.any():
-        holes = cv2.dilate(holes.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
-        alpha = alpha.copy()
-        alpha[holes] = 1.0
-    return alpha
+    return ~(np.isin(labels, edge_labels[edge_labels > 0]) | (binary == 1))
+
+
+def resolve_holes(alpha: np.ndarray, srgb: np.ndarray, backdrop_srgb: np.ndarray, mode: str,
+                  tol: float = 0.12) -> tuple[np.ndarray, int]:
+    """Decide what's a real see-through hole (mounting holes, cutouts) and what's a
+    gap the model left in the board.
+
+    A gap the model left that shows the subject, not the backdrop, is filled. A
+    round, backdrop-coloured opening inside the subject is cut out even when the
+    model missed it. `keep` leaves the model's holes as they are; `fill` closes
+    every enclosed gap. Returns the new alpha and the number of real holes."""
+    if mode == "keep":
+        return alpha, 0
+    binary = (alpha > 0.5).astype(np.uint8)
+    enclosed = _enclosed(binary)
+    out = alpha.copy()
+    if mode == "fill":
+        if enclosed.any():
+            out[cv2.dilate(enclosed.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0] = 1.0
+        return out, 0
+    # mode == "auto"
+    like_bg = np.abs(srgb - backdrop_srgb).max(axis=2) < tol
+    solid = binary.astype(bool) | enclosed
+    ys, xs = np.nonzero(solid)
+    if len(xs) == 0:
+        return alpha, 0
+    size = max(xs.max() - xs.min(), ys.max() - ys.min())
+    min_area = math.pi * (0.01 * size) ** 2  # at least ~2% of the subject across
+    max_area = 0.03 * solid.sum()
+    real = np.zeros_like(binary)
+    # candidates: enclosed gaps plus backdrop-coloured blobs inside the subject
+    cand = (enclosed | (like_bg & solid)).astype(np.uint8)
+    cand = cv2.morphologyEx(cand, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(cand, 8)
+    for i in range(1, n):
+        area = stats[i, cv2.CC_STAT_AREA]
+        comp = labels == i
+        frac_bg = like_bg[comp].mean()
+        if area < min_area or area > max_area or frac_bg < 0.6:
+            continue
+        cnts, _ = cv2.findContours(comp.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        c = max(cnts, key=cv2.contourArea)
+        # round only: silkscreen boxes and lettering on a white backdrop match its
+        # colour too, but don't fill their enclosing circle
+        (cx, cy), r = cv2.minEnclosingCircle(c)
+        if cv2.contourArea(c) < 0.75 * math.pi * r * r:
+            continue
+        # a hole shows backdrop right through its middle; a bold white "O" doesn't
+        core = np.zeros_like(binary)
+        cv2.circle(core, (int(cx), int(cy)), max(1, int(0.5 * r)), 1, -1)
+        if like_bg[core > 0].mean() < 0.85:
+            continue
+        real |= comp.astype(np.uint8)
+    # fill every enclosed gap that isn't a real hole, then open the real ones
+    fill = enclosed & ~real.astype(bool)
+    if fill.any():
+        out[cv2.dilate(fill.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0] = 1.0
+    nreal = 0
+    if real.any():
+        nreal = cv2.connectedComponents(real, 8)[0] - 1
+        soft = cv2.GaussianBlur(cv2.dilate(real, np.ones((3, 3), np.uint8)).astype(np.float32), (0, 0), 1.0)
+        out = np.minimum(out, 1 - soft)
+    return out, nreal
+
+
+def sample_backdrop(lin: np.ndarray, alpha: np.ndarray) -> np.ndarray | None:
+    """Linear RGB of the backdrop around the subject (its lit part, not the shadow)."""
+    h, w = alpha.shape
+    solid = (alpha > 0.02).astype(np.uint8)
+    pad = max(9, int(0.02 * max(h, w))) | 1
+    near = cv2.dilate(solid, np.ones((pad, pad), np.uint8))
+    bg = lin[near == 0]
+    if bg.shape[0] < 1000:
+        return None
+    lum = luminance(bg)
+    lo, hi = np.percentile(lum, [50, 98])
+    return np.median(bg[(lum >= lo) & (lum <= hi)], axis=0)
 
 
 def clean_mask(alpha: np.ndarray) -> np.ndarray:
@@ -173,6 +241,8 @@ class Shot:
     warnings: list[str] = field(default_factory=list)
     cut: np.ndarray | None = None  # RGBA float, cropped to subject, colour-corrected sRGB
     backdrop: np.ndarray | None = None  # corrected backdrop colour in linear
+    backdrop_raw: np.ndarray | None = None  # backdrop colour as shot, linear
+    holes: int = 0  # real see-through holes found
     preview: tuple | None = None  # (small sRGB uint8, scale, full (h, w)) for the QC overlay
 
 
@@ -199,17 +269,9 @@ def measure_neutral(shot: Shot, card: str | None) -> None:
         shot.neutral = np.median(patch, axis=0)
         shot.neutral_src = f"card {x},{y},{bw},{bh}"
     else:
-        solid = (alpha > 0.02).astype(np.uint8)
-        pad = max(9, int(0.02 * max(h, w))) | 1
-        near = cv2.dilate(solid, np.ones((pad, pad), np.uint8))
-        bg = lin[near == 0]
-        if bg.shape[0] < 1000:
+        if shot.backdrop_raw is None:
             raise SystemExit(f"{shot.name}: almost no backdrop visible; use --card")
-        lum = luminance(bg)
-        # skip the subject's shadow and any clipped highlights
-        lo, hi = np.percentile(lum, [50, 98])
-        sel = bg[(lum >= lo) & (lum <= hi)]
-        shot.neutral = np.median(sel, axis=0)
+        shot.neutral = shot.backdrop_raw
         shot.neutral_src = "backdrop"
     if shot.neutral.max() > 0.95:  # linear ~ sRGB 250
         shot.warnings.append(
@@ -227,7 +289,8 @@ def apply_gains(shot: Shot, target_level: float, max_gain: float) -> None:
             "lighting or exposure differs a lot from the rest of the set")
     shot.gains = [round(float(g), 4) for g in gains]
     shot.lin = shot.lin * gains.astype(np.float32)
-    shot.backdrop = shot.neutral * gains  # = target_level on every channel
+    if shot.backdrop_raw is not None:
+        shot.backdrop = shot.backdrop_raw * gains
 
 
 # ---------------------------------------------------------------- geometry
@@ -582,10 +645,11 @@ def cmd_process(args) -> int:
         shot = Shot(path=f, name=f.stem)
         srgb = load_srgb(f)
         shot.alpha = subject_mask(srgb, args.model, args.mask_size)
-        if args.holes == "fill":
-            shot.alpha = fill_holes(shot.alpha)
-        shot.alpha = solidify(shot.alpha)
         shot.lin = srgb_to_linear(srgb).astype(np.float32)
+        shot.backdrop_raw = sample_backdrop(shot.lin, shot.alpha)
+        bd = shot.backdrop_raw if shot.backdrop_raw is not None else np.array([1.0, 1, 1])
+        shot.alpha, shot.holes = resolve_holes(shot.alpha, srgb, linear_to_srgb(bd), args.holes)
+        shot.alpha = solidify(shot.alpha)
         if args.wb != "none":
             measure_neutral(shot, args.card)
         shot.preview = qc_preview(srgb) + (srgb.shape[:2],)
@@ -670,7 +734,7 @@ def cmd_process(args) -> int:
             "file": str(s.path), "neutral_from": s.neutral_src,
             "neutral_srgb": None if s.neutral is None else
             [round(float(v) * 255) for v in linear_to_srgb(s.neutral)],
-            "gains": s.gains, "angle_deg": s.angle, "quad": s.quad, "warnings": s.warnings,
+            "gains": s.gains, "holes": s.holes, "angle_deg": s.angle, "quad": s.quad, "warnings": s.warnings,
         } for s in shots],
     }
     (out / "report.json").write_text(json.dumps(report, indent=2))
@@ -690,9 +754,9 @@ def main(argv=None) -> int:
     p.add_argument("-o", "--out", required=True, help="output folder")
     p.add_argument("--model", default="isnet-general-use",
                    help="rembg model: isnet-general-use (default), birefnet-general (best edges, slow), u2net")
-    p.add_argument("--holes", choices=["fill", "keep"], default="fill",
-                   help="fill: close gaps the model leaves inside the subject (default); "
-                        "keep: for subjects with real see-through openings")
+    p.add_argument("--holes", choices=["auto", "fill", "keep"], default="auto",
+                   help="auto: cut out round backdrop-coloured holes (mounting holes), fill other gaps "
+                        "the model leaves (default); fill: close every gap; keep: trust the model")
     p.add_argument("--mask-size", type=int, default=2048, help="longest side fed to the cutout model")
     g = p.add_argument_group("colour")
     g.add_argument("--wb", choices=["neutral", "none"], default="neutral",

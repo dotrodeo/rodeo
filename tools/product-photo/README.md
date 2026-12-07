@@ -43,3 +43,11 @@ lights for the set. With a coloured backdrop, use a gray card.
   and parts overhanging an edge (jacks, knobs) don't move it. Add `--aspect 20:100`
   (the board's real width:height) to fix the proportions exactly.
 - `--geometry none`: leave it.
+
+## Holes
+
+`--holes auto` (default) cuts out round openings that show the backdrop right
+through their middle, such as mounting holes, even where the cutout model missed
+them, and fills every other gap the model leaves in a board. White silkscreen on a
+white backdrop isn't mistaken for a hole because it isn't round, or (a bold "O")
+isn't backdrop-coloured in the middle. `fill` closes every gap; `keep` trusts the model.
