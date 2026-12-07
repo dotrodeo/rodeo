@@ -68,7 +68,7 @@ Pick options from what the maintainer asked for:
 | Show relative module sizes | `--scale uniform` (only if camera distance was fixed) |
 | Transparent PNGs | `--bg transparent` (the `master/` PNGs are always transparent) |
 | Brand colour background | `--bg '#rrggbb'` |
-| Brighter or darker set | `--exposure 0.3` (stops) or `--level 200` |
+| Brighter or darker set | `--level 240` (Derek's preference: the backdrop lands near white) or `--exposure 0.3` (stops) |
 | Other sizes | `--formats square=2048x2048,portrait=1080x1350,story=1080x1920` |
 | Cleaner edges (slower) | `--model birefnet-general` |
 | A shot taken sideways or upside down | `--rotate IMG_0431=90,IMG_0428=180` (clockwise) |
@@ -76,6 +76,9 @@ Pick options from what the maintainer asked for:
 
 Default formats: square 2048x2048 (shop listings), portrait 1080x1350 (Instagram feed),
 landscape 1920x1080 (site, video). Subject fills 80% of the frame (`--fill`).
+
+Derek finds the set-median level too dark: start with `--level 240` unless he asks
+otherwise, and check `report.json` for clipped silkscreen.
 
 Keep top-down and hero shots in separate runs: they need different geometry, and
 each set should match within itself.
