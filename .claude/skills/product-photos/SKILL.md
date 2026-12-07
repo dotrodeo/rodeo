@@ -36,6 +36,9 @@ fixes them:
   pipeline corrects it, but large corrections (warned in the report) cost quality.
 - Subject touches the frame edge, or highlights on knobs and jacks are blown out.
 - Phone shots: fine, ICC (Display P3) is converted to sRGB; HEIC needs pillow-heif.
+- White silkscreen running to the board edge on a light backdrop: the cutout can
+  spill a thin strip of backdrop along that edge. Check those edges; a darker
+  backdrop avoids it.
 
 Shooting advice when the maintainer asks: tripod, top-down for flat boards plus a separate
 angled hero shot, fixed manual white balance and exposure, same lights for the whole
@@ -68,6 +71,7 @@ Pick options from what the maintainer asked for:
 | Brighter or darker set | `--exposure 0.3` (stops) or `--level 200` |
 | Other sizes | `--formats square=2048x2048,portrait=1080x1350,story=1080x1920` |
 | Cleaner edges (slower) | `--model birefnet-general` |
+| A shot taken sideways or upside down | `--rotate IMG_0431=90,IMG_0428=180` (clockwise) |
 | Holes | default `auto` cuts out round backdrop-coloured openings (mounting holes) and fills the model's other gaps; `fill` closes all; `keep` trusts the model |
 
 Default formats: square 2048x2048 (shop listings), portrait 1080x1350 (Instagram feed),

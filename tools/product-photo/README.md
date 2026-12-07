@@ -46,8 +46,15 @@ lights for the set. With a coloured backdrop, use a gray card.
 
 ## Holes
 
-`--holes auto` (default) cuts out round openings that show the backdrop right
-through their middle, such as mounting holes, even where the cutout model missed
-them, and fills every other gap the model leaves in a board. White silkscreen on a
-white backdrop isn't mistaken for a hole because it isn't round, or (a bold "O")
-isn't backdrop-coloured in the middle. `fill` closes every gap; `keep` trusts the model.
+`--holes auto` (default) cuts out mounting holes, even where the cutout model missed
+them, and fills every other gap the model leaves in a board. It finds round
+openings with a circle transform and keeps the ones with a smooth, backdrop-coloured
+middle (allowing for the shade the board casts into the hole) and a crisp edge
+against board, silkscreen or a plated ring; a second pass catches openings that
+match a bright backdrop exactly. Encoder shafts, knob tops, square pads and
+lettering are rejected. `fill` closes every gap; `keep` trusts the model.
+
+## Shots taken the other way round
+
+`--rotate IMG_0431=90,IMG_0428=180` turns those shots clockwise before anything
+else, so a set reads the same way up.
