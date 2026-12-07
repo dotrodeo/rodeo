@@ -95,9 +95,21 @@ def watch(inp, out):
                 print('  said:', body['said'])
 
 
+def open_ports():
+    # On macOS, CoreMIDI can refuse a new client for a few seconds after the last
+    # run ended (error -304, which aborts the process): check in a child first.
+    import subprocess
+    for _ in range(10):
+        if subprocess.run([sys.executable, '-c', 'import mido; mido.get_input_names()'],
+                          capture_output=True).returncode == 0:
+            break
+        time.sleep(1.5)
+    return (mido.open_input(port_name(mido.get_input_names())),
+            mido.open_output(port_name(mido.get_output_names())))
+
+
 def main():
-    inp = mido.open_input(port_name(mido.get_input_names()))
-    out = mido.open_output(port_name(mido.get_output_names()))
+    inp, out = open_ports()
     flush(inp)
 
     send(out, 0x01)
