@@ -402,6 +402,14 @@ int main(void)
         sequencer.bpm   = (float)params::Get(params::kTempo);
         sequencer.swing = params::Get(params::kSwing) * 0.01f;
         sequencer.chord = params::Get(params::Id(seq::kChords, params::kChord));
+        for(int t = seq::kBass; t < seq::kTracks; t++)
+        {
+            seq::Arp& a = sequencer.arp[t];
+            a.mode      = (uint8_t)params::Get(params::Id(t, params::kArpMode));
+            a.rate      = (uint8_t)params::Get(params::Id(t, params::kArpRate));
+            a.octaves   = (uint8_t)params::Get(params::Id(t, params::kArpOctaves));
+            a.gate      = (uint8_t)params::Get(params::ArpGateId(t));
+        }
         Meter();
 
         Say(panel::Update(chain, sequencer, sound::Active() > 0));

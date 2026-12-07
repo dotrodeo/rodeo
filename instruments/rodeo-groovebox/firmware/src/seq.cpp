@@ -70,7 +70,7 @@ int StepNotes(int track, const Step& s, int* out)
         return n;
     }
     out[n++] = s.note;
-    if(track == kChords)
+    if(track != kDrums) // a chord's, or the notes of a bass or lead step to arpeggiate
         for(uint8_t m : s.more)
             if(m)
                 out[n++] = m;
@@ -86,7 +86,7 @@ int NoteVel(int track, const Step& s, int i)
                 return s.vels[lane] ? s.vels[lane] : s.vel;
         return s.vel;
     }
-    if(track == kChords && i >= 0 && i < kChordMax)
+    if(track != kDrums && i >= 0 && i < kChordMax)
     {
         // StepNotes skips an empty `more`: map its i back to the slot
         int slot = 0, k = 0;
@@ -109,7 +109,7 @@ int NoteGate(int track, const Step& s, int i)
                 return s.gates[lane] ? s.gates[lane] : s.gate;
         return s.gate;
     }
-    if(track == kChords && i >= 0 && i < kChordMax)
+    if(track != kDrums && i >= 0 && i < kChordMax)
     {
         int slot = 0, k = 0;
         for(int x : {(int)s.note, (int)s.more[0], (int)s.more[1]})
@@ -169,6 +169,24 @@ void GateName(int gate, char* buf, int n)
         snprintf(buf, n, "%d %d/8 steps", g / kGateUnits, g % kGateUnits);
 }
 
+const char* ArpModeName(int mode)
+{
+    static const char* const kNames[kArpModes] = {"off", "up", "down", "up-down", "down-up", "random", "order"};
+    return mode >= 0 && mode < kArpModes ? kNames[mode] : "?";
+}
+
+const char* ArpRateName(int rate)
+{
+    static const char* const kNames[kArpRates] = {"1/32", "1/16T", "1/16", "1/8T", "1/8", "1/4T", "1/4"};
+    return rate >= 0 && rate < kArpRates ? kNames[rate] : "?";
+}
+
+int ArpPulses(int rate)
+{
+    static const uint8_t kPulses[kArpRates] = {3, 4, 6, 8, 12, 16, 24};
+    return kPulses[Clamp(rate, 0, kArpRates - 1)];
+}
+
 const char* MeterName(int meter)
 {
     static const char* const kNames[kMeters] = {"4/4", "3/4", "2/4", "6/8", "5/8", "7/8"};
@@ -216,6 +234,10 @@ void Sequencer::Init(Output* out, Pattern (*patterns)[kPatterns])
     swing     = 0.f;
     chord     = kMajor;
     bar       = kBarSteps;
+    for(auto& a : arp)
+        a = Arp();
+    for(auto& a : arps_)
+        a = ArpState();
 }
 
 // ---- editing -------------------------------------------------------------------
@@ -231,10 +253,10 @@ void Sequencer::SetStep(int track, int pattern, int step, const Step& s)
     d.flags = s.flags & (kAccent | kTie);
     d.note  = track == kDrums ? s.note : (uint8_t)Clamp(s.note, 0, 127);
     for(int i = 0; i < kChordMax - 1; i++)
-        d.more[i] = track == kChords && d.note ? (uint8_t)Clamp(s.more[i], 0, 127) : 0;
+        d.more[i] = track != kDrums && d.note ? (uint8_t)Clamp(s.more[i], 0, 127) : 0;
     for(int i = 0; i < kLanes; i++)
     {
-        bool own   = (track == kDrums || (track == kChords && i < kChordMax)) && d.note;
+        bool own   = (track == kDrums || i < kChordMax) && d.note;
         d.vels[i]  = own ? (uint8_t)Clamp(s.vels[i], 0, 127) : 0;
         d.gates[i] = own ? (uint16_t)Clamp(s.gates[i], 0, kGateMax) : 0;
     }
@@ -284,10 +306,13 @@ int Sequencer::Toggle(int track, int pattern, int step, int value)
         s.vels[value]  = 0; // a new lane starts at the step's velocity and gate
         s.gates[value] = 0;
     }
-    else if(track != kChords)
+    else if(!Poly(track)) // a mono track: the step is the one note
     {
         result = s.note == value ? 0 : 1;
         s.note = result ? (uint8_t)Clamp(value, 1, 127) : 0;
+        s.more[0] = s.more[1] = 0;
+        for(int i = 1; i < kChordMax; i++)
+            s.vels[i] = 0, s.gates[i] = 0;
     }
     else
     {
@@ -348,18 +373,15 @@ bool Sequencer::SetNoteVel(int track, int pattern, int step, int value, int velo
             return false;
         s.vels[value] = (uint8_t)velocity;
     }
-    else if(track == kChords)
-    {
-        int slot = s.note == value ? 0 : s.more[0] == value ? 1 : s.more[1] == value ? 2 : -1;
-        if(slot < 0 || value == 0)
-            return false;
-        s.vels[slot] = (uint8_t)velocity;
-    }
     else
     {
-        if(s.note == 0 || s.note != value)
+        int slot = s.note == 0 || value == 0 ? -1 : s.note == value ? 0 : s.more[0] == value ? 1 : s.more[1] == value ? 2 : -1;
+        if(slot < 0)
             return false;
-        s.vel = (uint8_t)velocity;
+        if(slot == 0 && track != kChords) // a mono track's first note is the step's
+            s.vel = (uint8_t)velocity;
+        else
+            s.vels[slot] = (uint8_t)velocity;
     }
     SetStep(track, pattern, step, s);
     return true;
@@ -378,18 +400,15 @@ bool Sequencer::SetNoteGate(int track, int pattern, int step, int value, int gat
             return false;
         s.gates[value] = (uint16_t)gate;
     }
-    else if(track == kChords)
-    {
-        int slot = s.note == value ? 0 : s.more[0] == value ? 1 : s.more[1] == value ? 2 : -1;
-        if(slot < 0 || value == 0)
-            return false;
-        s.gates[slot] = (uint16_t)gate;
-    }
     else
     {
-        if(s.note == 0 || s.note != value)
+        int slot = s.note == 0 || value == 0 ? -1 : s.note == value ? 0 : s.more[0] == value ? 1 : s.more[1] == value ? 2 : -1;
+        if(slot < 0)
             return false;
-        s.gate = (uint16_t)gate;
+        if(slot == 0 && track != kChords)
+            s.gate = (uint16_t)gate;
+        else
+            s.gates[slot] = (uint16_t)gate;
     }
     SetStep(track, pattern, step, s);
     return true;
@@ -410,9 +429,7 @@ int SlotOf(int track, const Step& s, int value)
         return -1;
     if(track == kDrums)
         return value >= 0 && value < kLanes && (s.note & (1 << value)) ? value : -1;
-    if(track == kChords)
-        return value == 0 ? -1 : s.note == value ? 0 : s.more[0] == value ? 1 : s.more[1] == value ? 2 : -1;
-    return s.note == value ? 0 : -1;
+    return value == 0 ? -1 : s.note == value ? 0 : s.more[0] == value ? 1 : s.more[1] == value ? 2 : -1;
 }
 
 // Take `value` out of a drum or chord step (it's there): its own velocity and gate
@@ -483,7 +500,7 @@ bool Sequencer::NoteAt(int track, int pattern, int step, int value, int* velocit
     int         k = SlotOf(track, s, value);
     if(k < 0)
         return false;
-    bool own = track == kDrums || track == kChords;
+    bool own = track == kDrums || track == kChords || k > 0; // a mono track's first note is the step's
     if(velocity)
         *velocity = own && s.vels[k] ? s.vels[k] : s.vel;
     if(gate)
@@ -508,7 +525,7 @@ bool Sequencer::Nudge(int track, int pattern, int step, int value, int dstep, in
     if(bs == step && bv == value)
         return false;
 
-    if(track != kDrums && track != kChords) // a mono track: the step is the note
+    if(track != kDrums && !Poly(track)) // a mono track: the step is the note
     {
         Step a = p.s[step];
         a.note = (uint8_t)bv;
@@ -537,7 +554,7 @@ bool Sequencer::Nudge(int track, int pattern, int step, int value, int dstep, in
     {
         Step a = p.s[step], b = p.s[bs];
         bool swap = SlotOf(track, b, bv) >= 0;
-        if(!swap && track == kChords && Count(track, b) >= kChordMax)
+        if(!swap && track != kDrums && Count(track, b) >= kChordMax)
             return false;
         Held h = Take(track, a, value);
         if(swap)
@@ -639,6 +656,8 @@ void Sequencer::TakeRequest()
     if(r == kReqNone)
         return;
     req_ = kReqNone;
+    for(auto& a : arps_)
+        a.on = false;
     if(r == kReqStop)
     {
         if(!playing_)
@@ -722,11 +741,19 @@ void Sequencer::Run(double until)
             if(offs_[i].at < t_off)
                 t_off = offs_[i].at, first = i;
         double t_step = playing_ ? StepTime(step_) : kNever;
+        double t_arp  = kNever;
+        int    arp_at = -1;
+        if(playing_)
+            for(int k = 0; k < kTracks; k++)
+                if(arps_[k].on && arps_[k].next < t_arp)
+                    t_arp = arps_[k].next, arp_at = k;
         double t      = t_off;
         if(next_clock_ < t)
             t = next_clock_;
         if(t_step < t)
             t = t_step;
+        if(t_arp < t)
+            t = t_arp;
         if(t > until)
             break;
         pos_ = t;
@@ -743,8 +770,10 @@ void Sequencer::Run(double until)
             if(out_)
                 out_->Clock();
         }
-        else
+        else if(t == t_step) // a step before an arp's note at the same time: it may start one
             FireStep();
+        else
+            ArpTick(arp_at);
     }
     pos_ = until;
 }
@@ -785,7 +814,15 @@ void Sequencer::FireStep()
             double at = t0 + (double)gate * kPulsesPerStep / kGateUnits;
             return tie && at < next + 0.25 ? next + 0.25 : at;
         };
-        if(t == kDrums)
+        if(t != kDrums && arp[t].mode != kArpOff)
+        {
+            int notes[kLanes];
+            int g = 0, n = StepNotes(t, s, notes);
+            for(int i = 0; i < n; i++)
+                g = NoteGate(t, s, i) > g ? NoteGate(t, s, i) : g;
+            StartArp(t, s, k, t0, end(g), tie, acc);
+        }
+        else if(t == kDrums)
         {
             for(int lane = 0; lane < kLanes; lane++)
                 if(s.note & (1 << lane))
@@ -802,6 +839,113 @@ void Sequencer::FireStep()
         else
             NoteOn(t, s.note, Clamp(s.vel + acc, 1, 127), end(s.gate), tie);
     }
+}
+
+double Sequencer::Swung(double p) const
+{
+    // Swing delays every second step: within a pair of steps, the first's
+    // time stretches and the second's shrinks, so a time between two steps
+    // keeps its place between them
+    double sw   = (swing < 0.f ? 0.f : swing > 0.75f ? 0.75f : swing) * kPulsesPerStep;
+    double pair = 2.0 * kPulsesPerStep;
+    double k    = (double)(int64_t)(p / pair);
+    double r    = p - k * pair;
+    double t    = r < kPulsesPerStep ? r * (kPulsesPerStep + sw) / kPulsesPerStep
+                                     : kPulsesPerStep + sw + (r - kPulsesPerStep) * (kPulsesPerStep - sw) / kPulsesPerStep;
+    return origin_ + k * pair + t;
+}
+
+void Sequencer::StartArp(int track, const Step& s, int32_t k, double t0, double end, bool tie, int accent)
+{
+    ArpState& a = arps_[track];
+    // A tie into this step carries the arpeggio on, in its place (if it was
+    // still going, or ended just as this step began); otherwise the step
+    // starts it again from its first note
+    bool carry = a.on && a.tie && t0 <= a.end + 0.5;
+    int  notes[kLanes];
+    int  n = StepNotes(track, s, notes);
+    if(n > kChordMax)
+        n = kChordMax;
+    a.n = (int8_t)n;
+    for(int i = 0; i < n; i++)
+    {
+        a.notes[i] = (uint8_t)notes[i];
+        a.vels[i]  = (uint8_t)NoteVel(track, s, i);
+    }
+    a.on  = n > 0;
+    a.tie = tie;
+    a.end = end;
+    if(!carry)
+    {
+        a.count  = 0;
+        a.grid   = (double)k * kPulsesPerStep;
+        a.next   = t0;
+        a.accent = (uint8_t)accent;
+    }
+}
+
+void Sequencer::ArpTick(int track)
+{
+    ArpState& a   = arps_[track];
+    double    now = a.next;
+    const Arp set = arp[track];
+    int       rp  = ArpPulses(set.rate);
+    a.grid += rp;
+    a.next = Swung(a.grid);
+    if(now >= a.end || a.n <= 0 || set.mode == kArpOff)
+    {
+        a.on = false;
+        return;
+    }
+    // The notes it walks: the step's, then an octave up, and so on. Sorted low
+    // to high, except in order mode
+    int idx[kChordMax];
+    for(int i = 0; i < a.n; i++)
+        idx[i] = i;
+    if(set.mode != kArpOrder)
+        for(int i = 1; i < a.n; i++)
+            for(int j = i; j > 0 && a.notes[idx[j]] < a.notes[idx[j - 1]]; j--)
+            {
+                int x = idx[j];
+                idx[j] = idx[j - 1], idx[j - 1] = x;
+            }
+    int oct = Clamp(set.octaves, 1, kArpOctavesMax);
+    int len = a.n * oct;
+    int c   = (int)(a.count % 0x40000000);
+    int j;
+    switch(set.mode)
+    {
+        case kArpDown: j = len - 1 - c % len; break;
+        case kArpUpDown:
+        case kArpDownUp:
+        {
+            int period = len > 1 ? 2 * len - 2 : 1;
+            int x      = c % period;
+            j          = x < len ? x : period - x;
+            if(set.mode == kArpDownUp)
+                j = len - 1 - j;
+            break;
+        }
+        case kArpRandom:
+            rand_ = rand_ * 1664525u + 1013904223u;
+            j     = (int)((rand_ >> 16) % (uint32_t)len);
+            break;
+        default: j = c % len; break; // up, and order
+    }
+    a.count++;
+    int i    = idx[j % a.n];
+    int note = a.notes[i] + 12 * (j / a.n);
+    while(note > 127)
+        note -= 12;
+    int vel  = Clamp(a.vels[i] + a.accent, 1, 127);
+    a.accent = 0;
+    if(mute_[track])
+        return;
+    bool   legato = set.gate > 100;
+    double off    = legato ? a.next + 0.25 : now + rp * Clamp(set.gate, 5, 100) / 100.0;
+    if(off > a.end)
+        off = a.end > now ? a.end : now + 0.25;
+    NoteOn(track, note, vel, off, legato && a.next < a.end);
 }
 
 void Sequencer::NoteOn(int track, int note, int vel, double off_at, bool tie)
@@ -871,7 +1015,7 @@ int Sequencer::Record(int track, int note, int velocity)
         if(late)
             skip_lanes_[track] = (uint8_t)((skip_[track] == idx ? skip_lanes_[track] : 0) | (1 << lane));
     }
-    else if(track == kChords)
+    else if(Poly(track))
     {
         uint8_t v = (uint8_t)Clamp(velocity, 1, 127);
         if(s.note == 0)

@@ -88,13 +88,15 @@ const flash = Array.from({ length: 4 }, () => new Float32Array(STEPS));
 const LFO_PAGE = ['LFO', ['lfodest', 'lfoshape', 'lforate', 'lfodepth']];
 const FX_PAGE = ['FX', ['fxtype', 'fxa', 'fxb', 'fxmix']]; // firmware/src/insert.h
 const MIX_PAGE = ['MIX', ['level', 'pan', 'send', 'fxtime']]; // fxtime: the shared reverb's size
+const ARP_PAGE = ['ARP', ['arpmode', 'arprate', 'arpoctaves', 'arpgate']]; // firmware/src/seq.h's Arp
 const PAGES = {
   drums:  [['KIT', ['kit', 'tune', 'decay', 'level']], ['FILTER', ['cutoff', 'resonance', 'drive', 'send']], LFO_PAGE, FX_PAGE, MIX_PAGE],
-  synth:  [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'glide']], LFO_PAGE, FX_PAGE, MIX_PAGE],
-  chords: [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'chord']], LFO_PAGE, FX_PAGE, MIX_PAGE],
+  synth:  [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'glide']], ARP_PAGE, LFO_PAGE, FX_PAGE, MIX_PAGE],
+  chords: [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'chord']], ARP_PAGE, LFO_PAGE, FX_PAGE, MIX_PAGE],
 };
 const LABEL = { resonance: 'RES', lfodest: 'DEST', lfoshape: 'SHAPE', lforate: 'RATE', lfodepth: 'DEPTH',
-                fxtype: 'TYPE', fxa: 'RATE', fxb: 'DEPTH', fxmix: 'MIX', fxtime: 'SIZE' };
+                fxtype: 'TYPE', fxa: 'RATE', fxb: 'DEPTH', fxmix: 'MIX', fxtime: 'SIZE',
+                arpmode: 'MODE', arprate: 'RATE', arpoctaves: 'OCTAVES', arpgate: 'GATE' };
 const fxRateHz = a => 0.05 * Math.pow(100, Math.max(0, Math.min(1000, a)) / 1000); // insert.cpp's RateHz
 const label = n => LABEL[n] || n.toUpperCase();
 // firmware/src/lfo.cpp's rates: a cycle's length in beats at each division, and
@@ -134,6 +136,7 @@ function show(key, v) {
     if(type === 1) return v % 100 === 0 ? LFO_NAMES[v / 100] : `${Math.round(lfoBeatsAt(v) * 60000 / model.bpm)}MS`;
     return `${fxRateHz(v).toFixed(2)}HZ`;
   }
+  if(key.endsWith('.arpgate')) return v > 100 ? 'LEGATO' : `${v}%`;
   if(key.endsWith('.lforate'))   // a division by name, between them Hz at the tempo
     return v % 100 === 0 ? LFO_NAMES[v / 100] : `${(model.bpm / 60 / lfoBeatsAt(v)).toFixed(2)}HZ`;
   if(p.names) return (p.names[v - p.min] || '').toUpperCase().slice(0, 6);
@@ -239,7 +242,8 @@ const demo = (() => {
     tick(dt) {
       for(let k = 0; k < 4; k++) vals[k] += (targets[k] - vals[k]) * Math.min(1, dt * 3);
       const pages = pagesOf(model.track), pg = pages[Math.min(model.page, pages.length - 1)];
-      model.page4 = { title: pg[0], items: pg[1].map((n, k) => ({ name: label(n), norm: vals[k], text: String(Math.round(vals[k] * 100)), value: Math.round(vals[k] * (k === 2 ? 1000 : pg[0] === 'OSC' && k === 0 ? 6 : 4)) })) };
+      model.page4 = { title: pg[0], items: pg[1].map((n, k) => ({ name: label(n), norm: vals[k], text: String(Math.round(vals[k] * 100)), value: pg[0] === 'ARP' ? [1 + Math.round(vals[k] * 5), Math.round(vals[k] * 6), 1 + Math.round(vals[k] * 3), 20 + Math.round(vals[k] * 80)][k]
+                                                                                                                    : Math.round(vals[k] * (k === 2 ? 1000 : pg[0] === 'OSC' && k === 0 ? 6 : 4)) })) };
       if(!model.playing) return;
       phase += dt / (60 / model.bpm / 4);
       while(phase >= 1 || model.step < 0) {
@@ -651,15 +655,15 @@ const stepW = SEQ.stepW + SEQ.gap;
 function notesOf(t, st) {
   if(!st[0]) return [];
   if(t === 0) { const out = []; for(let l = 0; l < 8; l++) if(st[0] & (1 << l)) out.push(l); return out; }
-  if(t === 3) return [st[0], st[4] || 0, st[5] || 0].filter(n => n > 0); // a chord step's own notes
-  return [st[0]];
+  // a chord step's own notes, or those a bass or lead step holds for its arpeggiator
+  return [st[0], st[4] || 0, st[5] || 0].filter(n => n > 0);
 }
 
 // A note's own velocity (firmware/src/seq.h's vels): a drum lane's, or a chord
 // note's; 0 there follows the step's
 function noteVel(t, st, n) {
   if(t === 0) return st[4 + n] || st[1] || 100;
-  if(t === 3) { const slot = [st[0], st[4], st[5]].indexOf(n); if(slot >= 0) return st[6 + slot] || st[1] || 100; }
+  { const slot = [st[0], st[4], st[5]].indexOf(n); if(slot >= 0) return st[6 + slot] || st[1] || 100; }
   return st[1] || 100;
 }
 
@@ -855,6 +859,39 @@ function drawGraph(x, y, w, h, t, title, items) {
       if(i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
     }
     stroke(tint(t, 0.6), 2);
+    return;
+  } else if(title === 'ARP') {
+    // a bar of the arpeggio (firmware/src/seq.cpp's ArpTick): the notes of the step at
+    // the cursor (or playing), one after another at the rate, each as long as the gate
+    const PULSES = [3, 4, 6, 8, 12, 16, 24];
+    const mode = Math.max(0, Math.min(6, items[0].value | 0)), rate = Math.max(0, Math.min(6, items[1].value | 0));
+    const oct = Math.max(1, Math.min(4, items[2].value | 0)), gate = Math.max(5, Math.min(101, items[3].value | 0));
+    const p = model.steps[t], at = model.live && model.cursor >= 0 ? model.cursor : Math.max(0, model.step >= 0 ? model.step % p.len : 0);
+    let notes = notesOf(t, p.s[at] || [0]).slice(0, 3);
+    if(!notes.length) notes = t === 3 ? [60, 64, 67] : [48];
+    if(mode !== 6) notes = [...notes].sort((a, b) => a - b);
+    const len = notes.length * oct, rp = PULSES[rate], count = 96 / rp;
+    const pick = c => {
+      if(mode === 2) return len - 1 - c % len;
+      if(mode === 3 || mode === 4) {
+        const period = len > 1 ? 2 * len - 2 : 1, x2 = c % period, j = x2 < len ? x2 : period - x2;
+        return mode === 4 ? len - 1 - j : j;
+      }
+      if(mode === 5) { const z = Math.sin(c * 12.9898 + 78.233) * 43758.5453; return Math.floor((z - Math.floor(z)) * len) % len; }
+      return c % len;
+    };
+    const noteAt = j => notes[j % notes.length] + 12 * Math.floor(j / notes.length);
+    const lo = Math.min(...notes), hi = Math.max(...notes) + 12 * (oct - 1);
+    const yOf = n => y + h - 10 - (hi > lo ? (n - lo) / (hi - lo) : 0.5) * (h - 24);
+    const cw = w / count, play = Math.floor((lfoBeats * 24 / rp) % count);
+    if(mode === 0) {
+      notes.forEach(n => { ctx.beginPath(); ctx.moveTo(x + 4, yOf(n)); ctx.lineTo(x + w / 2, yOf(n)); stroke(tint(t, 0.5), 4); });
+      return;
+    }
+    for(let c = 0; c < count; c++) {
+      const n = noteAt(pick(c)), x0 = x + c * cw, x1 = x0 + cw * (gate > 100 ? 1 : gate / 100) - 2, now = model.playing && c === play;
+      ctx.beginPath(); ctx.moveTo(x0, yOf(n)); ctx.lineTo(Math.max(x0 + 3, x1), yOf(n)); stroke(now ? INK : TRACKS[t].color, now ? 6 : 4);
+    }
     return;
   } else if(title === 'LFO') {
     // the wave at its depth, and a dot where the LFO really is (the Rodeo says, about

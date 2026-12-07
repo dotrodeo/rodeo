@@ -108,7 +108,7 @@ void SayStep(const seq::Sequencer& s, int t)
                  st.flags & seq::kAccent ? ", accent" : "");
     else if(st.note == 0)
         snprintf(said, sizeof said, "step %d: off", cur.step + 1);
-    else if(t == seq::kChords)
+    else if(t == seq::kChords || st.more[0]) // a chord, or notes for the arpeggiator
     {
         int  notes[8], n = seq::StepNotes(t, st, notes);
         char names[32] = "";

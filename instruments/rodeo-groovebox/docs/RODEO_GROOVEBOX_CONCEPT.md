@@ -3,7 +3,7 @@ title: "rodeo-groovebox — the instrument as built"
 tags: [rodeo, rodeo-groovebox, instrument, rev-b, sequencer, firmware]
 status: firmware runs on the maintainer's Rev B (2026-12-01), checked with the browser screen; the Pi's screen not started
 created: 2026-12-01
-updated: 2026-12-05
+updated: 2026-12-07
 ---
 
 # rodeo-groovebox — the instrument as built
@@ -58,6 +58,19 @@ E4 turn  page; held, view  hold 1 s  save  E7 turn  velocity              tap  a
 | drums | KIT: kit, tune, decay, level | FILTER: cutoff, resonance, drive, send | LFO |
 | bass, lead | ENVELOPE: attack, decay, sustain, release | FILTER: cutoff, resonance, envelope, drive | OSC: shape, detune, octave, glide |
 | chords | the same | the same | OSC: shape, detune, octave, chord |
+
+The synth tracks' page 4 is **ARP** (below); then each track's LFO, FX and MIX.
+
+Each synth track (bass, lead, chords) has an **ARP** page after OSC: MODE (off, up,
+down, up-down, down-up, random, order), RATE (1/32, 1/16T, 1/16, 1/8T, 1/8, 1/4T,
+1/4, locked to the tempo and swung with the steps), OCTAVES (1–4) and GATE (5–100 %
+of the rate, then legato). With it on, a step's notes play one at a time at the rate
+for as long as the step's gate lasts, instead of together: no keyboard needed, the
+pattern holds the keys. A new step starts the arpeggio again from its first note; a
+tie carries it on, in its place, with the next step's notes. An accented step accents
+its first note. With the arp on, a bass or lead step takes up to three notes in the
+roll, as a chord step does (off, those tracks play a step's first note only); a single
+note arpeggiates over the octaves. MIDI out carries the notes as played.
 
 Every track has a last page, **LFO**: destination (off, cutoff ±3 octaves, pitch ±1
 octave (the drums' tune), level, pan), shape (sine, triangle, saw, square, random),
