@@ -211,6 +211,10 @@ def measure_neutral(shot: Shot, card: str | None) -> None:
         sel = bg[(lum >= lo) & (lum <= hi)]
         shot.neutral = np.median(sel, axis=0)
         shot.neutral_src = "backdrop"
+    if shot.neutral.max() > 0.95:  # linear ~ sRGB 250
+        shot.warnings.append(
+            "neutral is clipped white, so white balance and exposure can't be measured; "
+            "shoot the backdrop a stop darker or put a gray card in frame (--card)")
     if np.any(shot.neutral <= 1e-4):
         raise SystemExit(f"{shot.name}: neutral sample is black in a channel; check --card")
 
@@ -411,10 +415,26 @@ def straighten(shot: Shot, rgb_lin: np.ndarray, alpha: np.ndarray, mode: str,
 
 # ---------------------------------------------------------------- cut + compose
 
+def solidify(alpha: np.ndarray) -> np.ndarray:
+    """Make the subject's interior fully opaque. Models often leave dark, glossy areas
+    (black solder mask) partly transparent, which would let the backdrop through.
+    Only a thin band at the outline (and around kept holes) stays soft."""
+    solid = (alpha > 0.5).astype(np.uint8)
+    k = max(3, int(0.004 * max(alpha.shape))) | 1
+    core = cv2.erode(solid, np.ones((k, k), np.uint8))
+    a = alpha.copy()
+    a[core > 0] = 1.0
+    return a
+
+
 def decontaminate(rgb_lin: np.ndarray, alpha: np.ndarray, backdrop: np.ndarray) -> np.ndarray:
-    """Remove backdrop colour bleeding into soft edges: F = (I - (1-a)B) / a."""
+    """Remove backdrop colour bleeding into soft edges: F = (I - (1-a)B) / a.
+    Only in a thin band around the outline; elsewhere it would invent colour."""
     a = alpha[..., None]
-    edge = (alpha > 0.02) & (alpha < 0.98)
+    solid = (alpha > 0.5).astype(np.uint8)
+    k = max(5, int(0.006 * max(alpha.shape))) | 1
+    band = cv2.dilate(solid, np.ones((k, k), np.uint8)) - cv2.erode(solid, np.ones((k, k), np.uint8))
+    edge = (alpha > 0.02) & (alpha < 0.98) & (band > 0)
     f = rgb_lin.copy()
     fe = (rgb_lin - (1 - a) * backdrop) / np.maximum(a, 0.02)
     f[edge] = np.clip(fe[edge], 0, 1)
@@ -564,6 +584,7 @@ def cmd_process(args) -> int:
         shot.alpha = subject_mask(srgb, args.model, args.mask_size)
         if args.holes == "fill":
             shot.alpha = fill_holes(shot.alpha)
+        shot.alpha = solidify(shot.alpha)
         shot.lin = srgb_to_linear(srgb).astype(np.float32)
         if args.wb != "none":
             measure_neutral(shot, args.card)
