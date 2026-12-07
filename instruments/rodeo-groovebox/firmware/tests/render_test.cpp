@@ -189,6 +189,8 @@ void TestStore()
     a.SetMute(seq::kChords, true);
     params::Set(params::kMeter, seq::k78);
     params::Set(params::Id(seq::kBass, params::kCutoff), 123);
+    params::Set(params::Id(seq::kBass, params::kArpMode), seq::kArpUpDown);
+    params::Set(params::ArpGateId(seq::kLead), seq::kArpGateLegato);
     params::Set(params::kMain, 1);
     static char text[96 * 1024];
     size_t n = store::Format(text, sizeof text, a);
@@ -196,6 +198,8 @@ void TestStore()
     Check(!strstr(text, "\nmain ") && !strstr(text, "\ntrack "), "store: where the panel is isn't saved");
     params::Set(params::kMeter, seq::k44);
     params::Set(params::Id(seq::kBass, params::kCutoff), 900);
+    params::Set(params::Id(seq::kBass, params::kArpMode), seq::kArpOff);
+    params::Set(params::ArpGateId(seq::kLead), 50);
     b.Init(nullptr);
     store::Parse(text, b);
     bool same = true;
@@ -219,6 +223,13 @@ void TestStore()
           "store: the patterns playing and the mutes back");
     Check(params::Get(params::kMeter) == seq::k78 && params::Get(params::Id(seq::kBass, params::kCutoff)) == 123,
           "store: the parameters back, the meter too");
+    Check(params::Get(params::Id(seq::kBass, params::kArpMode)) == seq::kArpUpDown
+              && params::Get(params::ArpGateId(seq::kLead)) == seq::kArpGateLegato,
+          "store: the arpeggiators' settings back");
+    Check(!strcmp(params::PageName(seq::kLead, 3), "ARP") && params::PageParam(seq::kLead, 3, 3) == params::ArpGateId(seq::kLead)
+              && params::PageParam(seq::kChords, 2, 3) == params::Id(seq::kChords, params::kChord),
+          "params: the ARP page after OSC, its gate the fourth slider");
+    params::Set(params::Id(seq::kBass, params::kArpMode), seq::kArpOff);
     params::Set(params::kMain, 0);
     params::Set(params::kMeter, seq::k44);
 }

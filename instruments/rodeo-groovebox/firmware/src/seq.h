@@ -119,6 +119,39 @@ const char* ChordName(int chord);
 /** The notes of a chord on `root`, into `out` (3 at most). Returns how many. */
 int ChordNotes(int chord, int root, int* out);
 
+/** The arpeggiator, on a synth track: a step's notes (up to three, over
+ *  `octaves`) played one at a time at `rate` for as long as the step's gate
+ *  lasts, instead of together. A tie carries it on into the next step without
+ *  starting over. With it on, a bass or lead step holds up to three notes, as
+ *  a chord step does; off, those tracks play a step's first note only. */
+enum ArpMode : uint8_t
+{
+    kArpOff,
+    kArpUp,
+    kArpDown,
+    kArpUpDown, // the top and bottom once each
+    kArpDownUp,
+    kArpRandom,
+    kArpOrder, // as the step lists them (as they were put in)
+    kArpModes,
+};
+const char* ArpModeName(int mode);
+/** The rates, slowest last: 1/32, 1/16T, 1/16, 1/8T, 1/8, 1/4T, 1/4. */
+constexpr int kArpRates = 7;
+const char*   ArpRateName(int rate);
+/** A rate's length in pulses (24 a beat): 3, 4, 6, 8, 12, 16, 24. */
+int ArpPulses(int rate);
+constexpr int kArpOctavesMax = 4;
+constexpr int kArpGateLegato = 101; // a gate past 100 %: each note runs into the next
+
+struct Arp
+{
+    uint8_t mode    = kArpOff;
+    uint8_t rate    = 2; // 1/16
+    uint8_t octaves = 1;
+    uint8_t gate    = 50; // % of the rate, 5..100, or kArpGateLegato
+};
+
 /** Where the sequencer's notes and clock go. */
 struct Output
 {
@@ -171,6 +204,12 @@ class Sequencer
     /** Swap step `step` with the one `dir` later (wrapping within the length):
      *  the steps view's nudge. Returns where the step is now. */
     int MoveStep(int track, int pattern, int step, int dir);
+    /** Whether a step on `track` takes several notes when one is added: the
+     *  chord track always, bass and lead while their arpeggiator is on. */
+    bool Poly(int track) const
+    {
+        return track == kChords || (track > kDrums && track < kTracks && arp[track].mode != kArpOff);
+    }
     /** The chord track's step as the `chord` shape on `root`. */
     void SetChord(int pattern, int step, int root);
     /** Rotate a pattern's steps (within its length) by one: +1 later, -1 earlier. */
@@ -203,6 +242,7 @@ class Sequencer
     float swing = 0.f;   // 0..0.75 of a step, on every second step
     int   chord = kMajor;
     int   bar   = kBarSteps; // steps in a bar (the time signature): queued patterns start on one
+    Arp   arp[kTracks];          // each synth track's arpeggiator (the drums' is never used)
 
     /** The step a track is on now (its own, within its pattern's length), and the
      *  global count since Play(). -1 before the first. */
@@ -239,9 +279,24 @@ class Sequencer
     };
     static constexpr int kOffs = 48;
 
+    // A track's arpeggiator as it plays: the notes it walks, and when
+    struct ArpState
+    {
+        bool    on = false, tie = false;
+        double  next = 0, end = 0; // the next note's time, and when it stops (pulses)
+        double  grid = 0;          // the next note's place before swing, pulses since Play
+        int32_t count = 0;         // notes played since it started
+        int8_t  n = 0;
+        uint8_t notes[kChordMax] = {}, vels[kChordMax] = {};
+        uint8_t accent = 0;        // added to the next note's velocity: an accented step's first
+    };
+
     double StepTime(int32_t k) const;
+    double Swung(double pulses) const; // a time before swing, from Play, as it plays
     void   Run(double until);
     void   FireStep();
+    void   StartArp(int track, const Step& s, int32_t k, double t0, double end, bool tie, int accent);
+    void   ArpTick(int track);
     void   NoteOn(int track, int note, int vel, double off_at, bool tie);
     void   ReleaseAll();
     void   Touch(int track) { rev_[track]++; }
@@ -274,5 +329,8 @@ class Sequencer
 
     Off offs_[kOffs];
     int n_offs_ = 0;
+
+    ArpState arps_[kTracks];
+    uint32_t rand_ = 1;
 };
 } // namespace seq

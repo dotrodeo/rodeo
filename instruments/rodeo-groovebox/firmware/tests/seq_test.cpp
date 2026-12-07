@@ -530,6 +530,173 @@ void TestLongPatterns()
     Run(S, 0.01);
 }
 
+
+// A chord step of these notes, held `gate` eighths of a step
+seq::Step Chord3(int a, int b, int c, int gate, int flags = 0)
+{
+    seq::Step st = St(a, 100, gate, flags);
+    st.more[0]   = (uint8_t)b;
+    st.more[1]   = (uint8_t)c;
+    return st;
+}
+
+std::vector<int> Notes(int track)
+{
+    std::vector<int> v;
+    for(auto& e : Of(Ev::On, track))
+        v.push_back(e.note);
+    return v;
+}
+
+void TestArp()
+{
+    constexpr int kBar = 16 * seq::kGateUnits;
+    // Up, a 1/16 rate: the chord's notes one a step, for the step's gate (a bar)
+    Fresh(S);
+    S.arp[seq::kChords].mode = seq::kArpUp;
+    S.SetStep(seq::kChords, 0, 0, Chord3(67, 60, 64, kBar));
+    S.Play();
+    Run(S, 4.0 - 1e-6);
+    auto ons = Of(Ev::On, seq::kChords);
+    bool ok  = ons.size() == 16;
+    for(size_t i = 0; ok && i < ons.size(); i++)
+        ok = ons[i].note == (int[]){60, 64, 67}[i % 3] && Near(ons[i].at, i * 0.25);
+    Check(ok, "arp: up, low to high, a note a sixteenth for the step's bar-long gate");
+    auto offs = Of(Ev::Off, seq::kChords);
+    Check(!offs.empty() && Near(offs[0].at, 0.125), "arp: a 50 % gate ends each note half way to the next");
+    S.Stop();
+    Run(S, 0.01);
+    Check(Balanced(), "arp: Stop ends it");
+
+    // The modes, over two octaves
+    struct Case
+    {
+        int              mode;
+        std::vector<int> want;
+        const char*      what;
+    } cases[] = {
+        {seq::kArpDown, {79, 76, 72, 67, 64, 60, 79}, "arp: down, from the top octave"},
+        {seq::kArpUpDown, {60, 64, 67, 72, 76, 79, 76, 72, 67, 64, 60, 64}, "arp: up-down, the ends once each"},
+        {seq::kArpDownUp, {79, 76, 72, 67, 64, 60, 64, 67, 72, 76, 79, 76}, "arp: down-up"},
+        {seq::kArpOrder, {67, 60, 64, 79, 72, 76, 67}, "arp: order, as the step lists them"},
+    };
+    for(const Case& c : cases)
+    {
+        Fresh(S);
+        S.arp[seq::kChords].mode    = (uint8_t)c.mode;
+        S.arp[seq::kChords].octaves = 2;
+        S.SetStep(seq::kChords, 0, 0, Chord3(67, 60, 64, kBar));
+        S.Play();
+        Run(S, c.want.size() * 0.25 - 1e-6);
+        Check(Notes(seq::kChords) == c.want, c.what);
+    }
+
+    // Random stays within the notes
+    Fresh(S);
+    S.arp[seq::kChords].mode    = seq::kArpRandom;
+    S.arp[seq::kChords].octaves = 3;
+    S.SetStep(seq::kChords, 0, 0, Chord3(60, 64, 67, kBar));
+    S.Play();
+    Run(S, 4.0 - 1e-6);
+    ok = Notes(seq::kChords).size() == 16;
+    for(int n : Notes(seq::kChords))
+        ok = ok && (n % 12 == 0 || n % 12 == 4 || n % 12 == 7) && n >= 60 && n <= 91;
+    Check(ok, "arp: random, among the chord's notes over three octaves");
+
+    // The rates; and the gate shorter than the rate's grid ends it
+    Fresh(S);
+    S.arp[seq::kChords].mode = seq::kArpUp;
+    S.arp[seq::kChords].rate = 3; // 1/8T: 8 pulses, a third of a beat
+    S.SetStep(seq::kChords, 0, 0, Chord3(60, 64, 67, 4 * seq::kGateUnits)); // a beat
+    S.Play();
+    Run(S, 2.0);
+    ons = Of(Ev::On, seq::kChords);
+    Check(ons.size() == 3 && Near(ons[1].at, 1 / 3.0) && Near(ons[2].at, 2 / 3.0),
+          "arp: 1/8T, three notes in the step's one-beat gate, then it stops");
+
+    // Legato: each note runs on into the next
+    Fresh(S);
+    S.arp[seq::kChords].mode = seq::kArpUp;
+    S.arp[seq::kChords].gate = seq::kArpGateLegato;
+    S.SetStep(seq::kChords, 0, 0, Chord3(60, 64, 67, 4 * seq::kGateUnits));
+    S.Play();
+    Run(S, 2.0);
+    offs = Of(Ev::Off, seq::kChords);
+    Check(offs.size() == 4 && offs[0].note == 60 && Near(offs[0].at, 0.25 + 0.25 / 24), "arp: legato, overlapping into the next note");
+    Check(Balanced(), "arp: legato leaves nothing hanging");
+
+    // A new step starts it again; a tie carries it on in its place, with the next step's notes
+    Fresh(S);
+    S.arp[seq::kChords].mode = seq::kArpUp;
+    S.SetStep(seq::kChords, 0, 0, Chord3(60, 64, 67, 8 * seq::kGateUnits));
+    S.SetStep(seq::kChords, 0, 8, Chord3(62, 65, 69, 8 * seq::kGateUnits));
+    S.Play();
+    Run(S, 4.0 - 1e-6);
+    auto n = Notes(seq::kChords);
+    Check(n.size() == 16 && n[7] == 64 && n[8] == 62, "arp: the next chord step starts again from its lowest");
+    Fresh(S);
+    S.arp[seq::kChords].mode = seq::kArpUp;
+    S.SetStep(seq::kChords, 0, 0, Chord3(60, 64, 67, 8 * seq::kGateUnits, seq::kTie));
+    S.SetStep(seq::kChords, 0, 8, Chord3(62, 65, 69, 8 * seq::kGateUnits));
+    S.Play();
+    Run(S, 4.0 - 1e-6);
+    n = Notes(seq::kChords);
+    Check(n.size() == 16 && n[7] == 64 && n[8] == 69 && n[9] == 62, "arp: a tie carries it on in its place");
+
+    // Swing: a 1/16 arp swings with the steps
+    Fresh(S);
+    S.arp[seq::kChords].mode = seq::kArpUp;
+    S.swing                  = 0.5f;
+    S.SetStep(seq::kChords, 0, 0, Chord3(60, 64, 67, kBar));
+    S.Play();
+    Run(S, 1.0 - 1e-6);
+    ons = Of(Ev::On, seq::kChords);
+    Check(ons.size() == 4 && Near(ons[1].at, 0.375) && Near(ons[2].at, 0.5) && Near(ons[3].at, 0.875),
+          "arp: swing, every second sixteenth late as the steps are");
+
+    // Accent: the first note only; mute: silent
+    Fresh(S);
+    S.arp[seq::kChords].mode = seq::kArpUp;
+    S.SetStep(seq::kChords, 0, 0, Chord3(60, 64, 67, kBar, seq::kAccent));
+    S.Play();
+    Run(S, 1.0 - 1e-6);
+    ons = Of(Ev::On, seq::kChords);
+    Check(ons.size() == 4 && ons[0].vel == 127 && ons[1].vel == 100, "arp: an accent on its first note");
+    Fresh(S);
+    S.arp[seq::kChords].mode = seq::kArpUp;
+    S.SetStep(seq::kChords, 0, 0, Chord3(60, 64, 67, kBar));
+    S.SetMute(seq::kChords, true);
+    S.Play();
+    Run(S, 1.0);
+    Check(Of(Ev::On, seq::kChords).empty(), "arp: muted, silent");
+
+    // Bass: one note over octaves; with the arp on, a step takes three notes
+    Fresh(S);
+    S.arp[seq::kBass].mode    = seq::kArpUp;
+    S.arp[seq::kBass].octaves = 3;
+    S.arp[seq::kBass].rate    = 4; // 1/8
+    S.SetStep(seq::kBass, 0, 0, St(36, 100, kBar));
+    S.Play();
+    Run(S, 3.0 - 1e-6);
+    Check(Notes(seq::kBass) == std::vector<int>({36, 48, 60, 36, 48, 60}), "arp: bass, one note over three octaves, 1/8");
+    Fresh(S);
+    S.arp[seq::kLead].mode = seq::kArpUp;
+    S.Toggle(seq::kLead, 0, 0, 60);
+    S.Toggle(seq::kLead, 0, 0, 67);
+    int r = S.Toggle(seq::kLead, 0, 0, 63);
+    Check(r == 1 && S.Get(seq::kLead, 0).s[0].note == 60 && S.Get(seq::kLead, 0).s[0].more[1] == 63,
+          "arp: lead, with it on, a step takes three notes");
+    Check(S.Toggle(seq::kLead, 0, 0, 70) == -1, "arp: lead, and no fourth");
+    S.arp[seq::kLead].mode = seq::kArpOff;
+    S.Toggle(seq::kLead, 0, 0, 62);
+    Check(S.Get(seq::kLead, 0).s[0].note == 62 && S.Get(seq::kLead, 0).s[0].more[0] == 0,
+          "arp: lead, with it off, a note replaces the step's");
+    S.SetStep(seq::kLead, 0, 0, Chord3(60, 64, 67, 4));
+    S.Play();
+    Run(S, 0.2);
+    Check(Notes(seq::kLead) == std::vector<int>({60}), "arp: lead, off, plays a step's first note only");
+}
+
 void TestFuzz()
 {
     srand(7);
@@ -555,6 +722,13 @@ void TestFuzz()
             }
         S.swing = (rand() % 8) / 10.f;
         S.chord = rand() % seq::kChordShapes;
+        for(int t = seq::kBass; t < seq::kTracks; t++) // arps, sometimes
+        {
+            S.arp[t].mode    = (uint8_t)(rand() % 3 ? rand() % seq::kArpModes : seq::kArpOff);
+            S.arp[t].rate    = (uint8_t)(rand() % seq::kArpRates);
+            S.arp[t].octaves = (uint8_t)(1 + rand() % seq::kArpOctavesMax);
+            S.arp[t].gate    = (uint8_t)(rand() % 4 ? 5 + rand() % 96 : seq::kArpGateLegato);
+        }
         S.Play();
         for(int bar = 0; bar < 4; bar++)
         {
@@ -566,7 +740,7 @@ void TestFuzz()
         Run(S, 0.01);
         ok = Balanced();
     }
-    Check(ok, "fuzz: random patterns, ties, gates and switches leave no note stuck");
+    Check(ok, "fuzz: random patterns, ties, gates, arps and switches leave no note stuck");
 }
 } // namespace
 
@@ -588,6 +762,7 @@ int main()
     TestMeter();
     TestNudge();
     TestLongPatterns();
+    TestArp();
     TestFuzz();
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;

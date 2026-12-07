@@ -49,7 +49,18 @@ enum : uint8_t
     kInsMix   = 22,
     kInsA     = 23, // the delay's time, or the chorus's or phaser's rate
     kInsB     = 24, // the delay's feedback, or the depth
+    kArpMode    = 25, // a synth track's arpeggiator (seq.h): off, up, down...
+    kArpRate    = 26, // 1/32 .. 1/4 (seq::ArpRateName)
+    kArpOctaves = 27, // 1..4
 };
+
+/** A synth track's arpeggiator gate, in % of its rate (101: legato). The
+ *  blocks are full, so these three live in the drum track's, which has room:
+ *  ids 25, 26, 27 for bass, lead and chords. */
+inline int ArpGateId(int track)
+{
+    return 24 + track;
+}
 
 // The globals
 enum : uint8_t
@@ -128,13 +139,16 @@ const LfoSettings& Lfo(int track);
 const insert::Settings& Insert(int track);
 
 // The pages: the four sliders on the screen, and the pots of the first pot bank.
+// A synth track's: ENVELOPE, FILTER, OSC, ARP (mode, rate, octaves, gate), LFO,
+// FX, MIX.
 // On the Main page (`main` 1) they're the globals' instead of the track's:
 //
 //   PLAY   tempo, swing, meter, master
 //   SETUP  sync, mirror, the send effect, HDMI audio (the send's size is on
 //          each track's MIX page)
 
-/** How many pages track t has (5 or 6: the LFO, the effect and the mix last). */
+/** How many pages track t has (5 or 7: the LFO, the effect and the mix last;
+ *  a synth track's ARP page after OSC). */
 int Pages(int track);
 constexpr int kMainPages = 2;
 /** The pages there are now: the Main page's, or the selected track's. */

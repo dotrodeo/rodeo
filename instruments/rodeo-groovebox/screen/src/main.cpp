@@ -409,7 +409,7 @@ void Poly(float cx, float cy, float r, int n, float a, Color c, float width)
 struct Step
 {
     int note = 0, vel = 100, gate = 4, flags = 0; // gate in eighths of a step, to four bars
-    int more[2] = {0, 0}; // the chord track's other notes
+    int more[2] = {0, 0}; // a chord step's other notes, or a bass or lead step's for its arpeggiator
     int vels[8] = {};     // a drum lane's or a chord note's own velocity, 0 to follow vel
     int gates[8] = {};    // and its own gate, 0 to follow gate
 };
@@ -475,13 +475,14 @@ int Window()
 const char* kDrumPages[5][5]  = {{"KIT", "KIT", "TUNE", "DECAY", "LEVEL"}, {"FILTER", "CUTOFF", "RES", "DRIVE", "SEND"},
                                  {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"}, {"FX", "TYPE", "TIME", "FEEDBK", "MIX"},
                                  {"MIX", "LEVEL", "PAN", "SEND", "SIZE"}};
-const char* kSynthPages[6][5] = {{"ENVELOPE", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
+const char* kSynthPages[7][5] = {{"ENVELOPE", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
                                  {"FILTER", "CUTOFF", "RES", "ENV", "DRIVE"},
                                  {"OSC", "SHAPE", "DETUNE", "OCTAVE", "GLIDE"},
+                                 {"ARP", "MODE", "RATE", "OCTAVES", "GATE"},
                                  {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"},
                                  {"FX", "TYPE", "TIME", "FEEDBK", "MIX"},
                                  {"MIX", "LEVEL", "PAN", "SEND", "SIZE"}};
-int Pages(int t) { return t == 0 ? 5 : 6; }
+int Pages(int t) { return t == 0 ? 5 : 7; }
 
 // The time signature (firmware/src/seq.h): the bar and the beat, in steps
 const char* kMeterNames[6] = {"4/4", "3/4", "2/4", "6/8", "5/8", "7/8"};
@@ -718,6 +719,11 @@ struct Demo
             model.items[k].norm = vals[k];
             model.items[k].text  = std::to_string((int)lroundf(vals[k] * 100));
             model.items[k].value = (int)lroundf(vals[k] * (k == 2 ? 1000 : model.page_title == "OSC" && k == 0 ? 6 : 4));
+            if(model.page_title == "ARP") // mode (not off), rate, octaves, gate
+            {
+                const int lo[4] = {1, 0, 1, 20}, span[4] = {5, 6, 3, 80};
+                model.items[k].value = lo[k] + (int)lroundf(vals[k] * span[k]);
+            }
         }
         if(!model.playing)
             return;
@@ -1040,7 +1046,7 @@ int NoteVel(int t, const Step& st, int n)
 {
     if(t == 0 && n >= 0 && n < 8)
         return st.vels[n] ? st.vels[n] : st.vel;
-    if(t == 3)
+    if(t != 0)
     {
         const int slots[3] = {st.note, st.more[0], st.more[1]};
         for(int k = 0; k < 3; k++)
@@ -1055,7 +1061,7 @@ int NoteGate(int t, const Step& st, int n)
 {
     if(t == 0 && n >= 0 && n < 8)
         return st.gates[n] ? st.gates[n] : st.gate;
-    if(t == 3)
+    if(t != 0)
     {
         const int slots[3] = {st.note, st.more[0], st.more[1]};
         for(int k = 0; k < 3; k++)
@@ -1079,8 +1085,7 @@ int NotesOf(int t, const Step& st, int* out)
     else
     {
         out[n++] = st.note;
-        if(t == 3) // a chord step's own notes
-            for(int m : st.more)
+        for(int m : st.more) // a chord step's own notes, or those a bass or lead step arpeggiates
                 if(m)
                     out[n++] = m;
     }
@@ -1363,6 +1368,69 @@ void DrawGraph(float x, float y, float w, float h, int t)
             To(cx + f * (w / 2), y + h - 6 - tail * (h / 2 - 16));
         }
         Stroke(Tint(t, 0.6f), 2);
+        return;
+    }
+    else if(title == "ARP")
+    {
+        // A bar of the arpeggio (firmware/src/seq.cpp's ArpTick): the notes of the
+        // step at the cursor (or playing), one after another at the rate, each as
+        // long as the gate; a dot on the one playing. Off: the notes struck together.
+        static const int kPulses[7] = {3, 4, 6, 8, 12, 16, 24};
+        int   mode = std::clamp(model.items[0].value, 0, 6), rate = std::clamp(model.items[1].value, 0, 6);
+        int   oct = std::clamp(model.items[2].value, 1, 4), gate = std::clamp(model.items[3].value, 5, 101);
+        const Pattern& p  = model.steps[t];
+        int            at = model.live && model.cursor >= 0 ? model.cursor : std::max(0, Here(t));
+        int            raw[8], n = NotesOf(t, p.s[std::min(at, MAXSTEPS - 1)], raw);
+        std::vector<int> notes(raw, raw + std::min(n, 3));
+        if(notes.empty()) // nothing there: a sketch of the shape
+            notes = t == 3 ? std::vector<int>{60, 64, 67} : std::vector<int>{48};
+        if(mode != 6)
+            std::sort(notes.begin(), notes.end());
+        int len = (int)notes.size() * oct, rp = kPulses[rate], count = 16 * 6 / rp; // a bar of 16 steps
+        auto pick = [&](int c) {
+            int j = c % len;
+            if(mode == 2)
+                j = len - 1 - c % len;
+            else if(mode == 3 || mode == 4)
+            {
+                int period = len > 1 ? 2 * len - 2 : 1, x2 = c % period;
+                j          = x2 < len ? x2 : period - x2;
+                if(mode == 4)
+                    j = len - 1 - j;
+            }
+            else if(mode == 5)
+            {
+                float z = sinf(c * 12.9898f + 78.233f) * 43758.5453f;
+                j       = (int)((z - floorf(z)) * len) % len;
+            }
+            return j;
+        };
+        int   lo = notes.front(), hi = notes.front();
+        for(int k : notes)
+            lo = std::min(lo, k), hi = std::max(hi, k);
+        hi += 12 * (oct - 1);
+        auto  yOf  = [&](int note) { return y + h - 10 - (hi > lo ? (float)(note - lo) / (hi - lo) : 0.5f) * (h - 24); };
+        float cw   = w / count;
+        float play = fmodf(lfo_beats * 24.f / rp, (float)count);
+        if(mode == 0)
+        {
+            for(int k : notes)
+                Line(x + 4, yOf(k), x + w * 0.5f, yOf(k), 4, Tint(t, 0.5f));
+            return;
+        }
+        for(int c = 0; c < count; c++)
+        {
+            int   j    = pick(c);
+            int   note = notes[j % notes.size()] + 12 * (j / (int)notes.size());
+            float x0 = x + c * cw, x1 = x0 + cw * (gate > 100 ? 1.f : gate / 100.f) - 2;
+            bool  now = model.playing && (int)play == c;
+            Line(x0, yOf(note), std::max(x0 + 3, x1), yOf(note), now ? 6 : 4, now ? INK : Col(t));
+        }
+        if(model.playing)
+        {
+            int c = (int)play, j = pick(c);
+            Disc(x + c * cw, yOf(notes[j % notes.size()] + 12 * (j / (int)notes.size())), 5 + 2 * e, INK);
+        }
         return;
     }
     else if(title == "LFO")

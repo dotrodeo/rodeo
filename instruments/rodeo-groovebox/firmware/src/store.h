@@ -15,7 +15,9 @@
 //                                    follow, then optionally eight lane gates; on
 //                                    the chord track two more notes, :n2:n3, 0 for
 //                                    none, three velocities, then optionally three
-//                                    gates; a velocity or gate 0 follows the step's)
+//                                    gates, and the same on a bass or lead step
+//                                    that holds notes for its arpeggiator; a
+//                                    velocity or gate 0 follows the step's)
 //   play 1 1 2 1                     the pattern each track plays
 //   mute 4                           the muted tracks, a bit each
 //

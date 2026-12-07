@@ -62,7 +62,8 @@ void ReadPattern(char* rest, seq::Sequencer& s)
             got = sscanf(tok, "%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d", &n, &v, &g, &f,
                          &x[0], &x[1], &x[2], &x[3], &x[4], &x[5], &x[6], &x[7], &y[0], &y[1], &y[2], &y[3],
                          &y[4], &y[5], &y[6], &y[7]);
-        else // the chord track: two more notes, then three velocities and three gates
+        else // a synth track: two more notes, then three velocities and three gates (bass and
+             // lead only when the step has more notes, for the arpeggiator)
             got = sscanf(tok, "%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d", &n, &v, &g, &f, &m0, &m1, &x[0], &x[1],
                          &x[2], &y[0], &y[1], &y[2]);
         for(int k = 0; k < seq::kLanes; k++)
@@ -78,8 +79,8 @@ void ReadPattern(char* rest, seq::Sequencer& s)
             int k = seq::ChordNotes(params::Get(params::Id(seq::kChords, params::kChord)), n, notes);
             n = notes[0], m0 = k > 1 ? notes[1] : 0, m1 = k > 2 ? notes[2] : 0;
         }
-        p.s[i].more[0] = (uint8_t)(t == seq::kChords && m0 > 0 && m0 < 128 ? m0 : 0);
-        p.s[i].more[1] = (uint8_t)(t == seq::kChords && m1 > 0 && m1 < 128 ? m1 : 0);
+        p.s[i].more[0] = (uint8_t)(t != seq::kDrums && m0 > 0 && m0 < 128 ? m0 : 0);
+        p.s[i].more[1] = (uint8_t)(t != seq::kDrums && m1 > 0 && m1 < 128 ? m1 : 0);
         p.s[i].note    = (uint8_t)Clamp(n, 0, 255);
         p.s[i].vel     = (uint8_t)Clamp(v, 1, 127);
         p.s[i].gate    = (uint16_t)Clamp(g, 1, seq::kGateMax);
@@ -116,7 +117,7 @@ size_t Format(char* buf, size_t cap, const seq::Sequencer& s)
                     gates |= g != 0;
                 if(st.note == 0)
                     add("%s", " 0");
-                else if(t == seq::kChords)
+                else if(t == seq::kChords || (t != seq::kDrums && (st.more[0] || st.more[1])))
                 {
                     add(" %d:%d:%d:%d:%d:%d:%d:%d:%d", st.note, st.vel, st.gate, st.flags, st.more[0], st.more[1],
                         st.vels[0], st.vels[1], st.vels[2]);

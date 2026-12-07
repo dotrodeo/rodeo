@@ -24,6 +24,10 @@ const char* const kLfoDests[]    = {"off", "cutoff", "pitch", "level", "pan"};
 const char* const kInsTypes[]    = {"off", "delay", "chorus", "phaser"};
 static_assert(sizeof kInsTypes / sizeof *kInsTypes == insert::kTypes, "every effect");
 const char* const kLfoShapes[]   = {"sine", "triangle", "saw", "square", "random"};
+const char* const kArpModes[]    = {"off", "up", "down", "up-down", "down-up", "random", "order"};
+const char* const kArpRates[]    = {"1/32", "1/16T", "1/16", "1/8T", "1/8", "1/4T", "1/4"};
+static_assert(sizeof kArpModes / sizeof *kArpModes == seq::kArpModes, "every arp mode");
+static_assert(sizeof kArpRates / sizeof *kArpRates == seq::kArpRates, "every arp rate");
 static_assert(sizeof kLfoDests / sizeof *kLfoDests == lfo::kDests, "every destination");
 static_assert(sizeof kLfoShapes / sizeof *kLfoShapes == lfo::kShapes, "every shape");
 const char* const kViewNames[]   = {"steps", "roll"};
@@ -82,6 +86,12 @@ const Def kInsDefs[] = {
     {kInsB, "fxb", 0, 1000, PERMILLE, nullptr, kLinear}, // feedback or depth
 };
 
+const Def kArpDefs[] = {
+    {kArpMode, "arpmode", 0, seq::kArpModes - 1, "", kArpModes, kLinear},
+    {kArpRate, "arprate", 0, seq::kArpRates - 1, "", kArpRates, kLinear},
+    {kArpOctaves, "arpoctaves", 1, seq::kArpOctavesMax, "", nullptr, kLinear},
+};
+
 const Def kChordDef = {kChord, "chord", 0, seq::kChordShapes - 1, "", kChordNames, kLinear};
 
 const Def kDrumDefs[] = {
@@ -111,7 +121,7 @@ const GlobalDef kGlobals[] = {
     {kFxTime, "fxtime", 0, 1000, 500, PERMILLE, nullptr},
     {kMaster, "master", 0, 1000, 800, PERMILLE, nullptr},
     {kTrack, "track", 0, 3, 0, "", kTrackNames},
-    {kPage, "page", 0, 5, 0, "", nullptr},
+    {kPage, "page", 0, 6, 0, "", nullptr},
     {kSync, "sync", 0, 1, 0, "", kSyncNames},
     {kMirror, "mirror", 0, 1, 0, "", kOffOn},
     {kView, "view", 0, 1, 0, "", kViewNames},
@@ -127,6 +137,7 @@ struct Default
     uint8_t offset;
     int16_t value;
 };
+const Default kArpDefaults[] = {{kArpRate, 2}}; // off, 1/16, one octave
 const Default kLfoDefaults[] = {{kLfoRate, 700}, {kLfoDepth, 500}}; // off, sine, a bar, half
 const Default kInsDefaults[] = {{kInsMix, 300}, {kInsA, 400}, {kInsB, 400}}; // off; a 1/8 delay
 const Default kDrumDefaults[] = {{kCutoff, 1000}, {kDecay, 4000}, {kLevel, 850}, {kSend, 80}};
@@ -143,7 +154,7 @@ const Default kChordDefaults[] = {
     {kDecay, 600}, {kSustain, 500}, {kRelease, 600}, {kDetune, 15}, {kLevel, 750},
     {kPan, -15}, {kSend, 450}, {kChord, 1}};
 
-constexpr int kMaxParams = 4 * 25 + 14;
+constexpr int kMaxParams = 4 * 25 + 3 * 4 + 14;
 rodeo::HostParam table[kMaxParams];
 char             keys[kMaxParams][20];
 Curve            curves[kMaxParams];
@@ -294,6 +305,15 @@ void Init()
     for(int t = 0; t < seq::kTracks; t++)
         AddTrack(t, kLfoDefs, sizeof kLfoDefs / sizeof *kLfoDefs, kLfoDefaults,
                  sizeof kLfoDefaults / sizeof *kLfoDefaults);
+    for(int t = seq::kBass; t < seq::kTracks; t++)
+    {
+        char key[20];
+        AddTrack(t, kArpDefs, sizeof kArpDefs / sizeof *kArpDefs, kArpDefaults,
+                 sizeof kArpDefaults / sizeof *kArpDefaults);
+        snprintf(key, sizeof key, "%s.arpgate", kTrackNames[t]);
+        Add(ArpGateId(t), key, 5, seq::kArpGateLegato, "%", nullptr, kLinear);
+        table[count - 1].def = 50;
+    }
     for(int t = 0; t < seq::kTracks; t++)
         AddTrack(t, kInsDefs, sizeof kInsDefs / sizeof *kInsDefs, kInsDefaults,
                  sizeof kInsDefaults / sizeof *kInsDefaults);
@@ -441,6 +461,8 @@ void Describe(int id, char* buf, size_t n)
                  samples::Sounds() > 0 ? samples::GetSound(v).name : "(no card)");
     else if(p->names)
         snprintf(buf, n, "%s: %s", what, p->names[v - p->min]);
+    else if(id >= ArpGateId(seq::kBass) && id <= ArpGateId(seq::kChords) && v >= seq::kArpGateLegato)
+        snprintf(buf, n, "%s: legato", what);
     else if(!strcmp(p->unit, PERMILLE))
         snprintf(buf, n, "%s: %d %%", what, (v + 5) / 10);
     else
@@ -469,13 +491,13 @@ const insert::Settings& Insert(int track)
 
 int Pages(int track)
 {
-    return track == seq::kDrums ? 5 : 6;
+    return track == seq::kDrums ? 5 : 7;
 }
 
 const char* PageName(int track, int page)
 {
     static const char* const kDrumPages[]  = {"KIT", "FILTER", "LFO", "FX", "MIX"};
-    static const char* const kSynthPages[] = {"ENVELOPE", "FILTER", "OSC", "LFO", "FX", "MIX"};
+    static const char* const kSynthPages[] = {"ENVELOPE", "FILTER", "OSC", "ARP", "LFO", "FX", "MIX"};
     if(page < 0 || page >= Pages(track))
         return "?";
     return track == seq::kDrums ? kDrumPages[page] : kSynthPages[page];
@@ -513,9 +535,10 @@ int PageParam(int track, int page, int k)
                                              {kCutoff, kRes, kDrive, kSend},
                                              {kLfoDest, kLfoShape, kLfoRate, kLfoDepth},
                                              {kInsType, kInsA, kInsB, kInsMix}};
-    static const uint8_t kSynthPages[5][4] = {{kAttack, kDecay, kSustain, kRelease},
+    static const uint8_t kSynthPages[6][4] = {{kAttack, kDecay, kSustain, kRelease},
                                               {kCutoff, kRes, kEnv, kDrive},
                                               {kShape, kDetune, kOctave, kGlide},
+                                              {kArpMode, kArpRate, kArpOctaves, 0}, // and its gate, below
                                               {kLfoDest, kLfoShape, kLfoRate, kLfoDepth},
                                               {kInsType, kInsA, kInsB, kInsMix}};
     if(page < 0 || page >= Pages(track) || k < 0 || k > 3)
@@ -527,7 +550,9 @@ int PageParam(int track, int page, int k)
     }
     int offset = track == seq::kDrums ? kDrumPages[page][k] : kSynthPages[page][k];
     if(track == seq::kChords && page == 2 && k == 3)
-        offset = kChord; // chords glide nowhere: the slider is the chord's shape
+        offset = kChord;
+    if(track != seq::kDrums && page == 3 && k == 3)
+        return ArpGateId(track); // chords glide nowhere: the slider is the chord's shape
     return Id(track, offset);
 }
 } // namespace params

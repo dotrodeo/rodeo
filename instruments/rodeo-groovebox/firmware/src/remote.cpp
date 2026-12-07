@@ -66,7 +66,9 @@ void Pattern(rodeo::Host& h, uint8_t reply, int t, int n)
         const seq::Step& s = p.s[i];
         if(s.note == 0)
             w.Add("%s[0]", i ? "," : "");
-        else if(t == seq::kChords) // and its other two notes, the three notes' velocities, their gates
+        else if(t == seq::kChords || (t != seq::kDrums && (s.more[0] || s.more[1])))
+            // and its other two notes, the three notes' velocities, their gates (a
+            // bass or lead step, only when it holds notes for its arpeggiator)
             w.Add("%s[%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]", i ? "," : "", s.note, s.vel, s.gate, s.flags,
                   s.more[0], s.more[1], s.vels[0], s.vels[1], s.vels[2], s.gates[0], s.gates[1], s.gates[2]);
         else if(t == seq::kDrums) // and the eight lanes' velocities, then their gates

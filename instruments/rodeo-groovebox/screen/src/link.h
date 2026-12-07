@@ -345,7 +345,8 @@ struct Link
                 {
                     const Json& s = j["s"][i];
                     pt.s[i]       = {s[(size_t)0].Int(), s[1].Int(100), s[2].Int(4), s[3].Int(), {0, 0}, {}};
-                    if(t == 3) // two more notes, then the three notes' velocities and gates
+                    if(t != 0 && s.arr.size() > 4) // two more notes, then the three notes' velocities and gates
+                                                   // (a bass or lead step only with notes for its arpeggiator)
                     {
                         pt.s[i].more[0] = s[4].Int(), pt.s[i].more[1] = s[5].Int();
                         for(int k = 0; k < 3; k++)
@@ -513,9 +514,10 @@ struct Link
                                           {"LFO", "lfodest", "lfoshape", "lforate", "lfodepth"},
                                           {"FX", "fxtype", "fxa", "fxb", "fxmix"},
                                           {"MIX", "level", "pan", "send", "fxtime"}};
-        static const char* synth[6][5] = {{"ENVELOPE", "attack", "decay", "sustain", "release"},
+        static const char* synth[7][5] = {{"ENVELOPE", "attack", "decay", "sustain", "release"},
                                           {"FILTER", "cutoff", "resonance", "env", "drive"},
                                           {"OSC", "shape", "detune", "octave", "glide"},
+                                          {"ARP", "arpmode", "arprate", "arpoctaves", "arpgate"},
                                           {"LFO", "lfodest", "lfoshape", "lforate", "lfodepth"},
                                           {"FX", "fxtype", "fxa", "fxb", "fxmix"},
                                           {"MIX", "level", "pan", "send", "fxtime"}};
@@ -538,7 +540,7 @@ struct Link
             }
             return;
         }
-        int t = model.track, pages = t == 0 ? 5 : 6, pg = model.page < pages ? model.page : pages - 1;
+        int t = model.track, pages = t == 0 ? 5 : 7, pg = model.page < pages ? model.page : pages - 1;
         const char* const* row = t == 0 ? drums[pg] : synth[pg];
         model.page_title       = row[0];
         for(int k = 0; k < 4; k++)
@@ -571,7 +573,7 @@ struct Link
             return "MIX";
         if(n == "fxtime")
             return "SIZE";
-        std::string s = n.rfind("lfo", 0) == 0 ? n.substr(3) : n; // lfodest: DEST
+        std::string s = n.rfind("lfo", 0) == 0 || n.rfind("arp", 0) == 0 ? n.substr(3) : n; // lfodest: DEST
         for(char& c : s)
             c = (char)toupper(c);
         return s;
@@ -609,6 +611,8 @@ struct Link
         std::string  s;
         if(key.size() > 4 && key.compare(key.size() - 4, 4, ".pan") == 0)
             return v == 0 ? "C" : v < 0 ? "L" + std::to_string(-v) : "R" + std::to_string(v);
+        if(key.size() > 8 && key.compare(key.size() - 8, 8, ".arpgate") == 0)
+            return v > 100 ? "LEGATO" : std::to_string(v) + "%";
         if(key.size() > 4 && key.compare(key.size() - 4, 4, ".fxa") == 0)
         {
             // the delay's time (as the LFO's rate), or the rate in Hz (insert.cpp's RateHz)
