@@ -17,8 +17,12 @@ One run processes a whole set so the results match each other:
      the set) and export a transparent master plus JPEGs per aspect ratio.
   6. Write a QC overlay per shot, a contact sheet and report.json.
 
+`video` does the same for a turntable clip of one board: cut out every frame,
+level the camera's roll, centre the board, match a still's colour, loop the turn.
+
 Usage:
   product_photo.py process IN... -o OUT [options]
+  product_photo.py video clip.mp4 -o OUT --board 90x112 --radius 4 --ref master/IMG.png
   product_photo.py process photos/*.jpg -o out --geometry flat --aspect 20:100
 Run `product_photo.py process -h` for every option.
 """
@@ -432,7 +436,7 @@ def _ransac_line(t: np.ndarray, off: np.ndarray, tol: float, rng) -> tuple[float
     return float(m), float(c)
 
 
-def find_quad(cnt) -> np.ndarray | None:
+def find_quad(cnt, min_corner: float = 82.0) -> np.ndarray | None:
     """Four corners of a (possibly rounded) rectangular board outline. Each side
     is the dominant straight edge of the outermost outline, so rounded corners
     and parts that overhang part of a side don't move it."""
@@ -479,10 +483,11 @@ def find_quad(cnt) -> np.ndarray | None:
     quad = order_corners(np.array(res))
     # a part overhanging most of a short side can win that side's fit and skew
     # the quad; real perspective on a top-down shot keeps corners near 90°
+    # (angled video frames pass min_corner=0)
     for i in range(4):
         v1, v2 = quad[i - 1] - quad[i], quad[(i + 1) % 4] - quad[i]
         cosang = abs(v1 @ v2) / (np.linalg.norm(v1) * np.linalg.norm(v2) + 1e-9)
-        if math.degrees(math.acos(min(1.0, cosang))) < 82:
+        if math.degrees(math.acos(min(1.0, cosang))) < min_corner:
             return None
     # sanity: the quad should cover most of the outline's area
     if cv2.contourArea(quad.astype(np.float32)) < 0.6 * cv2.contourArea(cnt):
@@ -834,6 +839,447 @@ def cmd_process(args) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- turntable video
+
+def _board_outline(w: float, h: float, r: float, n: int = 12) -> np.ndarray:
+    pts = []
+    for cx, cy, a0 in ((w - r, r, -90), (w - r, h - r, 0), (r, h - r, 90), (r, r, 180)):
+        for t in np.linspace(a0, a0 + 90, n):
+            pts.append((cx + r * math.cos(math.radians(t)), cy + r * math.sin(math.radians(t))))
+    return np.array(pts, np.float32)
+
+
+def _quad_centre(q: np.ndarray) -> np.ndarray:
+    """Where the diagonals cross: the board's centre, perspective-correct."""
+    p1, p2, p3, p4 = q
+    t = np.linalg.solve(np.array([p3 - p1, p2 - p4]).T, p2 - p1)
+    return p1 + t[0] * (p3 - p1)
+
+
+def _gauss1d(x: np.ndarray, sigma: float) -> np.ndarray:
+    if sigma <= 0:
+        return x
+    r = int(3 * sigma) + 1
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    k /= k.sum()
+    pad = np.pad(x, (r, r), mode="edge")
+    return np.convolve(pad, k, mode="valid")
+
+
+def _colour_anchors(srgb: np.ndarray, alpha: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
+    """Linear RGB of the board's silkscreen white and its solder mask."""
+    lin = srgb_to_linear(srgb)
+    m = alpha > 0.9
+    hsv = cv2.cvtColor((srgb * 255).astype(np.uint8), cv2.COLOR_RGB2HSV)
+    white = m & (hsv[..., 1] < 40) & (hsv[..., 2] > 170)
+    dark = m & (hsv[..., 2] < 60)
+    if white.sum() < 200 or dark.sum() < 200:
+        return None
+    return np.median(lin[white], 0), np.median(lin[dark], 0)
+
+
+class _Board:
+    """The board's top face in mm, and where it sits in one frame."""
+
+    def __init__(self, w: float, h: float, radius: float, holes: list[tuple[float, float]], hole_d: float):
+        self.w, self.h, self.r, self.holes, self.hole_d = w, h, radius, holes, hole_d
+
+    def oriented(self, swap: bool) -> "_Board":
+        if not swap:
+            return self
+        return _Board(self.h, self.w, self.r, [(y, x) for x, y in self.holes], self.hole_d)
+
+    def homography(self, quad: np.ndarray) -> np.ndarray:
+        src = np.float32([[0, 0], [self.w, 0], [self.w, self.h], [0, self.h]])
+        return cv2.getPerspectiveTransform(src, quad.astype(np.float32))
+
+
+def _backdropish(srgb: np.ndarray) -> np.ndarray:
+    return (srgb.max(2) > 0.55) & ((srgb.max(2) - srgb.min(2)) < 0.10)
+
+
+def _halo(srgb: np.ndarray, alpha: np.ndarray) -> np.ndarray:
+    """Backdrop-coloured pixels the model kept, reached from outside through other
+    backdrop-coloured pixels (the board's dark edge stops the growth)."""
+    outside = alpha < 0.5
+    grow = outside.copy()
+    bd = _backdropish(srgb)
+    for _ in range(12):
+        grow = (cv2.dilate(grow.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & (bd | outside)
+    return grow & ~outside
+
+
+def _refine_quad(srgb: np.ndarray, alpha: np.ndarray, quad: np.ndarray) -> np.ndarray:
+    """The board's corners fitted to the mask without the halo under its near edge."""
+    a = solidify(alpha)
+    cnt = largest_contour(np.where(_halo(srgb, a), 0, a))
+    q2 = find_quad(cnt, min_corner=0) if cnt is not None else None
+    if q2 is None:
+        return quad
+    q2 = np.asarray(q2, np.float64)
+    return np.roll(q2, -min(range(4), key=lambda s: np.linalg.norm(np.roll(q2, -s, 0) - quad)), 0)
+
+
+_AA_SHIFT = 4
+
+
+def _fill_aa(shape: tuple[int, int], polys: list[np.ndarray]) -> np.ndarray:
+    """Anti-aliased, sub-pixel polygon fill, 0..1."""
+    m = np.zeros(shape, np.uint8)
+    pts = [np.round(p * (1 << _AA_SHIFT)).astype(np.int32) for p in polys]
+    cv2.fillPoly(m, pts, 255, lineType=cv2.LINE_AA, shift=_AA_SHIFT)
+    return m.astype(np.float32) / 255
+
+
+def _video_alpha(srgb: np.ndarray, alpha: np.ndarray, quad: np.ndarray, board: _Board,
+                 drop: np.ndarray, trim_halo: bool) -> tuple[np.ndarray, int]:
+    """The frame's mask, drawn from the board's known shape where possible.
+
+    `quad` is the board's top face, smoothed over time, and `drop` the image offset
+    of its thickness. The board (top face plus its edge) is drawn from the KiCad
+    outline, so its outline is steady from frame to frame instead of following the
+    cutout model's per-frame noise. The model only adds parts that stick out past
+    the board (headers, sockets at the far edge). Holes are drawn where light passes
+    through: the top opening overlapped with the bottom one."""
+    hh, ww = alpha.shape
+    hm = board.homography(quad)
+    top = cv2.perspectiveTransform(_board_outline(board.w, board.h, board.r, 24)[None], hm)[0]
+    slab_pts = cv2.convexHull(np.concatenate([top, top + drop]).astype(np.float32)).reshape(-1, 2)
+    slab = _fill_aa((hh, ww), [slab_pts])
+    # parts overhanging the board: the model's mask outside the slab, minus backdrop
+    # and thin slivers (the model's edge noise)
+    a = solidify(alpha)
+    if trim_halo:
+        a = np.where(_halo(srgb, a), 0, a)
+    over = ((a > 0.5) & ~_backdropish(srgb) & (slab < 0.5)).astype(np.uint8)
+    over = cv2.morphologyEx(over, cv2.MORPH_OPEN, np.ones((7, 7), np.uint8))
+    n, lab, st, _ = cv2.connectedComponentsWithStats(over, 8)
+    near = cv2.dilate((slab > 0.5).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    keep = np.zeros(n, bool)
+    for k in range(1, n):  # only blobs attached to the board
+        keep[k] = st[k, cv2.CC_STAT_AREA] >= 40 and near[lab == k].any()
+    over = keep[lab].astype(np.float32)
+    out = np.maximum(slab, cv2.GaussianBlur(over, (0, 0), 0.8) * (a > 0.02))
+    # mounting holes
+    t = np.linspace(0, 2 * math.pi, 64)
+    holes = np.zeros((hh, ww), np.float32)
+    for hx, hy in board.holes:
+        rr = 0.5 * board.hole_d
+        circ = np.stack([hx + rr * np.cos(t), hy + rr * np.sin(t)], 1).astype(np.float32)
+        ell = cv2.perspectiveTransform(circ[None], hm)[0]
+        holes = np.maximum(holes, _fill_aa((hh, ww), [ell]) * _fill_aa((hh, ww), [ell + drop]))
+    nholes = cv2.connectedComponents((holes > 0.5).astype(np.uint8), 8)[0] - 1
+    top_face = _fill_aa((hh, ww), [top])
+    return np.minimum(out, 1 - holes), nholes, top_face, slab
+
+
+def _clean_board_edge(lin: np.ndarray, alpha: np.ndarray, top: np.ndarray, slab: np.ndarray) -> np.ndarray:
+    """Recolour the board's outline so no backdrop shows in it once it's cut out.
+
+    Pixels along the drawn outline mix in the backdrop, and the strip below the near
+    edge (the board's side) mostly shows it. Where such a pixel is lighter than the
+    board just inside it, take the board's colour instead (darker on the side face).
+    Darker real detail is kept."""
+    inner = cv2.erode(((top > 0.99) & (alpha > 0.99)).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(np.float32)
+    num = cv2.GaussianBlur(lin * inner[..., None], (0, 0), 3)
+    den = cv2.GaussianBlur(inner, (0, 0), 3)[..., None]
+    est = num / np.maximum(den, 1e-4)
+    band = (slab > 0.01) & (inner < 0.5) & (den[..., 0] > 1e-3)
+    side = (slab > 0.01) & (top < 0.5)
+    target = np.where(side[..., None], est * 0.6, est)
+    use = band & (luminance(lin) > luminance(target) * 1.15 + 0.005)
+    out = lin.copy()
+    out[use] = target[use]
+    return out
+
+
+_VJOB: dict = {}
+
+
+def _video_refine(i: int) -> np.ndarray:
+    j = _VJOB
+    srgb = cv2.cvtColor(cv2.imread(str(j["frames"] / f"{i:05d}.png")), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+    alpha = cv2.imread(str(j["masks"] / f"{i:05d}.png"), 0).astype(np.float32) / 255
+    return _refine_quad(srgb, alpha, j["quads"][i])
+
+
+def _video_frame(i: int) -> int:
+    j = _VJOB
+    srgb = cv2.cvtColor(cv2.imread(str(j["frames"] / f"{i:05d}.png")), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+    alpha = cv2.imread(str(j["masks"] / f"{i:05d}.png"), 0).astype(np.float32) / 255
+    a, nholes, top, slab = _video_alpha(srgb, alpha, j["quads"][i], j["board"], j["drop"], j["trim_halo"])
+    lin = srgb_to_linear(srgb).astype(np.float32)
+    bd = sample_backdrop(lin, a)
+    if bd is not None:
+        lin = decontaminate(lin, a, bd.astype(np.float32))
+    lin = _clean_board_edge(lin, a, top, slab)
+    lin = np.clip(lin * j["gain"] + j["offset"], 0, 1)
+    W, H = j["size"]
+    m = np.zeros((2, 3))
+    m[:, :2] = j["scale"] * j["rot"]
+    m[:, 2] = np.array([W / 2, H / 2]) - j["scale"] * j["rot"] @ j["centres"][i]
+    pm = np.dstack([linear_to_srgb(lin) * a[..., None], a]).astype(np.float32)
+    interp = cv2.INTER_CUBIC if j["scale"] > 1 else cv2.INTER_AREA
+    pm = cv2.warpAffine(pm, m, (W, H), flags=interp, borderValue=0).clip(0, 1)
+    ca = pm[..., 3:]
+    rgb = np.where(ca > 1e-4, pm[..., :3] / np.maximum(ca, 1e-4), 0)
+    rgba = (np.dstack([rgb, ca]).clip(0, 1) * 255).round().astype(np.uint8)
+    cv2.imwrite(str(j["cut"] / f"{i:05d}.png"), cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGRA))
+    return nholes
+
+
+def _ffmpeg(*args: str) -> None:
+    import subprocess
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *args], check=True)
+
+
+def cmd_video(args) -> int:
+    import shutil
+    import tempfile
+    from multiprocessing import Pool
+
+    if shutil.which("ffmpeg") is None:
+        raise SystemExit("ffmpeg not found")
+    src = Path(args.input)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    work = Path(args.work) if args.work else Path(tempfile.mkdtemp(prefix="turntable-"))
+    frames, masks, cutd = work / "frames", work / "masks", work / "cut"
+    for d in (frames, masks, cutd):
+        d.mkdir(parents=True, exist_ok=True)
+    warnings: list[str] = []
+
+    # board geometry, mm
+    bw, _, bh = args.board.partition("x")
+    bw, bh = float(bw), float(bh)
+    if args.holes:
+        holes = [tuple(float(v) for v in xy.split(",")) for xy in args.holes.split(";") if xy]
+    else:
+        i_ = args.hole_inset
+        holes = [(i_, i_), (bw - i_, i_), (bw - i_, bh - i_), (i_, bh - i_)]
+    board = _Board(bw, bh, args.radius, holes, args.hole_d)
+
+    # 1. frames and cutouts (both cached in the work folder)
+    fps = args.fps
+    if not any(frames.iterdir()):
+        print("[1/5] extracting frames", flush=True)
+        _ffmpeg("-i", str(src), *(["-vf", f"fps={fps}"] if fps else []), str(frames / "%05d.png"))
+        # renumber from 0
+        for k, f in enumerate(sorted(frames.glob("*.png"))):
+            f.rename(frames / f"{k:05d}.png")
+    if not fps:
+        import subprocess
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=r_frame_rate", "-of", "csv=p=0", str(src)], capture_output=True, text=True)
+        num, _, den = r.stdout.strip().partition("/")
+        fps = float(num) / float(den or 1)
+    files = sorted(frames.glob("*.png"))
+    n = len(files)
+    quads = []
+    prev = None
+    for k, f in enumerate(files):
+        mp = masks / f.name
+        if not mp.exists():
+            if k % 25 == 0:
+                print(f"[2/5] cutout {k}/{n}", flush=True)
+            srgb = cv2.cvtColor(cv2.imread(str(f)), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+            cv2.imwrite(str(mp), (subject_mask(srgb, args.model, args.mask_size) * 255).round().astype(np.uint8))
+        alpha = cv2.imread(str(mp), 0).astype(np.float32) / 255
+        cnt = largest_contour(alpha)
+        q = find_quad(cnt, min_corner=0) if cnt is not None else None
+        if q is None:
+            if prev is None:
+                raise SystemExit(f"no board found in frame {k}")
+            q = prev
+        q = np.asarray(q, np.float64)
+        if prev is not None:  # keep each corner's identity from frame to frame
+            q = np.roll(q, -min(range(4), key=lambda s: np.linalg.norm(np.roll(q, -s, 0) - prev)), 0)
+        quads.append(q)
+        prev = q
+    quads = np.array(quads)
+
+    # which image edge is the board's width: over a turn, foreshortening averages out
+    e01 = np.linalg.norm(quads[:, 1] - quads[:, 0], axis=1)
+    e12 = np.linalg.norm(quads[:, 2] - quads[:, 1], axis=1)
+    swap = np.median(np.log(e01 / e12)) > 0 if bw < bh else np.median(np.log(e01 / e12)) < 0
+    board = board.oriented(bool(swap))
+
+    # 2. how far it turned, and the camera's roll
+    v = quads[:, 1] - quads[:, 0]
+    turn = float(np.degrees(np.abs(np.unwrap(np.arctan2(v[:, 1], v[:, 0]))[-1] -
+                                   np.arctan2(v[0, 1], v[0, 0]))))
+    if args.roll == "auto":
+        if turn < 180:
+            roll = 0.0
+            warnings.append(f"only {turn:.0f} deg of turn: can't measure the camera roll, pass --roll")
+        else:
+            # every point on a turntable traces an ellipse whose long axis is level
+            # when the camera is; fit one per board corner
+            tilts = []
+            for c in range(4):
+                (_, _), (ea, eb), ang = cv2.fitEllipse(quads[:, c].astype(np.float32))
+                major = ang if ea >= eb else ang + 90
+                tilts.append((major + 90) % 180 - 90)
+            roll = float(np.median(tilts))
+            if np.ptp(tilts) > 6:
+                warnings.append(f"corner ellipses disagree on roll ({np.round(tilts, 1).tolist()})")
+    else:
+        roll = float(args.roll)
+    print(f"[3/5] turn {turn:.0f} deg over {n} frames, camera roll {roll:.1f} deg", flush=True)
+    rot = cv2.getRotationMatrix2D((0, 0), roll, 1.0)[:, :2]
+
+    # steady board outline: corners refitted without the halo, then smoothed over time
+    _VJOB.update(frames=frames, masks=masks, quads=quads)
+    with Pool(args.jobs) as pool:
+        refined = np.array(pool.map(_video_refine, range(n)))
+    quads = np.stack([np.stack([_gauss1d(refined[:, c, k], args.edge_smooth) for k in range(2)], 1)
+                      for c in range(4)], 1)
+    jitter = float(np.median(np.linalg.norm(refined - quads, axis=2)))
+    print(f"      corner jitter removed: {jitter:.1f} px median", flush=True)
+    # the board's thickness, as an image offset: straight down once the roll is out,
+    # foreshortened by how steeply the camera looks down (the corner ellipses' ratio)
+    (_, _), (ea, eb), _ = cv2.fitEllipse(quads[:, 0].astype(np.float32))
+    look = math.sqrt(max(0.0, 1 - (min(ea, eb) / max(ea, eb)) ** 2)) if turn >= 180 else 0.6
+    px_mm = np.median([math.sqrt(cv2.contourArea(q.astype(np.float32)) / (board.w * board.h)) for q in quads])
+    down = np.linalg.inv(cv2.getRotationMatrix2D((0, 0), roll, 1.0)[:, :2]) @ np.array([0.0, 1.0])
+    drop = (args.thickness * px_mm * look * down).astype(np.float32)
+
+    # 3. centre the board every frame (removes shake and off-centre wobble), one scale
+    centres = np.array([_quad_centre(q) for q in quads])
+    centres = np.stack([_gauss1d(centres[:, k], args.smooth) for k in range(2)], 1)
+    W, H = (int(v) for v in args.size.split("x"))
+    ext = max(max(np.abs((q - c) @ rot.T)[:, 0].max() / W, np.abs((q - c) @ rot.T)[:, 1].max() / H)
+              for q, c in zip(quads, centres))
+    scale = args.fill / 2 / ext
+
+    # 4. colour: match a still's silkscreen white and solder mask, one setting for the clip
+    gain, offset = np.ones(3, np.float32), np.zeros(3, np.float32)
+    if args.ref:
+        im = cv2.imread(args.ref, cv2.IMREAD_UNCHANGED)
+        if im is None or im.ndim != 3 or im.shape[2] != 4:
+            raise SystemExit("--ref must be a transparent master PNG from `process`")
+        ref = _colour_anchors(cv2.cvtColor(im[..., :3], cv2.COLOR_BGR2RGB).astype(np.float32) / 255,
+                              im[..., 3].astype(np.float32) / 255)
+        samples = []
+        for k in range(0, n, max(1, n // 20)):
+            f = cv2.cvtColor(cv2.imread(str(files[k])), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+            s_ = _colour_anchors(f, cv2.imread(str(masks / files[k].name), 0).astype(np.float32) / 255)
+            if s_ is not None:
+                samples.append(s_)
+        if ref is None or not samples:
+            warnings.append("--ref: couldn't find silkscreen white and solder mask; colour left alone")
+        else:
+            vw = np.median([s_[0] for s_ in samples], 0)
+            vd = np.median([s_[1] for s_ in samples], 0)
+            gain = ((ref[0] - ref[1]) / np.maximum(vw - vd, 1e-4)).astype(np.float32)
+            offset = (ref[1] - gain * vd).astype(np.float32)
+            print(f"      colour gain {np.round(gain, 3).tolist()} offset {np.round(offset, 4).tolist()}")
+    if args.exposure:
+        gain, offset = gain * 2 ** args.exposure, offset * 2 ** args.exposure
+
+    # 5. render cutouts
+    print(f"[4/5] rendering {n} frames", flush=True)
+    _VJOB.update(frames=frames, masks=masks, cut=cutd, quads=quads.astype(np.float32), board=board,
+                 trim_halo=not args.no_trim_halo, drop=drop, gain=gain, offset=offset, size=(W, H), scale=scale,
+                 rot=rot, centres=centres)
+    with Pool(args.jobs) as pool:
+        nholes = pool.map(_video_frame, range(n))
+    want = len(board.holes)
+    off = sum(1 for h_ in nholes if h_ < want - 1 or h_ > want + 1)
+    if off > 0.1 * n:
+        warnings.append(f"{off} frames found a hole count far from {want}: check --board/--holes")
+
+    # loop: close the turn so the last frame leads into the first
+    seq = list(range(n))
+    extra: list[np.ndarray] = []
+    if args.loop:
+        small = lambda k: cv2.resize(cv2.imread(str(cutd / f"{k:05d}.png"), cv2.IMREAD_UNCHANGED),
+                                     (192, 192), interpolation=cv2.INTER_AREA).astype(np.float32)
+        f0 = small(0)
+        tail = range(max(1, int(0.85 * n)), n)
+        diffs = {k: float(np.abs(small(k) - f0).mean()) for k in tail}
+        step = float(np.median([np.abs(small(k) - small(k + 1)).mean() for k in range(0, n - 1, max(1, n // 30))]))
+        best = min(diffs, key=diffs.get)
+        if best < n - 1:
+            seq = list(range(best))  # frame `best` is frame 0 again
+            print(f"      loop: frames 0-{best - 1}")
+        else:
+            gap = diffs[best] / max(step, 1e-6)
+            nb = int(round(gap)) - 1
+            if nb > 6:
+                warnings.append(f"the clip stops about {gap:.0f} frames short of a full turn; loop has a visible blend")
+                nb = 6
+            a_ = cv2.imread(str(cutd / f"{n - 1:05d}.png"), cv2.IMREAD_UNCHANGED).astype(np.float32)
+            b_ = cv2.imread(str(cutd / f"{0:05d}.png"), cv2.IMREAD_UNCHANGED).astype(np.float32)
+            for e in range(nb):
+                t = (e + 1) / (nb + 1)
+                extra.append((a_ * (1 - t) + b_ * t).round().astype(np.uint8))
+            print(f"      loop: {nb} blended frames close the turn")
+
+    # 6. composite and encode
+    print("[5/5] encoding", flush=True)
+    bg = parse_color(args.bg) or (255, 255, 255)
+    seqdir = work / "seq"
+    shutil.rmtree(seqdir, ignore_errors=True)
+    (seqdir / "rgba").mkdir(parents=True)
+    (seqdir / "flat").mkdir()
+    bgc = np.array(bg[::-1], np.float32) / 255  # BGR
+    imgs = [(k, None) for k in seq] + [(None, e) for e in extra]
+    for idx, (k, e) in enumerate(imgs):
+        rgba = cv2.imread(str(cutd / f"{k:05d}.png"), cv2.IMREAD_UNCHANGED) if e is None else e
+        cv2.imwrite(str(seqdir / "rgba" / f"{idx:05d}.png"), rgba)
+        f = rgba.astype(np.float32) / 255
+        a = f[..., 3]
+        base = np.ones_like(f[..., :3]) * bgc
+        if args.shadow > 0:
+            base = base * (1 - drop_shadow(a, (W, H), args.shadow)[..., None])
+        flat = f[..., :3] * a[..., None] + base * (1 - a[..., None])
+        cv2.imwrite(str(seqdir / "flat" / f"{idx:05d}.png"), (flat * 255).round().astype(np.uint8))
+    x264 = ["-c:v", "libx264", "-preset", "slow", "-crf", str(args.crf), "-pix_fmt", "yuv420p",
+            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart"]
+    name = args.name or src.stem
+    hexbg = "0x%02x%02x%02x" % bg
+    written = []
+    for fmt, fw, fh in parse_formats(args.formats):
+        p_ = out / f"{name}-{fmt}.mp4"
+        vf = (f"scale={fw}:{fh}:force_original_aspect_ratio=decrease,"
+              f"pad={fw}:{fh}:(ow-iw)/2:(oh-ih)/2:{hexbg}")
+        _ffmpeg("-framerate", f"{fps}", "-i", str(seqdir / "flat" / "%05d.png"), "-vf", vf, *x264, str(p_))
+        written.append(p_)
+    if args.transparent:
+        p_ = out / f"{name}-transparent.webm"
+        _ffmpeg("-framerate", f"{fps}", "-i", str(seqdir / "rgba" / "%05d.png"), "-c:v", "libvpx-vp9",
+                "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "15", "-row-mt", "1", "-auto-alt-ref", "0", str(p_))
+        written.append(p_)
+        # QuickTime, Final Cut and Keynote don't read WebM: ProRes 4444 keeps the alpha there
+        p_ = out / f"{name}-transparent.mov"
+        _ffmpeg("-framerate", f"{fps}", "-i", str(seqdir / "rgba" / "%05d.png"), "-c:v", "prores_ks",
+                "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-alpha_bits", "16", "-vendor", "apl0", str(p_))
+        written.append(p_)
+    if args.before_after:
+        p_ = out / f"{name}-before-after.mp4"
+        half = 540
+        _ffmpeg("-i", str(src), "-framerate", f"{fps}", "-i", str(seqdir / "flat" / "%05d.png"), "-filter_complex",
+                f"[0:v]scale={half}:-2,crop={half}:{half},setsar=1[a];"
+                f"[1:v]scale={half}:{half}:force_original_aspect_ratio=decrease,pad={half}:{half}:(ow-iw)/2:(oh-ih)/2:{hexbg},setsar=1[b];"
+                "[a][b]hstack", "-shortest", *x264, str(p_))
+        written.append(p_)
+    report = {"input": str(src), "frames": n, "fps": fps, "turn_deg": round(turn, 1), "roll_deg": round(roll, 2),
+              "board_swapped": bool(swap), "corner_jitter_px": round(jitter, 2),
+              "edge_drop_px": np.round(drop, 2).tolist(), "scale": round(float(scale), 4),
+              "colour_gain": np.round(gain, 4).tolist(), "colour_offset": np.round(offset, 5).tolist(),
+              "holes_per_frame": np.bincount(nholes).tolist(), "loop_frames": len(imgs),
+              "settings": {k: v for k, v in vars(args).items() if k not in ("func",)},
+              "warnings": warnings, "outputs": [str(p_) for p_ in written]}
+    (out / f"{name}-report.json").write_text(json.dumps(report, indent=2))
+    if not args.work:
+        shutil.rmtree(work, ignore_errors=True)
+    print(f"done -> {out}")
+    for w_ in warnings:
+        print(f"  ! {w_}")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -870,6 +1316,45 @@ def main(argv=None) -> int:
     g.add_argument("--sharpen", type=float, default=0.0, help="unsharp amount, e.g. 0.3")
     g.add_argument("--quality", type=int, default=92, help="JPEG quality")
     p.set_defaults(func=cmd_process)
+    v = sub.add_parser("video", help="clean up a turntable video of one board",
+                       description="Cut a board out of a turntable clip, level and centre it every frame, "
+                                   "match a still's colour, and export loops for social and shop pages.")
+    v.add_argument("input", help="video file (one turn of the turntable)")
+    v.add_argument("-o", "--out", required=True, help="output folder")
+    v.add_argument("--name", help="output file prefix (default: the input's name)")
+    v.add_argument("--work", help="keep frames and masks here (re-runs skip the cutout)")
+    v.add_argument("--model", default="u2net", help="rembg model (u2net is fast enough for every frame)")
+    v.add_argument("--mask-size", type=int, default=1080, help="longest side fed to the cutout model")
+    v.add_argument("--fps", type=float, help="resample the clip to this frame rate (default: keep it)")
+    v.add_argument("--jobs", type=int, default=4, help="frames rendered in parallel")
+    g = v.add_argument_group("board (from its KiCad Edge.Cuts and mounting holes)")
+    g.add_argument("--board", required=True, help="outline WxH in mm, e.g. 90x112")
+    g.add_argument("--radius", type=float, default=0.0, help="corner radius, mm")
+    g.add_argument("--hole-inset", type=float, default=4.0, help="corner mounting holes this far in from each edge, mm")
+    g.add_argument("--hole-d", type=float, default=3.2, help="mounting hole diameter, mm")
+    g.add_argument("--holes", help="explicit hole centres 'x,y;x,y' in mm from the outline's corner (overrides --hole-inset)")
+    g.add_argument("--thickness", type=float, default=1.6, help="board thickness, mm")
+    g.add_argument("--edge-smooth", type=float, default=3.0, help="corner smoothing over time, frames (sigma)")
+    g.add_argument("--no-trim-halo", action="store_true",
+                   help="don't trim backdrop the model kept outside the board (use if white parts overhang the edge)")
+    g = v.add_argument_group("look")
+    g.add_argument("--ref", help="master PNG from `process` whose colour the clip should match")
+    g.add_argument("--exposure", type=float, default=0.0, help="extra exposure in stops")
+    g.add_argument("--roll", default="auto", help="camera roll to remove, degrees, or auto (needs most of a turn)")
+    g.add_argument("--smooth", type=float, default=2.0, help="centre smoothing, frames (sigma)")
+    g.add_argument("--size", default="1080x1080", help="render size WxH (the square the board turns in)")
+    g.add_argument("--fill", type=float, default=0.82, help="board's widest extent over the turn, fraction of the frame")
+    g.add_argument("--bg", default="white", help="white or #rrggbb")
+    g.add_argument("--shadow", type=float, default=0.22, help="soft drop shadow opacity")
+    g = v.add_argument_group("output")
+    g.add_argument("--formats", default="square=1080x1080,portrait=1080x1350,story=1080x1920",
+                   help="name=WxH,... padded with the background")
+    g.add_argument("--no-loop", dest="loop", action="store_false", help="don't close the turn into a loop")
+    g.add_argument("--transparent", action="store_true",
+                   help="also write transparent WebM and ProRes 4444 (the board's edge wobbles: rough)")
+    g.add_argument("--no-before-after", dest="before_after", action="store_false", help="skip the comparison clip")
+    g.add_argument("--crf", type=int, default=17, help="H.264 quality (lower is better)")
+    v.set_defaults(func=cmd_video)
     args = ap.parse_args(argv)
     return args.func(args)
 

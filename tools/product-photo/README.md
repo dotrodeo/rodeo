@@ -58,3 +58,41 @@ lettering are rejected. `fill` closes every gap; `keep` trusts the model.
 
 `--rotate IMG_0431=90,IMG_0428=180` turns those shots clockwise before anything
 else, so a set reads the same way up.
+
+## Turntable video
+
+`video` cleans up a clip of one board turning on a turntable:
+
+```bash
+~/.venvs/product-photo/bin/python tools/product-photo/product_photo.py video clip.mp4 -o clip-out \
+  --board 90x112 --radius 4 --ref shoot-out/master/IMG_4796.png
+```
+
+- Every frame is cut out (u2net, about 3 frames a second on 4 cores; `--work DIR` keeps
+  the frames and masks so a re-run skips this).
+- The board itself is drawn from its known shape, not from the cutout: `--board WxH`
+  and `--radius` come from its KiCad Edge.Cuts, `--thickness` adds its edge, and the
+  mounting holes come from `--hole-inset`/`--hole-d` (four corner holes) or
+  `--holes 'x,y;...'`. Its corners are tracked through the clip and smoothed over time
+  (`--edge-smooth`), so the outline is steady instead of following the model's
+  per-frame noise, and shiny parts (SD socket) can't be lost. The model's mask only
+  adds parts that stick out past the board. Backdrop the model kept is trimmed first
+  (`--no-trim-halo` turns that off for boards with white parts overhanging an edge).
+- The camera's roll is measured from the board's corners: each traces an ellipse
+  around the turntable whose long axis is level when the camera is. It needs most of a
+  turn; otherwise pass `--roll`.
+- The board is centred in every frame, which removes hand shake and the wobble of a
+  board placed off-centre, at one scale for the whole clip (`--fill`).
+- `--ref` matches a still's colour: one per-channel gain and offset in linear light
+  that maps the clip's silkscreen white and solder mask onto the still's.
+- The turn is closed into a loop: trimmed where the board comes back to its first
+  frame, or, when the clip stops just short, with a few blended frames.
+
+It writes `<name>-square/portrait/story.mp4` (H.264, padded with the background),
+`<name>-before-after.mp4` and
+`<name>-report.json` (turn, roll, colour, holes found per frame, warnings). Needs
+`ffmpeg` on the PATH.
+
+`--transparent` also writes `<name>-transparent.webm` and `.mov` (ProRes 4444), but
+they're off by default: without the backdrop to hide it, the per-frame cutout still
+wobbles at the board's edge, and the maintainer judged it not usable.
