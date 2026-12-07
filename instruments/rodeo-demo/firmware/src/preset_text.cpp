@@ -205,16 +205,16 @@ struct Out
         else
             len += (size_t)k;
     }
-    // A number to a tenth, without a trailing ".0": the pots' resolution is 0.1 %
+    // A number to a tenth, without a trailing ".0": the pots' resolution is 0.1 %.
+    // In whole numbers: the firmware's printf (newlib-nano) has no %f.
     void Num(const char* key, float x, const char* unit)
     {
+        long t = lroundf(x * 10.f);
         char v[24];
-        snprintf(v, sizeof v, "%.1f", x);
-        size_t k = strlen(v);
-        if(k > 2 && !strcmp(v + k - 2, ".0"))
-            v[k - 2] = 0;
-        if(!strcmp(v, "-0"))
-            strcpy(v, "0");
+        if(t % 10 == 0)
+            snprintf(v, sizeof v, "%ld", t / 10);
+        else
+            snprintf(v, sizeof v, "%s%ld.%ld", t < 0 ? "-" : "", labs(t) / 10, labs(t) % 10);
         if(unit[0])
             Add("%-9s = %-7s # %s\n", key, v, unit);
         else
