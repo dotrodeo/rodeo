@@ -880,7 +880,28 @@ def _video_alpha(srgb: np.ndarray, alpha: np.ndarray, quad: np.ndarray, board: _
         ell = cv2.perspectiveTransform(circ[None], hm)[0]
         holes = np.maximum(holes, _fill_aa((hh, ww), [ell]) * _fill_aa((hh, ww), [ell + drop]))
     nholes = cv2.connectedComponents((holes > 0.5).astype(np.uint8), 8)[0] - 1
-    return np.minimum(out, 1 - holes), nholes
+    top_face = _fill_aa((hh, ww), [top])
+    return np.minimum(out, 1 - holes), nholes, top_face, slab
+
+
+def _clean_board_edge(lin: np.ndarray, alpha: np.ndarray, top: np.ndarray, slab: np.ndarray) -> np.ndarray:
+    """Recolour the board's outline so no backdrop shows in it once it's cut out.
+
+    Pixels along the drawn outline mix in the backdrop, and the strip below the near
+    edge (the board's side) mostly shows it. Where such a pixel is lighter than the
+    board just inside it, take the board's colour instead (darker on the side face).
+    Darker real detail is kept."""
+    inner = cv2.erode(((top > 0.99) & (alpha > 0.99)).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(np.float32)
+    num = cv2.GaussianBlur(lin * inner[..., None], (0, 0), 3)
+    den = cv2.GaussianBlur(inner, (0, 0), 3)[..., None]
+    est = num / np.maximum(den, 1e-4)
+    band = (slab > 0.01) & (inner < 0.5) & (den[..., 0] > 1e-3)
+    side = (slab > 0.01) & (top < 0.5)
+    target = np.where(side[..., None], est * 0.6, est)
+    use = band & (luminance(lin) > luminance(target) * 1.15 + 0.005)
+    out = lin.copy()
+    out[use] = target[use]
+    return out
 
 
 _VJOB: dict = {}
@@ -897,11 +918,12 @@ def _video_frame(i: int) -> int:
     j = _VJOB
     srgb = cv2.cvtColor(cv2.imread(str(j["frames"] / f"{i:05d}.png")), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
     alpha = cv2.imread(str(j["masks"] / f"{i:05d}.png"), 0).astype(np.float32) / 255
-    a, nholes = _video_alpha(srgb, alpha, j["quads"][i], j["board"], j["drop"], j["trim_halo"])
+    a, nholes, top, slab = _video_alpha(srgb, alpha, j["quads"][i], j["board"], j["drop"], j["trim_halo"])
     lin = srgb_to_linear(srgb).astype(np.float32)
     bd = sample_backdrop(lin, a)
     if bd is not None:
         lin = decontaminate(lin, a, bd.astype(np.float32))
+    lin = _clean_board_edge(lin, a, top, slab)
     lin = np.clip(lin * j["gain"] + j["offset"], 0, 1)
     W, H = j["size"]
     m = np.zeros((2, 3))
@@ -1138,7 +1160,12 @@ def cmd_video(args) -> int:
     if args.transparent:
         p_ = out / f"{name}-transparent.webm"
         _ffmpeg("-framerate", f"{fps}", "-i", str(seqdir / "rgba" / "%05d.png"), "-c:v", "libvpx-vp9",
-                "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "24", "-row-mt", "1", "-auto-alt-ref", "0", str(p_))
+                "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "15", "-row-mt", "1", "-auto-alt-ref", "0", str(p_))
+        written.append(p_)
+        # QuickTime, Final Cut and Keynote don't read WebM: ProRes 4444 keeps the alpha there
+        p_ = out / f"{name}-transparent.mov"
+        _ffmpeg("-framerate", f"{fps}", "-i", str(seqdir / "rgba" / "%05d.png"), "-c:v", "prores_ks",
+                "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-alpha_bits", "16", "-vendor", "apl0", str(p_))
         written.append(p_)
     if args.before_after:
         p_ = out / f"{name}-before-after.mp4"
