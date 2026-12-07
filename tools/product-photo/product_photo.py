@@ -805,66 +805,99 @@ class _Board:
         return cv2.getPerspectiveTransform(src, quad.astype(np.float32))
 
 
-def _video_alpha(srgb: np.ndarray, alpha: np.ndarray, quad: np.ndarray, board: _Board,
-                 trim_halo: bool) -> tuple[np.ndarray, int]:
-    """Clean one frame's mask using the board's known shape:
-    trim backdrop the model kept outside the board, fill the board's face where the
-    model missed (shiny parts), and cut the mounting holes where they really are."""
-    hh, ww = alpha.shape
+def _backdropish(srgb: np.ndarray) -> np.ndarray:
+    return (srgb.max(2) > 0.55) & ((srgb.max(2) - srgb.min(2)) < 0.10)
+
+
+def _halo(srgb: np.ndarray, alpha: np.ndarray) -> np.ndarray:
+    """Backdrop-coloured pixels the model kept, reached from outside through other
+    backdrop-coloured pixels (the board's dark edge stops the growth)."""
+    outside = alpha < 0.5
+    grow = outside.copy()
+    bd = _backdropish(srgb)
+    for _ in range(12):
+        grow = (cv2.dilate(grow.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & (bd | outside)
+    return grow & ~outside
+
+
+def _refine_quad(srgb: np.ndarray, alpha: np.ndarray, quad: np.ndarray) -> np.ndarray:
+    """The board's corners fitted to the mask without the halo under its near edge."""
     a = solidify(alpha)
-    bright = srgb.max(2)
-    backdropish = (bright > 0.55) & ((srgb.max(2) - srgb.min(2)) < 0.10)
-    halo = np.zeros_like(backdropish)
-    if trim_halo:
-        # backdrop-coloured pixels reached from outside through other backdrop-coloured
-        # pixels; the board's dark edge stops the growth
-        outside = a < 0.5
-        grow = outside.copy()
-        for _ in range(12):
-            grow = (cv2.dilate(grow.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & (backdropish | outside)
-        halo = grow & ~outside
-        # refit the outline without the halo, so the face polygon isn't fat
-        cnt = largest_contour(np.where(halo, 0, a))
-        q2 = find_quad(cnt) if cnt is not None else None
-        if q2 is not None:
-            q2 = np.asarray(q2, np.float32)
-            k = min(range(4), key=lambda s: np.linalg.norm(np.roll(q2, -s, 0) - quad))
-            quad = np.roll(q2, -k, 0)
+    cnt = largest_contour(np.where(_halo(srgb, a), 0, a))
+    q2 = find_quad(cnt) if cnt is not None else None
+    if q2 is None:
+        return quad
+    q2 = np.asarray(q2, np.float64)
+    return np.roll(q2, -min(range(4), key=lambda s: np.linalg.norm(np.roll(q2, -s, 0) - quad)), 0)
+
+
+_AA_SHIFT = 4
+
+
+def _fill_aa(shape: tuple[int, int], polys: list[np.ndarray]) -> np.ndarray:
+    """Anti-aliased, sub-pixel polygon fill, 0..1."""
+    m = np.zeros(shape, np.uint8)
+    pts = [np.round(p * (1 << _AA_SHIFT)).astype(np.int32) for p in polys]
+    cv2.fillPoly(m, pts, 255, lineType=cv2.LINE_AA, shift=_AA_SHIFT)
+    return m.astype(np.float32) / 255
+
+
+def _video_alpha(srgb: np.ndarray, alpha: np.ndarray, quad: np.ndarray, board: _Board,
+                 drop: np.ndarray, trim_halo: bool) -> tuple[np.ndarray, int]:
+    """The frame's mask, drawn from the board's known shape where possible.
+
+    `quad` is the board's top face, smoothed over time, and `drop` the image offset
+    of its thickness. The board (top face plus its edge) is drawn from the KiCad
+    outline, so its outline is steady from frame to frame instead of following the
+    cutout model's per-frame noise. The model only adds parts that stick out past
+    the board (headers, sockets at the far edge). Holes are drawn where light passes
+    through: the top opening overlapped with the bottom one."""
+    hh, ww = alpha.shape
     hm = board.homography(quad)
-    poly = cv2.perspectiveTransform(_board_outline(board.w, board.h, board.r)[None], hm)[0]
-    face = np.zeros((hh, ww), np.uint8)
-    cv2.fillPoly(face, [poly.round().astype(np.int32)], 1)
+    top = cv2.perspectiveTransform(_board_outline(board.w, board.h, board.r, 24)[None], hm)[0]
+    slab_pts = cv2.convexHull(np.concatenate([top, top + drop]).astype(np.float32)).reshape(-1, 2)
+    slab = _fill_aa((hh, ww), [slab_pts])
+    # parts overhanging the board: the model's mask outside the slab, minus backdrop
+    # and thin slivers (the model's edge noise)
+    a = solidify(alpha)
     if trim_halo:
-        # never trim inside the board (SD sockets, white connectors)
-        keep = cv2.dilate(face, np.ones((5, 5), np.uint8)) > 0
-        a = np.minimum(a, 1 - cv2.GaussianBlur((halo & ~keep).astype(np.float32), (0, 0), 0.8))
-    # the board's top face is opaque
-    core = cv2.erode(face, np.ones((9, 9), np.uint8)).astype(np.float32)
-    a = np.maximum(a, cv2.GaussianBlur(core, (0, 0), 0.8))
-    # mounting holes: the light pixels inside each projected hole
-    cut = np.zeros((hh, ww), np.uint8)
-    t = np.linspace(0, 2 * math.pi, 48)
+        a = np.where(_halo(srgb, a), 0, a)
+    over = ((a > 0.5) & ~_backdropish(srgb) & (slab < 0.5)).astype(np.uint8)
+    over = cv2.morphologyEx(over, cv2.MORPH_OPEN, np.ones((7, 7), np.uint8))
+    n, lab, st, _ = cv2.connectedComponentsWithStats(over, 8)
+    near = cv2.dilate((slab > 0.5).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    keep = np.zeros(n, bool)
+    for k in range(1, n):  # only blobs attached to the board
+        keep[k] = st[k, cv2.CC_STAT_AREA] >= 40 and near[lab == k].any()
+    over = keep[lab].astype(np.float32)
+    out = np.maximum(slab, cv2.GaussianBlur(over, (0, 0), 0.8) * (a > 0.02))
+    # mounting holes
+    t = np.linspace(0, 2 * math.pi, 64)
+    holes = np.zeros((hh, ww), np.float32)
     for hx, hy in board.holes:
-        rr = 0.5 * board.hole_d * 1.25
+        rr = 0.5 * board.hole_d
         circ = np.stack([hx + rr * np.cos(t), hy + rr * np.sin(t)], 1).astype(np.float32)
-        ell = cv2.perspectiveTransform(circ[None], hm)[0].round().astype(np.int32)
-        reg = np.zeros((hh, ww), np.uint8)
-        cv2.fillPoly(reg, [ell], 1)
-        cut |= (reg.astype(bool) & (bright > 0.45)).astype(np.uint8)
-    cut = cv2.morphologyEx(cut, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
-    nholes = cv2.connectedComponents(cut, 8)[0] - 1
-    a = np.minimum(a, 1 - cv2.GaussianBlur(cut.astype(np.float32), (0, 0), 0.7))
-    return a, nholes
+        ell = cv2.perspectiveTransform(circ[None], hm)[0]
+        holes = np.maximum(holes, _fill_aa((hh, ww), [ell]) * _fill_aa((hh, ww), [ell + drop]))
+    nholes = cv2.connectedComponents((holes > 0.5).astype(np.uint8), 8)[0] - 1
+    return np.minimum(out, 1 - holes), nholes
 
 
 _VJOB: dict = {}
+
+
+def _video_refine(i: int) -> np.ndarray:
+    j = _VJOB
+    srgb = cv2.cvtColor(cv2.imread(str(j["frames"] / f"{i:05d}.png")), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+    alpha = cv2.imread(str(j["masks"] / f"{i:05d}.png"), 0).astype(np.float32) / 255
+    return _refine_quad(srgb, alpha, j["quads"][i])
 
 
 def _video_frame(i: int) -> int:
     j = _VJOB
     srgb = cv2.cvtColor(cv2.imread(str(j["frames"] / f"{i:05d}.png")), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
     alpha = cv2.imread(str(j["masks"] / f"{i:05d}.png"), 0).astype(np.float32) / 255
-    a, nholes = _video_alpha(srgb, alpha, j["quads"][i], j["board"], j["trim_halo"])
+    a, nholes = _video_alpha(srgb, alpha, j["quads"][i], j["board"], j["drop"], j["trim_halo"])
     lin = srgb_to_linear(srgb).astype(np.float32)
     bd = sample_backdrop(lin, a)
     if bd is not None:
@@ -984,6 +1017,22 @@ def cmd_video(args) -> int:
     print(f"[3/5] turn {turn:.0f} deg over {n} frames, camera roll {roll:.1f} deg", flush=True)
     rot = cv2.getRotationMatrix2D((0, 0), roll, 1.0)[:, :2]
 
+    # steady board outline: corners refitted without the halo, then smoothed over time
+    _VJOB.update(frames=frames, masks=masks, quads=quads)
+    with Pool(args.jobs) as pool:
+        refined = np.array(pool.map(_video_refine, range(n)))
+    quads = np.stack([np.stack([_gauss1d(refined[:, c, k], args.edge_smooth) for k in range(2)], 1)
+                      for c in range(4)], 1)
+    jitter = float(np.median(np.linalg.norm(refined - quads, axis=2)))
+    print(f"      corner jitter removed: {jitter:.1f} px median", flush=True)
+    # the board's thickness, as an image offset: straight down once the roll is out,
+    # foreshortened by how steeply the camera looks down (the corner ellipses' ratio)
+    (_, _), (ea, eb), _ = cv2.fitEllipse(quads[:, 0].astype(np.float32))
+    look = math.sqrt(max(0.0, 1 - (min(ea, eb) / max(ea, eb)) ** 2)) if turn >= 180 else 0.6
+    px_mm = np.median([math.sqrt(cv2.contourArea(q.astype(np.float32)) / (board.w * board.h)) for q in quads])
+    down = np.linalg.inv(cv2.getRotationMatrix2D((0, 0), roll, 1.0)[:, :2]) @ np.array([0.0, 1.0])
+    drop = (args.thickness * px_mm * look * down).astype(np.float32)
+
     # 3. centre the board every frame (removes shake and off-centre wobble), one scale
     centres = np.array([_quad_centre(q) for q in quads])
     centres = np.stack([_gauss1d(centres[:, k], args.smooth) for k in range(2)], 1)
@@ -1020,7 +1069,7 @@ def cmd_video(args) -> int:
     # 5. render cutouts
     print(f"[4/5] rendering {n} frames", flush=True)
     _VJOB.update(frames=frames, masks=masks, cut=cutd, quads=quads.astype(np.float32), board=board,
-                 trim_halo=not args.no_trim_halo, gain=gain, offset=offset, size=(W, H), scale=scale,
+                 trim_halo=not args.no_trim_halo, drop=drop, gain=gain, offset=offset, size=(W, H), scale=scale,
                  rot=rot, centres=centres)
     with Pool(args.jobs) as pool:
         nholes = pool.map(_video_frame, range(n))
@@ -1100,7 +1149,8 @@ def cmd_video(args) -> int:
                 "[a][b]hstack", "-shortest", *x264, str(p_))
         written.append(p_)
     report = {"input": str(src), "frames": n, "fps": fps, "turn_deg": round(turn, 1), "roll_deg": round(roll, 2),
-              "board_swapped": bool(swap), "scale": round(float(scale), 4),
+              "board_swapped": bool(swap), "corner_jitter_px": round(jitter, 2),
+              "edge_drop_px": np.round(drop, 2).tolist(), "scale": round(float(scale), 4),
               "colour_gain": np.round(gain, 4).tolist(), "colour_offset": np.round(offset, 5).tolist(),
               "holes_per_frame": np.bincount(nholes).tolist(), "loop_frames": len(imgs),
               "settings": {k: v for k, v in vars(args).items() if k not in ("func",)},
@@ -1166,6 +1216,8 @@ def main(argv=None) -> int:
     g.add_argument("--hole-inset", type=float, default=4.0, help="corner mounting holes this far in from each edge, mm")
     g.add_argument("--hole-d", type=float, default=3.2, help="mounting hole diameter, mm")
     g.add_argument("--holes", help="explicit hole centres 'x,y;x,y' in mm from the outline's corner (overrides --hole-inset)")
+    g.add_argument("--thickness", type=float, default=1.6, help="board thickness, mm")
+    g.add_argument("--edge-smooth", type=float, default=3.0, help="corner smoothing over time, frames (sigma)")
     g.add_argument("--no-trim-halo", action="store_true",
                    help="don't trim backdrop the model kept outside the board (use if white parts overhang the edge)")
     g = v.add_argument_group("look")

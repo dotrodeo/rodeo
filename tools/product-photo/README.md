@@ -63,12 +63,14 @@ isn't backdrop-coloured in the middle. `fill` closes every gap; `keep` trusts th
 
 - Every frame is cut out (u2net, about 3 frames a second on 4 cores; `--work DIR` keeps
   the frames and masks so a re-run skips this).
-- The board's known shape cleans each mask: `--board WxH` and `--radius` come from its
-  KiCad Edge.Cuts, the mounting holes from `--hole-inset`/`--hole-d` (four corner holes)
-  or `--holes 'x,y;...'`. Holes are cut where they really are, the board's face is
-  filled where the model missed shiny parts, and backdrop the model kept outside the
-  board is trimmed (`--no-trim-halo` turns that off for boards with white parts
-  overhanging an edge).
+- The board itself is drawn from its known shape, not from the cutout: `--board WxH`
+  and `--radius` come from its KiCad Edge.Cuts, `--thickness` adds its edge, and the
+  mounting holes come from `--hole-inset`/`--hole-d` (four corner holes) or
+  `--holes 'x,y;...'`. Its corners are tracked through the clip and smoothed over time
+  (`--edge-smooth`), so the outline is steady instead of following the model's
+  per-frame noise, and shiny parts (SD socket) can't be lost. The model's mask only
+  adds parts that stick out past the board. Backdrop the model kept is trimmed first
+  (`--no-trim-halo` turns that off for boards with white parts overhanging an edge).
 - The camera's roll is measured from the board's corners: each traces an ellipse
   around the turntable whose long axis is level when the camera is. It needs most of a
   turn; otherwise pass `--roll`.
