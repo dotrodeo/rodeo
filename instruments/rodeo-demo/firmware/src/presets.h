@@ -1,5 +1,8 @@
 // Presets: text files on the SD card, written on the computer (in disk mode, or
-// with the card out) and only ever read by the Rodeo.
+// with the card out), or saved by the Rodeo itself from the sound as it is
+// (Save(): over SysEx, from the editor or the console, or 'w' on the serial
+// port). A saved preset sets every key, so loading it gives back that sound
+// whatever the pots say.
 //
 //   /presets/<name>.txt   one preset a file, in name order; the file's name,
 //                         without .txt, is the preset's
@@ -73,6 +76,18 @@ const char* Name(int i);
  *  the chain), and take the default if not. The sound is looked up by name in the
  *  sample library as it is now. */
 unsigned Apply(int i, synth::Params& p, unsigned live);
+
+/** The preset called name (case aside), or -1. */
+int Find(const char* name);
+
+/** Save p on the card as preset name (presets/<name>.txt), over the preset of
+ *  that name if there is one, and put it in the list. Returns its index in the
+ *  list, which may move the others; or -1, with why in *error. The card must
+ *  be the Rodeo's (not in disk mode: the caller checks). */
+int Save(const char* name, const synth::Params& p, const char** error);
+
+/** Delete preset i's file, and take it out of the list. */
+bool Remove(int i, const char** error);
 
 /** The sound the last Apply() asked for and the card doesn't have, or null. */
 const char* MissingSound();

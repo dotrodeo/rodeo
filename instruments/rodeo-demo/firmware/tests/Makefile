@@ -1,6 +1,7 @@
 # rodeo-demo's synth on the host (synth_test.cpp): the real synth.cpp and the
 # real DaisySP, a dense part rendered through it and the output measured for
-# headroom, stability and levels. No board.
+# headroom, stability and levels. And its CC map and preset files
+# (preset_cc_test.cpp): CCs there and back, presets saved and read back. No board.
 #
 #   make test     build and run (about a minute)
 #   make clean
@@ -22,7 +23,8 @@ CXXFLAGS += -std=gnu++17 -O2 -g -Wall
 INCLUDES  = -I stub -I $(SRC) $(addprefix -isystem ,$(DSP_DIRS)) # DaisySP: its warnings aren't ours
 
 .PHONY: test clean check-submodules
-test: $(BUILD)/synth_test
+test: $(BUILD)/synth_test $(BUILD)/preset_cc_test
+	./$(BUILD)/preset_cc_test
 	./$(BUILD)/synth_test
 
 check-submodules:
@@ -31,6 +33,17 @@ check-submodules:
 
 $(BUILD)/synth_test: check-submodules $(DSP_OBJECTS) $(BUILD)/synth.o $(BUILD)/kit.o $(BUILD)/synth_test.o
 	$(CXX) $(DSP_OBJECTS) $(BUILD)/synth.o $(BUILD)/kit.o $(BUILD)/synth_test.o -o $@
+
+$(BUILD)/preset_cc_test: check-submodules $(DSP_OBJECTS) $(BUILD)/synth.o $(BUILD)/kit.o $(BUILD)/cc.o $(BUILD)/preset_text.o $(BUILD)/preset_cc_test.o
+	$(CXX) $(DSP_OBJECTS) $(BUILD)/synth.o $(BUILD)/kit.o $(BUILD)/cc.o $(BUILD)/preset_text.o $(BUILD)/preset_cc_test.o -o $@
+
+$(BUILD)/cc.o: $(SRC)/cc.cpp $(SRC)/cc.h
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
+
+$(BUILD)/preset_text.o: $(SRC)/preset_text.cpp $(SRC)/preset_text.h $(SRC)/presets.h $(SRC)/synth.h
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
 
 # DaisySP isn't ours: no warnings from it. DaisySP-LGPL's allpass.h uses size_t
 # without <stddef.h>; Linux's libstdc++ brings it in through <math.h>, macOS's
@@ -43,7 +56,7 @@ $(BUILD)/synth.o: $(SRC)/synth.cpp $(SRC)/synth.h $(SRC)/samples.h
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
 
-$(BUILD)/%.o: %.cpp $(SRC)/synth.h $(SRC)/samples.h
+$(BUILD)/%.o: %.cpp $(SRC)/synth.h $(SRC)/samples.h $(SRC)/cc.h $(SRC)/preset_text.h
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
 

@@ -40,6 +40,7 @@ unsigned        pot_held    = 0;
 float           anchor[kPots] = {-1.f, -1.f, -1.f, -1.f, -1.f, -1.f, -1.f, -1.f};
 uint32_t        anchor_scan = 0; // the good scan to take them from, or 0: not chosen yet
 int             preset      = -1;
+unsigned        loads       = 0; // presets loaded, ever
 
 int Wrap(int x, int n)
 {
@@ -343,6 +344,7 @@ const char* LoadPreset(int i, synth::Params& p)
     if(i < 0 || i >= presets::Count())
         return nullptr;
     preset   = i;
+    loads++;
     pot_held = presets::Apply(i, p, Live());
     for(auto& a : anchor)
         a = -1.f;
@@ -380,6 +382,19 @@ unsigned Held()
 int Preset()
 {
     return preset;
+}
+
+unsigned Loads()
+{
+    return loads;
+}
+
+void Removed(int i)
+{
+    if(preset == i)
+        preset = -1;
+    else if(preset > i)
+        preset--;
 }
 
 bool DiskRequested()

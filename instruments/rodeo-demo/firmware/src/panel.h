@@ -67,6 +67,14 @@ unsigned Held();
 /** The preset loaded last, or -1. */
 int Preset();
 
+/** How many presets have been loaded since power-up, from anywhere: a change
+ *  across Update() says a held E1 turn loaded one. */
+unsigned Loads();
+
+/** Preset i has been taken off the list (presets::Remove): the one loaded last
+ *  moves down with the list, or is none if it was i. */
+void Removed(int i);
+
 /** E1 and E4 held together for a second, since the last call. */
 bool DiskRequested();
 

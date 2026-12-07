@@ -32,6 +32,7 @@
 #include "remote.h"
 #include "samples.h"
 #include "synth.h"
+#include "trs.h"
 #include "usb_audio.h"
 
 using namespace daisy;
@@ -44,7 +45,6 @@ namespace
 constexpr size_t kBlock = 16;
 
 DaisySeed           hw;
-MidiUartHandler     trs_midi;
 rodeo::SatChain     chain;
 rodeo::SatChainPort chain_port;
 CpuLoadMeter        cpu;
@@ -114,20 +114,7 @@ void MidiTask()
         if(!remote::Packet(packet)) // SysEx is the protocol's
             Midi(packet[1], packet[2], packet[3]);
 
-    trs_midi.Listen();
-    while(trs_midi.HasEvents())
-    {
-        MidiEvent e = trs_midi.PopEvent();
-        switch(e.type)
-        {
-            case NoteOn: Midi(0x90, e.data[0], e.data[1]); break;
-            case NoteOff: Midi(0x80, e.data[0], e.data[1]); break;
-            case ControlChange: Midi(0xB0, e.data[0], e.data[1]); break;
-            case PitchBend: Midi(0xE0, e.data[0], e.data[1]); break;
-            case ProgramChange: Midi(0xC0, e.data[0], 0); break;
-            default: break;
-        }
-    }
+    trs::Read(Midi, remote::JackSysex); // the jack, SysEx and all
 }
 
 //------------- The serial port -------------//
@@ -200,7 +187,7 @@ void SerialTask()
                   "to hand it back. s = state, n = leave now (without the eject)\r\n");
         else
             Print("\r\nrodeo-demo. s = state, d = disk mode (the SD card as a USB drive),\r\n"
-                  "p = next preset, B = reboot into the bootloader\r\n");
+                  "p = next preset, w = save over it, B = reboot into the bootloader\r\n");
         PrintState();
     }
     was_connected = connected;
@@ -212,6 +199,17 @@ void SerialTask()
             PrintState();
         else if(c == 'p' && presets::Count() > 0)
             Say(panel::LoadPreset((panel::Preset() + 1) % presets::Count(), params));
+        else if(c == 'w')
+        {
+            // Over the current preset, or as "saved" with none loaded
+            const char* error = nullptr;
+            if(!remote::Save(panel::Preset() >= 0 ? "" : "saved", &error))
+            {
+                Print("can't save: ");
+                Print(error);
+                Print("\r\n");
+            }
+        }
         else if(c == 'd' && !disk::Active())
             disk_wanted = true;
         else if(c == 'n' && disk::Active())
@@ -233,12 +231,7 @@ int main(void)
     if(presets::Load() > 0)
         panel::LoadPreset(0, params);
 
-    MidiUartHandler::Config midi_cfg;
-    midi_cfg.transport_config.periph = UartHandler::Config::Peripheral::USART_1;
-    midi_cfg.transport_config.rx     = board::ToDaisy(board::pin::kMidiRx);
-    midi_cfg.transport_config.tx     = board::ToDaisy(board::pin::kMidiTx);
-    trs_midi.Init(midi_cfg);
-    trs_midi.StartReceive();
+    trs::Init();
 
     chain.Init(rodeo::SatChain::Config(), System::GetUs());
     chain_port.Init();
@@ -261,8 +254,11 @@ int main(void)
         panel::Status status = disk::Active() ? panel::Status::Disk
                                : loading      ? panel::Status::Loading
                                               : panel::Status::Playing;
+        synth::Params was   = params;
+        unsigned      loads = panel::Loads();
         if(const char* said = panel::Update(chain, params, status))
             Say(said);
+        remote::Panel(was, params, panel::Loads() != loads); // CCs out for what moved
         if((panel::DiskRequested() || disk_wanted) && !disk::Active() && EnterDisk())
             loading = false;
         disk_wanted = false;

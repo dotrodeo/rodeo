@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { RodeoClient, type Timers } from './client.ts';
 import { MidiParser } from './parser.ts';
 import { Cmd, HEADER, message, parseReply, pitchBend, setMessage } from './protocol.ts';
-import { DemoCmd, demoState, followRodeoDemo, loadPreset, presets, sounds } from './rodeo-demo.ts';
+import { DemoCmd, demoState, followRodeoDemo, loadPreset, presets, removePreset, savePreset, sounds } from './rodeo-demo.ts';
 
 test('parser: messages split across packets, running status, real time inside SysEx', () => {
   const got: number[][] = [];
@@ -198,6 +198,15 @@ test('client: a firmware\'s own replies, and rodeo-demo\'s reading of them', () 
   loadPreset(client, 130);
   assert.deepEqual(sent[0], message(DemoCmd.load, [130 & 0x7f, 130 >> 7]));
   assert.throws(() => client.request(Cmd.dfu), RangeError, 'the SDK\'s commands have their own methods');
+  savePreset(client, 'pad 2é');
+  assert.deepEqual(sent[1], message(DemoCmd.save, [...'pad 2'].map((c) => c.charCodeAt(0))), 'ASCII only');
+  savePreset(client);
+  assert.deepEqual(sent[2], message(DemoCmd.save, []), 'no name: over the current preset');
+  removePreset(client, 1);
+  assert.deepEqual(sent[3], message(DemoCmd.remove, [1, 0]));
+  // a save and a removal answer with the list, as the list's own reply
+  client.receive(reply(DemoCmd.presets + 0x40, { presets: ['bass', 'lead', 'pad 2'], current: 2 }));
+  assert.deepEqual(presets(client.snapshot), ['bass', 'lead', 'pad 2']);
 
   client.receive(reply(Cmd.helloReply, { ...hello, fw: 'host-example' }));
   assert.deepEqual(presets(client.snapshot), [], 'a new hello forgets the last firmware\'s replies');
