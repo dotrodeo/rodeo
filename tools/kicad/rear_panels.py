@@ -62,7 +62,7 @@ BOARDS = {
         ('circle', 10.0, 16.1, 2.5, 'below:PWR'),     # D1, green, power good
         ('circle', 30.0, 16.1, 2.5, 'below:CHG'),     # D2, red, charging
     ]),
-    # Hand-edited in KiCad by Derek on 2026-10-18 (the KiCad file is the source now;
+    # Hand-edited in KiCad by the maintainer on 2026-10-18 (the KiCad file is the source now;
     # this entry is what it was generated from): the barrel opening is a 9.4 x 11.4 mm
     # rectangle, x 18.31-27.71, y 13.2-24.6 on the panel (the jack body's 9.0 x 11.0
     # face plus 0.2 mm a side); USB-C 11 x 5.5 mm, r 1.5; LED labels both above at

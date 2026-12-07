@@ -15,7 +15,7 @@ comes back to Rodeo, where it is mixed with the dry synth and sent to the 3.5 mm
 outputs. Like the other instruments it is a reference build: it shows what one USB
 cable to a phone adds to the platform.
 
-## Decided (Derek, 2026-11-29)
+## Decided (maintainer, 2026-11-29)
 
 | | |
 |---|---|

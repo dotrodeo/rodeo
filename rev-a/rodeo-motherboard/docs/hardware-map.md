@@ -70,7 +70,7 @@ There are **no jumper components** in the design — no `SolderJumper`, `NetTie`
 the KiCad `duplicate_pin_numbers_are_jumpers` syntax token). The only new
 power-related parts are five **3-pin JST-ZH connectors J45–J49**, each
 `1=GND, 2=+3V3, 3=VIN` — power *taps/distribution*, not selectable jumpers.
-**Closed (Derek, 2026-10-04):** "power jumpers" was a miscommunication. The
+**Closed (maintainer, 2026-10-04):** "power jumpers" was a miscommunication. The
 five taps J45–J49 are what was meant, and Rev B keeps them as they are.
 
 ---
@@ -261,7 +261,7 @@ reading the doc would have concluded the hardware was dead. The analysis above
 is kept because it is why the fix was needed; only the status was wrong.
 
 **How it was resolved: the fix went into the layout before the board was
-fabbed** (Derek, 2026-10-01). So there is no rework on the board and nothing to
+fabbed** (maintainer, 2026-10-01). So there is no rework on the board and nothing to
 look for with a meter — the copper is correct as delivered, and the table above
 describes a layout that never reached fabrication.
 
@@ -289,7 +289,7 @@ the PCB is the source of truth here.
 
 ### 4. REV-B REVIEW — audible supply/ground coupling into the audio output
 
-**Symptom** (rodeo-002, 2026-09-24, Derek): a high-pitched hum on the line out
+**Symptom** (rodeo-002, 2026-09-24, the maintainer): a high-pitched hum on the line out
 whenever a MIDI key is held, **stacking with each additional key**. Powered from
 a USB brick.
 

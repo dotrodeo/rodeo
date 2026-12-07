@@ -13,9 +13,9 @@ satellite chain. It exists to make noise with the hardware that bring-up has pro
 to show a builder what a few satellites and the motherboard's built-in I/O add up to.
 Like rodeo-001 and rodeo-002 it is a reference build; the platform is the product.
 
-Decisions so far are in the table below; anything marked **Open** still needs Derek's call.
+Decisions so far are in the table below; anything marked **Open** still needs the maintainer's call.
 
-## Fixed (Derek, 2026-11-02)
+## Fixed (maintainer, 2026-11-02)
 
 | | |
 |---|---|
@@ -24,7 +24,7 @@ Decisions so far are in the table below; anything marked **Open** still needs De
 | Audio | Line outs, and **USB audio** to the computer |
 | Sound | A relatively basic **synth**; **sample playback from the SD card** if it fits |
 
-## Decided (Derek, 2026-11-02)
+## Decided (maintainer, 2026-11-02)
 
 | | |
 |---|---|
@@ -112,7 +112,7 @@ at 48 kHz, before any seeking), but the Seed has **64 MB of SDRAM**. So samples 
 
 ## The panel: 8 pots, 8 encoders, 4 LEDs, no screen
 
-**Two banks of each since 2026-11-08 (Derek): "two full synth pages".** The first
+**Two banks of each since 2026-11-08 (maintainer): "two full synth pages".** The first
 pot bank is the filter (cutoff, resonance, filter envelope amount, drive), the
 second the amp envelope (attack, decay, sustain, release). The first encoder bank
 is as below except that E3 turns the high-pass (attack moved to pot 5); the second

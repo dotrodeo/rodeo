@@ -5,7 +5,7 @@
 // that carried the MIDI channel could leave the synth deaf and one that carried
 // the volume would jump the output level on load.
 //
-// ENGINES ARE STORED BY A STABLE ID, NOT BY ENUM POSITION. Derek is weighing up
+// ENGINES ARE STORED BY A STABLE ID, NOT BY ENUM POSITION. The maintainer is weighing up
 // dropping Grainlet, Particle, String and Karplus (2026-09-24). Removing an
 // entry from EngineId renumbers every engine after it, so a preset bank written
 // today would come back as the wrong sounds tomorrow -- silently, which is the
@@ -310,7 +310,7 @@ struct PresetBank
     static constexpr uint32_t kMagic    = 0x52325042u; // "R2PB"
     /** 2: 24 slots rather than 16, which changes this struct's size. A stored
      *  bank from v1 is rejected and the factory sixteen come back -- no
-     *  migration, by Derek's call (2026-09-29). */
+     *  migration, by the maintainer's call (2026-09-29). */
     static constexpr uint16_t kVersion = 3;
 
     uint32_t     magic;

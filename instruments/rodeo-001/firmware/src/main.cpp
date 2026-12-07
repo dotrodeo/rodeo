@@ -6,7 +6,7 @@
 //
 // Voice v2 target = "a less-complicated multi-engine poly":
 //   - 12-voice polyphony
-//   - per osc: ONE flat model list (Option A, Derek 2026-08-23) that the
+//   - per osc: ONE flat model list (Option A, maintainer 2026-08-23) that the
 //     Wave-encoder steps through — Saw / Pulse / Triangle / Sine / FM / Formant.
 //     The single Timbre pot morphs whatever the active model's main parameter is
 //     (PW on Pulse, FM-index on FM, formant-pos on Formant; subtle/no-op on the
@@ -48,7 +48,7 @@ rodeo::StatusLed status;
 // --- Voice model ------------------------------------------------------------
 static constexpr int kMaxVoices = 12;
 
-// Oscillator model select (Option A locked by Derek 2026-08-23): the Wave-encoder
+// Oscillator model select (Option A locked by the maintainer 2026-08-23): the Wave-encoder
 // (hub slots 7/8) steps through ONE flat list of models — classic subtractive
 // waveforms live right alongside the FM/formant engines. The
 // single Timbre pot morphs whatever the active model's main parameter is.

@@ -52,7 +52,7 @@
 // channel at every boot, and overwrote the map restored from flash within
 // milliseconds of restoring it. A supply-swapped pot then mapped its true
 // bottom of 0.30 V to 0.065 and could not reach zero until it was swept to the
-// top, which flipped the verdict back (Derek, 2026-09-25: "I frequently have to
+// top, which flipped the verdict back (maintainer, 2026-09-25: "I frequently have to
 // re-sweep knobs to them to reach 0").
 //
 // So: a HIGH reading is proof on its own -- nothing unconverted reads 3.3 V --
@@ -81,7 +81,7 @@
 // So: fixed endpoints per wiring, inset by kDeadZone at each end. The cost is a
 // few degrees of dead travel at each stop; the gain is that every pot reaches a
 // true 0 and 1 on the first turn, with nothing to calibrate, nothing to get
-// wrong, and no state that can rot. Derek's call, and the right trade for an
+// wrong, and no state that can rot. The maintainer's call, and the right trade for an
 // instrument: "I'd rather have a little dead zone and have access to the full
 // value range than have perfectly calibrated pots."
 //

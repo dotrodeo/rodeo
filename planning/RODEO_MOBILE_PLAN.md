@@ -13,11 +13,11 @@ Rodeo's USB-C and it shows the panel live, plays the synth from an on-screen
 keyboard, and runs a step sequencer and arpeggiator. It's there to show what
 Rodeo can do with a phone attached. iPhone/iPad first, Android later.
 
-## Decisions (Derek, 2026-11-07)
+## Decisions (maintainer, 2026-11-07)
 
 * **React Native with Expo, iOS first.** Android later, from the same code.
 * **It lives in `instruments/rodeo-demo/app/`.**
-* **Not for the App Store.** Installed on Derek's own devices with Expo's
+* **Not for the App Store.** Installed on the maintainer's own devices with Expo's
   development tools: a development build, `npx expo run:ios --device`, signed with
   his Apple account. On a free account the install expires after 7 days; rebuild to
   renew it.
@@ -91,7 +91,7 @@ line. Phase 1 adds that, and it serves rodeo-console and outside controllers too
 
 ## Phases
 
-0. **Bench test (Derek, ~15 min):**
+0. **Bench test (maintainer, ~15 min):**
    * plug an iPhone or iPad into the Rodeo;
    * play it from any MIDI app, e.g. GarageBand;
    * check it shows up as a MIDI device (and as audio);

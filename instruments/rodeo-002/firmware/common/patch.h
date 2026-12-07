@@ -184,7 +184,7 @@ inline const char* FilterTypeName(FilterType f)
 
 /** What the mod wheel does. It used to be welded to LFO depth, which is a fine
  *  default and a poor rule -- a wheel is the most expressive thing a keyboard
- *  has (Derek, 2026-09-25). Stored in a preset, so NEW ONES GO ON THE END. */
+ *  has (maintainer, 2026-09-25). Stored in a preset, so NEW ONES GO ON THE END. */
 enum class ModDest
 {
     kLfoDepth = 0,

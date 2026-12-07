@@ -49,7 +49,11 @@ step() { printf '\n== %s\n' "$*"; }
 # grep reads all of dfu-util's output: with -q it could stop early, and under
 # pipefail dfu-util's broken pipe would read as "not found".
 in_bootloader() { dfu-util -l 2>/dev/null | grep 0x90000000 >/dev/null; }
-serial_port() { ls /dev/cu.usbmodem* /dev/ttyACM* 2>/dev/null | head -1 || true; }
+# RODEO_SERIAL picks the port when more than one USB serial device is plugged in.
+serial_port() {
+    if [ -n "${RODEO_SERIAL:-}" ]; then echo "$RODEO_SERIAL"; return; fi
+    ls /dev/cu.usbmodem* /dev/ttyACM* 2>/dev/null | head -1 || true
+}
 
 # The board's MIDI port, or nothing: one whose name has RODEO_FLASH_MATCH in it,
 # or by default "rodeo" or "daisy".

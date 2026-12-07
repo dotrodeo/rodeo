@@ -19,7 +19,7 @@ where it did, the test says so.
 
 How it got here:
 
-* **2026-10-04:** brainstormed with Derek. Later the same day the hybrid satellite
+* **2026-10-04:** brainstormed with the maintainer. Later the same day the hybrid satellite
   chain replaced the third ADC (see
   [Satellite chain](#satellite-chain-on-usart3-hybrid-analog)).
 * **2026-10-05/06:** power sheet drawn and reviewed (see [Power](#power)).

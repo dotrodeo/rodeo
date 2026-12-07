@@ -125,7 +125,7 @@ TEST(PanelPots, SupplySwappedIsDetectedAndCorrected)
     EXPECT_GE(p.Normalize(1, SupplySwapped(1.f)), 1.f);
 }
 
-// The one Derek asked for: every pot in tolerance reaches a true 0 and a true 1,
+// The one the maintainer asked for: every pot in tolerance reaches a true 0 and a true 1,
 // on either wiring, with no calibration step of any kind.
 TEST(PanelPots, EveryToleranceReachesBothEndsWithNoCalibration)
 {

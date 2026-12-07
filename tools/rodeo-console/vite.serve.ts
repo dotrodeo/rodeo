@@ -19,7 +19,7 @@ export function serve(port: number): Pick<UserConfig, 'server' | 'preview'> {
   const key = process.env.RODEO_TLS_KEY;
   const https = cert && key ? { cert: readFileSync(cert), key: readFileSync(key) } : undefined;
   // Vite answers only Host headers it knows (DNS-rebinding protection), so a
-  // name like compute.lan gets a 403 until it's listed. Local names only;
+  // name like mybox.lan gets a 403 until it's listed. Local names only;
   // RODEO_ALLOWED_HOSTS adds more, comma-separated.
   const extra = (process.env.RODEO_ALLOWED_HOSTS ?? '').split(',').map((h) => h.trim()).filter(Boolean);
   const allowedHosts = ['.lan', '.local', '.home.arpa', hostname(), ...extra];

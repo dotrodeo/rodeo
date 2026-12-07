@@ -7,7 +7,7 @@ description: Build and flash Rev B firmware (rodeo-demo or an SDK example) onto 
 
 The bring-up Seed runs the Daisy bootloader (extdfu, `APP_TYPE=BOOT_SRAM` by default
 in `rodeo.mk`). Flashing is: get it into the bootloader, `make program-dfu`, check.
-Derek has the board on his desk; ask him for a button press only where this says to.
+The maintainer has the board on his desk; ask him for a button press only where this says to.
 
 **Any firmware: `make flash` in its folder does all of it** (`rodeo-sdk/tools/flash.sh`,
 `rodeo-sdk/docs/guides/flashing.mdx`). It builds, gets the board into the bootloader
@@ -17,7 +17,7 @@ the firmware's `FLASH_TEST` (rodeo-demo: the protocol test; `make flash FLASH_TE
 skips it). Make variables (`AUDIO_BITS=24`) carry through. rodeo-demo's
 `tools/flash.sh` is the same thing. When it says it can't see the board on USB, the
 board isn't connected at all: it reconnects by itself within about 5 s (SDK
-firmware), or ask Derek to switch it off and on. The steps below are what it does.
+firmware), or ask the maintainer to switch it off and on. The steps below are what it does.
 
 ## 1. Build
 
@@ -44,16 +44,17 @@ PY
 
 The `os._exit(0)` matters: mido/rtmidi scripts otherwise hang on exit.
 
-**b. Over serial.** Send `B` on the firmware's serial port (`/dev/cu.usbmodem*`):
+**b. Over serial.** Send `B` on the firmware's serial port (`/dev/cu.usbmodem*` on
+macOS, `/dev/ttyACM*` on Linux, or `RODEO_SERIAL` if set):
 
 ```bash
-P=$(ls /dev/cu.usbmodem* | head -1); python3 - "$P" <<'PY'
+P=${RODEO_SERIAL:-$(ls /dev/cu.usbmodem* /dev/ttyACM* 2>/dev/null | head -1)}; python3 - "$P" <<'PY'
 import os, sys
 fd = os.open(sys.argv[1], os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK); os.write(fd, b'B'); os.close(fd)
 PY
 ```
 
-**c. By hand.** Ask Derek to tap RESET; the bootloader waits about 2 s at power-up, so
+**c. By hand.** Ask the maintainer to tap RESET; the bootloader waits about 2 s at power-up, so
 have `make program-dfu` ready to run the moment he says so.
 
 The bootloader then waits indefinitely. Its DFU device is on the USB-C, alt name
@@ -82,10 +83,10 @@ make -C instruments/rodeo-demo/firmware program-dfu
 - **Seed LED heartbeat:** toggling every 500 ms (slow, ~1 Hz) means USB is *not* mounted; every 250 ms (fast) means mounted.
 - **Slow heartbeat, Mac sees nothing on the USB-C:** a firmware on `rodeo::UsbTask()`
   reconnects by itself within about 10 s (a Mac can miss the board arriving, or lose it
-  over a sleep; dotrodeo/rodeo#1). If it doesn't, ask Derek to replug the USB-C or
+  over a sleep; dotrodeo/rodeo#1). If it doesn't, ask the maintainer to replug the USB-C or
   switch the board off and on; BOOT+RESET then RESET worked when nothing else did.
 - **ROM DFU** (micro-USB, hold BOOT and tap RESET) is only for reinstalling the
   bootloader or `BOOT_NONE` builds (`make program-boot`). With a computer on the USB-C
-  the ROM's leave never starts the program, so Derek has to tap RESET afterwards. Do
+  the ROM's leave never starts the program, so the maintainer has to tap RESET afterwards. Do
   not ask for BOOT+RESET for an ordinary flash.
 - Check what macOS sees: `system_profiler SPUSBDataType | grep -i -A6 'rodeo\|daisy\|dfu'`.

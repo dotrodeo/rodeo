@@ -1,6 +1,6 @@
 ---
 name: jlc-production-files
-description: Generate and check JLCPCB fabrication and assembly files (Gerbers, drill, BOM, corrected CPL, panels) and the STEP for renders, for any Rodeo board or rear panel. Use when Derek asks for production files, fab outputs, Gerbers, a panel, or a STEP/model for renders.
+description: Generate and check JLCPCB fabrication and assembly files (Gerbers, drill, BOM, corrected CPL, panels) and the STEP for renders, for any Rodeo board or rear panel. Use when the maintainer asks for production files, fab outputs, Gerbers, a panel, or a STEP/model for renders.
 ---
 
 # Production files for JLC
@@ -10,7 +10,7 @@ Don't write one-off export scripts; if the tool lacks something, extend it in th
 
 ## Before running
 
-- Derek saves in KiCad first, **with zones refilled**: fills are plotted as saved.
+- The maintainer saves in KiCad first, **with zones refilled**: fills are plotted as saved.
 - Run DRC and ERC on the board and say what they report; don't hide violations.
 - The venv exists (`tools/kicad/.venv`, see README "Setup"); `--panel` also needs KiKit
   installed for KiCad's Python (`tools/kicad/.kikit`).
@@ -54,19 +54,19 @@ Panels marked `hand_edited` are skipped unless `--force`; don't force without as
      pads swapped): also `PAD_ALIASES`.
    - EasyEDA rate-limits (HTTP 403): footprints are cached in `easyeda-footprints/`
      (tracked; commit new ones). Delete a file to re-fetch it.
-4. Tell Derek to confirm the placement in **JLC's own preview** after upload; that is
+4. Tell the maintainer to confirm the placement in **JLC's own preview** after upload; that is
    the final word, and he does it.
 
 ## Outputs and git
 
 - `jlcpcb/` outputs: check what the repo already tracks for that board and follow it.
-- `<name>.step` beside the `.kicad_pcb` is **gitignored**: it's for Derek's Fusion renders
+- `<name>.step` beside the `.kicad_pcb` is **gitignored**: it's for the maintainer's Fusion renders
   (pads, silk, mask, models; origin at the board's top-left). `--no-step` skips it.
-- Commit only on main with a pathspec; never sweep in Derek's uncommitted KiCad files.
+- Commit only on main with a pathspec; never sweep in the maintainer's uncommitted KiCad files.
 
 ## Saying what happened
 
-Generated files are "ready to upload". After Derek uploads they are "uploaded to JLC,
-not yet ordered". A board is ordered or at the fab **only when Derek says the order is
+Generated files are "ready to upload". After the maintainer uploads they are "uploaded to JLC,
+not yet ordered". A board is ordered or at the fab **only when the maintainer says the order is
 placed**: the website states hardware status publicly, and an inferred "at the fab"
 once had to be reverted.

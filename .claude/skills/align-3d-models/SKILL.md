@@ -1,6 +1,6 @@
 ---
 name: align-3d-models
-description: Fetch and align a 3D model for a part KiCad's library lacks (from LCSC/EasyEDA), and verify the alignment by measurement. Use when a Rodeo board has a part with no model, a model in the wrong place, or before a STEP goes to Derek for renders.
+description: Fetch and align a 3D model for a part KiCad's library lacks (from LCSC/EasyEDA), and verify the alignment by measurement. Use when a Rodeo board has a part with no model, a model in the wrong place, or before a STEP goes to the maintainer for renders.
 ---
 
 # Align a 3D model
@@ -36,4 +36,4 @@ kicad-cli pcb export stl --user-origin <x>x<y>mm -o <scratch>/board.stl hardware
 
 Pins below the board within a few tenths of a mm of their pads, on the right pads
 (pin 1, polarity, a jack's T/R/S), is done. Then regenerate the STEP with
-`jlc_fab.py` (see `jlc-production-files`) for Derek's renders.
+`jlc_fab.py` (see `jlc-production-files`) for the maintainer's renders.

@@ -19,12 +19,12 @@ python3 -m venv ~/.venvs/product-photo
 ~/.venvs/product-photo/bin/pip install -r tools/product-photo/requirements.txt
 ```
 
-The first run downloads the cutout model (~180 MB) to `~/.u2net/`. Run on compute,
-not the Mac mini (little disk). Ask Derek before installing if the venv isn't there.
+The first run downloads the cutout model (~180 MB) to `~/.u2net/`, so run it on a
+machine with disk to spare. Ask the maintainer before installing if the venv isn't there.
 
 ## 2. Check the shoot before processing
 
-Look at a few originals first. Tell Derek about any of these, because no edit fully
+Look at a few originals first. Tell the maintainer about any of these, because no edit fully
 fixes them:
 
 - Backdrop blown out to pure white (common on a white sweep). The cutout is fine,
@@ -37,7 +37,7 @@ fixes them:
 - Subject touches the frame edge, or highlights on knobs and jacks are blown out.
 - Phone shots: fine, ICC (Display P3) is converted to sRGB; HEIC needs pillow-heif.
 
-Shooting advice when Derek asks: tripod, top-down for flat boards plus a separate
+Shooting advice when the maintainer asks: tripod, top-down for flat boards plus a separate
 angled hero shot, fixed manual white balance and exposure, same lights for the whole
 set, a gray card in the first frame (or every frame on a coloured backdrop), shoot
 JPEG or export RAW to 8/16-bit TIFF.
@@ -55,7 +55,7 @@ $PY $T process shoot/top/ -o shoot/out-top --geometry flat
 $PY $T process shoot/hero/ -o shoot/out-hero --geometry level --shadow 0.2
 ```
 
-Pick options from what Derek asked for:
+Pick options from what the maintainer asked for:
 
 | Need | Option |
 |---|---|
@@ -100,7 +100,7 @@ same, or use a gray card.
 ## 5. Deliver
 
 Put outputs next to the originals (`<shoot>/out-*`), not in the repo: photos are
-large and the repo is public. Send Derek the contact sheet and say where the folders
+large and the repo is public. Send the maintainer the contact sheet and say where the folders
 are. Only copy specific images into `web/` when he asks for them on the site, and
 keep board specs out of image captions (site specs come from `web/src/data/boards.ts`).
 

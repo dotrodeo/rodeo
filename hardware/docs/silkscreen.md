@@ -109,7 +109,7 @@ Connector function labels, pin-1 marks and the items below are in.
 
 Decided and deferred:
 
-* **No JLC order-number marker** (Derek, 2026-10-17): JLC now leaves its order
+* **No JLC order-number marker** (maintainer, 2026-10-17): JLC now leaves its order
   number off by default, and it can be removed entirely when ordering, so no
   board needs a `JLCJLCJLCJLC` placeholder.
 * **Source links** print `github.com/dotrodeo/rodeo` on the motherboard and

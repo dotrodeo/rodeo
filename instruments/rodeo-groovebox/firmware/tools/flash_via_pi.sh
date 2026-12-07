@@ -6,12 +6,18 @@
 #
 #   instruments/rodeo-groovebox/firmware/tools/flash_via_pi.sh [user@host]
 #
-# Default host: synthtv@synthtv.local. The Pi needs dfu-util and alsa-utils,
-# and sudo without a password; the screen runs as groovebox-screen.service.
+# The host is the argument, else GROOVEBOX_PI from the environment or from
+# local.env at the repo root (gitignored; copy local.env.example), else
+# rodeo@rodeo-groovebox.local. The key is SSH_KEY, else GROOVEBOX_PI_KEY, else
+# ~/.ssh/groovebox_pi. The Pi needs dfu-util and alsa-utils, and sudo without a
+# password; the screen runs as groovebox-screen.service.
 set -eu
-PI="${1:-synthtv@synthtv.local}"
-SSH_KEY="${SSH_KEY:-$HOME/.ssh/groovebox_pi}"
 cd "$(dirname "$0")/.."
+ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo ../../..)
+# shellcheck source=/dev/null
+[ -f "$ROOT/local.env" ] && . "$ROOT/local.env"
+PI="${1:-${GROOVEBOX_PI:-rodeo@rodeo-groovebox.local}}"
+SSH_KEY="${SSH_KEY:-${GROOVEBOX_PI_KEY:-$HOME/.ssh/groovebox_pi}}"
 make
 scp -q -i "$SSH_KEY" build/rodeo-groovebox.bin "$PI":rodeo-groovebox.bin
 ssh -i "$SSH_KEY" "$PI" '

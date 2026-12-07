@@ -7,7 +7,7 @@ the satellite chain: board kind 3, the contract's single `ENCODER` slot. It's th
 encoder, MCU, connectors, switch circuit and firmware. Wire contract:
 [`RODEO_SATELLITE_CHAIN_CONTRACT.md`](../rodeo-motherboard/docs/RODEO_SATELLITE_CHAIN_CONTRACT.md).
 
-Specified 2026-10-26; schematic and layout by Derek, 2026-10-26.
+Specified 2026-10-26; schematic and layout by the maintainer, 2026-10-26.
 
 ## Decisions
 

@@ -19,7 +19,7 @@
 // Level.SuggestedFactoryGains prints the figure each one needs to reach a -6 dB
 // peak on a four-note chord at full velocity, and those are the numbers below.
 // Before this the bank spanned 19 dB of peak level, which is a lot more than
-// "some patches are just louder" (Derek, 2026-10-01).
+// "some patches are just louder" (maintainer, 2026-10-01).
 //
 // CHANGING THIS FILE DOES NOT CHANGE THE INSTRUMENT ON ITS OWN. The stored bank
 // is only replaced when it is invalid or when you ask: the version is unchanged,
@@ -36,7 +36,7 @@ namespace rodeo002
  *
  *  Named rather than inlined because it is the patch an EMPTY user slot plays.
  *  An empty slot is still somewhere to go -- NAV cycles onto it like any other
- *  -- and a slot that makes no sound is not somewhere to go (Derek,
+ *  -- and a slot that makes no sound is not somewhere to go (maintainer,
  *  2026-09-29: "I don't think empty user slots should be silent"). */
 inline Patch InitPatch()
 {

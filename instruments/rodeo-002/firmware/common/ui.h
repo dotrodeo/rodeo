@@ -31,7 +31,7 @@
 //   * MAIN'S HOLD MEANS SHIFT AND NOTHING ELSE. It used to also resolve, on
 //     release, as a long-press that armed the gesture recorder -- told apart
 //     from a shift only by whether anything else had been touched, which is an
-//     invisible rule at the moment you need it (Derek, 2026-09-24: "that feels
+//     invisible rule at the moment you need it (maintainer, 2026-09-24: "that feels
 //     confusing and easy to mess up"). Everything else now hangs off MAIN's
 //     TAP, through a menu, so the only press rule left is: tap acts, hold
 //     shifts.
@@ -103,7 +103,7 @@ inline int ParamSteps(ParamId p)
  *  sat on the main layer, where the knob's position was always the volume. On
  *  the shift layer the same knob's position belongs to Sustain, so taking it
  *  live the instant SHIFT went down jumped the output to wherever Sustain
- *  happened to be sitting (Derek, 2026-09-24). Now it waits to be caught like
+ *  happened to be sitting (maintainer, 2026-09-24). Now it waits to be caught like
  *  everything else, and the UP/DN hint says which way. */
 inline bool ParamIsGlobal(ParamId p) { return p == ParamId::kVolume; }
 
@@ -230,7 +230,7 @@ struct DisplayState
      *  arrive together: turning onto a physical-model engine posts the engine's
      *  name AND the fact that the voice mode had to move, and with one slot the
      *  second overwrote the first -- so you could not see which engine you had
-     *  turned onto (Derek, 2026-09-25). Drawn away from the message. */
+     *  turned onto (maintainer, 2026-09-25). Drawn away from the message. */
     const char* notice     = "";
     uint32_t    notice_ms  = 0;
     /** What releasing MAIN would do right now, once a clean hold has passed the
@@ -320,7 +320,7 @@ class Ui
      *  reading persists across many passes of this loop and no amount of
      *  counting passes would catch it -- it takes time. Two conversions' worth
      *  is enough to tell a glitch from a hand, and 20 ms before a knob responds
-     *  is not something a hand notices (Derek, 2026-09-24: "little ghost UI
+     *  is not something a hand notices (maintainer, 2026-09-24: "little ghost UI
      *  parameter changes"). */
     static constexpr uint32_t kMoveConfirmMs = 20;
     /** Once a pot IS moving it keeps responding immediately for this long, so a
@@ -562,7 +562,7 @@ class Ui
             display_.readout    = Readout::kNone;
         }
 
-        // NO IDLE TIMEOUT. It closed the menu while Derek was still deciding
+        // NO IDLE TIMEOUT. It closed the menu while the maintainer was still deciding
         // (2026-09-25), which is the one moment a menu has to stay put. Nothing
         // is lost by leaving it open: touching any other control still closes
         // it, so it can only persist while the panel is untouched, and the menu
@@ -607,7 +607,7 @@ class Ui
      *  It used to take the active and maximum voice counts, for a `3/8` in the
      *  corner of the header. That corner is the preset number now: what you are
      *  playing out of how many is worth a glance, and how many voices happen to
-     *  be sounding is not (Derek, 2026-09-29). Losing the two arguments also
+     *  be sounding is not (maintainer, 2026-09-29). Losing the two arguments also
      *  finishes the job they were introduced for -- the panel now names nothing
      *  from the DSP at all, which is what lets the screens be rendered on a host
      *  without linking a synthesiser (see tools/screens). */
@@ -666,7 +666,7 @@ class Ui
             // open the menu, which meant the menu opened when you only meant
             // to look at something -- one gesture with two meanings, which is
             // what we set out to get rid of. The tap opens the menu; the turn
-            // changes the sound (Derek, 2026-09-29).
+            // changes the sound (maintainer, 2026-09-29).
             case UiMode::kNormal: CyclePreset(dir); break;
             case UiMode::kMenu: menu_index_ = Wrap(menu_index_ + dir, MenuCount()); break;
             case UiMode::kSave:
@@ -686,7 +686,7 @@ class Ui
      *  EVERY slot, including the empty user ones. They are not silent -- an
      *  unsaved slot plays Init -- so there is nothing to protect you from by
      *  skipping them, and skipping would make the bank a different length
-     *  depending on how much of it you had filled in (Derek, 2026-09-29). An
+     *  depending on how much of it you had filled in (maintainer, 2026-09-29). An
      *  empty slot still says so on screen; that is the browser's job and the
      *  header's, not the selector's.
      *
@@ -946,7 +946,7 @@ class Ui
                 // Shown in dB with the half decibel, because the step IS half a
                 // decibel. Rounding to whole dB printed the same number for two
                 // different settings -- "+8 dB" twice, where the second one is
-                // +8.5 -- which tells you the knob did nothing (Derek,
+                // +8.5 -- which tells you the knob did nothing (maintainer,
                 // 2026-10-01). A readout that cannot distinguish two states is
                 // worse than no readout.
                 SignedHalves(d, GainToDb(patch_.gain));
@@ -1243,7 +1243,7 @@ class Ui
         // Brushing a knob -- or a gesture playing one back, which is a knob
         // moving that no hand touched -- would drop you out of the menu
         // mid-thought, which is the same complaint the five-second timeout
-        // earned (Derek, 2026-09-29). Playing while the menu is open still
+        // earned (maintainer, 2026-09-29). Playing while the menu is open still
         // works; the menu just keeps the screen.
 
         if(!caught_[index])
@@ -1339,7 +1339,7 @@ class Ui
 
     /** Which part of the envelope picture a pot is moving. There is no release
      *  segment of its own: this is an ADS envelope, Moog style, where Decay
-     *  sets the release time as well (Derek, 2026-09-24). Moving Decay
+     *  sets the release time as well (maintainer, 2026-09-24). Moving Decay
      *  therefore moves two segments of the drawing, which is exactly what it
      *  does to the sound. */
     static int EnvSegment(ParamId p)

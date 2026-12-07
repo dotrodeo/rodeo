@@ -15,7 +15,7 @@
 // modules Emilie Gillet contributed upstream). Wavetable and Chord are NOT here
 // -- they need porting from the MIT-licensed Mutable source and are deferred.
 //
-// MODAL IS DROPPED (Derek, 2026-09-22): DaisySP's ModalVoice measured 46% CPU
+// MODAL IS DROPPED (maintainer, 2026-09-22): DaisySP's ModalVoice measured 46% CPU
 // for ONE voice, so it could not run at all beside an expensive Space type. The
 // DSP is still in DaisySP if it is ever worth optimising back in.
 
@@ -41,7 +41,7 @@ enum class EngineId : uint8_t
     kCount
 
     // Grainlet, Particle, String and Karplus were here until 2026-09-29.
-    // Derek dropped them: four engines nobody reached for, two of which
+    // The maintainer dropped them: four engines nobody reached for, two of which
     // (String, Karplus) could not be played polyphonically at all. Their
     // STORED ids -- 8, 9, 10, 11 -- are retired rather than reused, so a
     // preset that names one still says so instead of quietly becoming a

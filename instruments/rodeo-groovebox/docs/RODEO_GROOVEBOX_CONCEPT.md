@@ -1,7 +1,7 @@
 ---
 title: "rodeo-groovebox — the instrument as built"
 tags: [rodeo, rodeo-groovebox, instrument, rev-b, sequencer, firmware]
-status: firmware runs on Derek's Rev B (2026-12-01), checked with the browser screen; the Pi's screen not started
+status: firmware runs on the maintainer's Rev B (2026-12-01), checked with the browser screen; the Pi's screen not started
 created: 2026-12-01
 updated: 2026-12-05
 ---
@@ -18,7 +18,7 @@ page is what the firmware does now, and how to try it.
 |---|---|
 | Sequencer (`firmware/src/seq.*`) | Built; 30 host checks pass (`tests/seq_test.cpp`) |
 | Sound: rodeo-demo's synth as four engines (`synth.*`, `sound.*`) | Built; the render test passes (`tests/render_test.cpp`): the mix at about −19 dBFS RMS, peaks near 0.75, every track sounding, no NaN under random settings |
-| Panel, TRS MIDI, clock in and out, the host protocol, save and load | Built (181 KB); on Derek's Rev B 2026-12-01 the starter patterns played, the pots, E1-E3 and, with the browser screen, the step editing tested well |
+| Panel, TRS MIDI, clock in and out, the host protocol, save and load | Built (181 KB); on the maintainer's Rev B 2026-12-01 the starter patterns played, the pots, E1-E3 and, with the browser screen, the step editing tested well |
 | `tools/protocol_test.py` | Written; needs a Rodeo |
 | The screen, in a browser (`screen-web/`) | Built 2026-12-01: the approved look drawn from the Rodeo over Web MIDI; checked in headless Chrome against a fake Rodeo |
 | The Pi's screen (`screen/`) | raylib, live from the Rodeo over ALSA MIDI (the demo when none is plugged in): 60 fps at 1024×600 on a Pi Zero W, started at boot by `screen/groovebox-screen.service` (2026-12-01). Since 2026-12-05 the world also follows the Rodeo's USB audio mix, the screen shows a splash from power-on until the Rodeo answers, and the Pi's root is read-only (below). Not yet: the keyboard pass-through |
@@ -158,7 +158,7 @@ underruns while the card saves.
 
 ## The screen on the Pi
 
-`screen/` runs on a Raspberry Pi Zero W (`synthtv.local`), built there, started at
+`screen/` runs on a Raspberry Pi Zero W (its address is `GROOVEBOX_PI` in `local.env`), built there, started at
 boot by `groovebox-screen.service`. Never open the Rodeo's serial port from the Pi:
 a `B` on it reboots the Rodeo to its bootloader.
 

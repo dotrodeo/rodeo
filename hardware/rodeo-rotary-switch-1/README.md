@@ -11,7 +11,7 @@ of them fill three 25 mm slots (see [Board](#board)). Wire contract:
 [`RODEO_SATELLITE_CHAIN_CONTRACT.md`](../rodeo-motherboard/docs/RODEO_SATELLITE_CHAIN_CONTRACT.md).
 
 Specified 2026-10-26. Schematic and layout: a first pass by Claude, 2026-10-26, from
-Derek's single pot files (see [Layout](#layout)). For Derek's review.
+The maintainer's single pot files (see [Layout](#layout)). For the maintainer's review.
 
 ## Decisions
 
@@ -46,7 +46,7 @@ Derek's single pot files (see [Layout](#layout)). For Derek's review.
 
 1 pole, 4 positions, 30° steps with end stops, non-shorting. M9 threaded bushing,
 7 mm long; Ø6 mm shaft with a 4.5 mm flat, 15 mm from the mounting face to the tip
-(Derek, from Alps' drawing). Body 16.2 × 18.5 × 7.5 mm. Turning torque 30 ± 15 mN·m,
+(maintainer, from Alps' drawing). Body 16.2 × 18.5 × 7.5 mm. Turning torque 30 ± 15 mN·m,
 lighter than a pot's drag, so it will feel light. Rated 0.3 A at 16 V; life 10,000
 steps. 434 in stock at JLC on 2026-10-26, so it is assembled with the board, like
 the pots.
@@ -273,7 +273,7 @@ single pot.
 
 * **On the first boards:** the switch's seated height, for the standoff length, and
   a pot knob on its shaft.
-* **Derek's review** of the schematic and layout: see [Layout](#layout). JLC
+* **The maintainer's review** of the schematic and layout: see [Layout](#layout). JLC
   outputs, the panel and renders come after.
 * **Bring-up:** the ID read (kind 4), each position's reading against its tap, the
   10 ms settling while turning briskly, and the LED.

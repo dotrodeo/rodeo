@@ -3,7 +3,7 @@
 // The existing fx tests ask whether each type is stable, transparent at zero and
 // audible at full. That is necessary and it is not enough: a phaser that is
 // really a low-pass passes all three, and so does a tremolo that never
-// modulates. Derek, 2026-09-29: "I suspected some of them may not be working as
+// modulates. The maintainer, 2026-09-29: "I suspected some of them may not be working as
 // expected."
 //
 // So these measure CHARACTER. Waveshapers must add harmonics; modulation types

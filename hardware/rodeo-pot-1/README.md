@@ -7,7 +7,7 @@ the same pot, MCU, connectors and firmware, so a single pot and a bank look and
 behave the same on a panel. Wire contract:
 [`RODEO_SATELLITE_CHAIN_CONTRACT.md`](../rodeo-motherboard/docs/RODEO_SATELLITE_CHAIN_CONTRACT.md).
 
-Specified 2026-10-22; schematic and layout by Derek, 2026-10-22 to 2026-10-25.
+Specified 2026-10-22; schematic and layout by the maintainer, 2026-10-22 to 2026-10-25.
 
 ## Decisions
 

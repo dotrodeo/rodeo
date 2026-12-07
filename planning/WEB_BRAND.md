@@ -8,7 +8,7 @@ updated: 2026-10-05
 
 # Rodeo Web — Brand & Design Tokens
 
-**Owner:** Derek. Source of truth for the website's visual language. The Tailwind theme
+**Owner:** the maintainer. Source of truth for the website's visual language. The Tailwind theme
 layer in `web/src/styles/` is a **transcription of this file**, not an independent decision.
 
 > Design canvas (artboards, wordmark studies, pages with the system applied):
@@ -26,7 +26,7 @@ This matters beyond convenience. A platform sold to builders is credible in prop
 how much of it is verifiable, and a brand taken off the product is verifiable by opening the
 board file.
 
-**What changed on 2026-10-05.** The exact colour values are no longer measured — Derek chose
+**What changed on 2026-10-05.** The exact colour values are no longer measured — the maintainer chose
 round hex codes, and two accents were added that are not on any board. So the accurate claim
 is now: *the identity derives from the board; the values are chosen for the screen.* The
 earlier, stronger claim ("every value is sampled") is retired. It was a good story, and
@@ -52,7 +52,7 @@ and `(copper_finish "None")`.
 ## Palette
 
 **Revised 2026-10-05.** The values were originally sampled from a render of the motherboard.
-Derek chose round, legible hex codes over measured ones, and added two accents. The board is
+The maintainer chose round, legible hex codes over measured ones, and added two accents. The board is
 still where the identity *comes from* — black mask, white legend, plated yellow — but the
 numbers are now chosen for the screen. Do not reintroduce the "every value is measured"
 claim; it is no longer true, and the honesty of these docs is worth more than the story.
@@ -218,7 +218,7 @@ ever changes, and it costs nothing now.
    render of the instance KiCad or photographs of an assembled unit. Its Cassette Futurism
    panel aesthetic (`instruments/rodeo-001/docs/RODEO_ENCLOSURE_SPEC.md:474-491`) is **that
    instrument's** flavour, deliberately not the platform brand, and is still marked
-   "proposed, for Derek's nod" with the colour pairing open at `:489`.
+   "proposed, for the maintainer's nod" with the colour pairing open at `:489`.
 4. **Trademark search on "Rodeo"** — still outstanding, still worth 20 minutes. An open
    licence on the designs gives away the files, not the name, and the name is the part that
    is kept.

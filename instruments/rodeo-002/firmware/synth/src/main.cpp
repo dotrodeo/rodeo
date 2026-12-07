@@ -534,7 +534,7 @@ static void SendCcChanges(uint32_t now)
 /** Everything the instrument has been told, put back the way it shipped.
  *
  *  Presets, gestures and instrument state -- NOT the panel wiring map, which is
- *  a fact about which cables were built rather than a preference (Derek,
+ *  a fact about which cables were built rather than a preference (maintainer,
  *  2026-09-29). Clearing that would mean re-proving all 24 pots for no gain.
  *
  *  The gestures are invalidated by writing zeros over each header's magic
@@ -926,7 +926,7 @@ int main(void)
 
         // Boot into whatever was last loaded -- as STORED, so power-up is
         // always a known-good sound and the screen's * is what tells you the
-        // patch has drifted since (Derek, 2026-09-24). Slot 1 if nothing has
+        // patch has drifted since (maintainer, 2026-09-24). Slot 1 if nothing has
         // been chosen yet, or if the stored choice is out of range.
         InstrumentState defaults{kStateMagic, kStateVersion, 0, 0, 1, 0};
         state_store.Init(defaults, kStateStoreOffset);
