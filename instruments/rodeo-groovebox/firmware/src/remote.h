@@ -43,8 +43,8 @@
 // The MIDI out: what the sequencer plays, as notes on channels 1-4 (a track
 // each), and MIDI clock, Start and Stop. Queued by the audio callback (Note*,
 // Clock, ...), sent by Task() over USB and, with the mirror setting on, the TRS
-// jack. Notes never go out in the middle of one of the protocol's SysEx
-// messages; clock may, as MIDI allows.
+// jack. Nothing goes out in the middle of one of the protocol's SysEx
+// messages, clock included: MIDI allows clock there, but mido drops the SysEx.
 #pragma once
 #include <stdint.h>
 #include "sat_chain.h"

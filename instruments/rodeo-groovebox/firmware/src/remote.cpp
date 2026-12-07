@@ -315,8 +315,14 @@ void Task(int cpu, void (*trs)(const uint8_t* bytes, int n))
     host.Connected(usb);
     host.Task(now, cpu);
 
-    // The sequencer's MIDI first: it's the one in a hurry. Clock may go in the
-    // middle of a SysEx message; a note waits for its end.
+    if(!usb)
+        in_sysex = false; // the host's queue went with the computer: nothing is half sent
+
+    // The sequencer's MIDI first: it's the one in a hurry, but nothing goes in
+    // the middle of a SysEx message, clock included. MIDI allows a real-time byte
+    // there, but mido throws away a SysEx with one inside, without a word: about
+    // half of the 8 KB hello replies, with clock running. A reply takes ~20 ms,
+    // so a clock tick can wait that long while the computer asks for something.
     while(out_tail != out_head)
     {
         __sync_synchronize();
@@ -324,7 +330,7 @@ void Task(int cpu, void (*trs)(const uint8_t* bytes, int n))
         bool realtime = m.status >= 0xF8;
         if(usb)
         {
-            if(!realtime && in_sysex)
+            if(in_sysex)
                 break;
             uint8_t pk[4];
             if(realtime)

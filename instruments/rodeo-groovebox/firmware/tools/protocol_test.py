@@ -95,7 +95,27 @@ def watch(inp, out):
                 print('  said:', body['said'])
 
 
+def retry_on_coremidi():
+    """On macOS, CoreMIDI can refuse a new client for a few seconds after the last
+    run ended (error -304), and RtMidi aborts the process for it, so nothing in
+    here can catch it. Run the checks in a child, and again if that's how it died."""
+    import os
+    import subprocess
+    if os.environ.get('RODEO_PROTOCOL_TEST_CHILD'):
+        return
+    env = dict(os.environ, RODEO_PROTOCOL_TEST_CHILD='1')
+    for attempt in range(4):
+        r = subprocess.run([sys.executable] + sys.argv, env=env, stderr=subprocess.PIPE, text=True)
+        if '(-304)' not in r.stderr or attempt == 3:
+            sys.stderr.write(r.stderr)
+            sys.stdout.flush()
+            os._exit(r.returncode if r.returncode >= 0 else 1)
+        print('CoreMIDI not ready yet (-304); trying again')
+        time.sleep(2)
+
+
 def main():
+    retry_on_coremidi()
     inp = mido.open_input(port_name(mido.get_input_names()))
     out = mido.open_output(port_name(mido.get_output_names()))
     flush(inp)
@@ -106,6 +126,7 @@ def main():
     print(f"hello: {hello['fw']} protocol {hello['proto']} build {hello['build']}, "
           f"{len(params)} parameters, {hello['tracks']} tracks of {hello['steps']} steps")
     check(hello['fw'] == 'rodeo-groovebox' and hello['proto'] == 2, 'hello: rodeo-groovebox, protocol 2')
+    check(hello['steps'] == 64, 'hello: patterns of up to 64 steps (four bars)')
     check(all(f'{t}.level' in params for t in TRACKS) and 'tempo' in params, 'hello: every track and the tempo')
 
     if '--watch' in sys.argv:
@@ -129,7 +150,9 @@ def main():
         send(out, PATTERN, [t, state['pat'][t]])
         p = one(inp, PATTERN + 0x40)
         on = sum(1 for s in p['s'] if s[0])
-        check(p['t'] == t and len(p['s']) == 16, f"pattern: {TRACKS[t]} {p['n'] + 1}, {p['len']} steps, {on} on")
+        # every step the pattern could hold (four bars), whatever its length now
+        check(p['t'] == t and len(p['s']) == hello['steps'] and 1 <= p['len'] <= hello['steps'],
+              f"pattern: {TRACKS[t]} {p['n'] + 1}, {p['len']} of {len(p['s'])} steps, {on} on")
 
     # Set a step on the lead's last pattern, see the revision move, then put it back
     send(out, PATTERN, [2, 7])
