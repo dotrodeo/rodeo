@@ -85,7 +85,11 @@ test('pages: as the screen lays them out', () => {
   assert.deepEqual(pagesOf(3).map((p) => p.title), ['ENVELOPE', 'FILTER', 'FILTER ENV', 'OSC', 'ARP', 'LFO', 'FX', 'MIX']);
   assert.equal(pagesOf(3)[3].items[3].key, 'chords.chord');
   assert.equal(pagesOf(1)[8].items[3].key, 'fxtime');
-  assert.deepEqual(pagesOf(-1)[1].items.map((i) => i.label), ['SYNC', 'MIRROR', 'SEND FX', 'HDMI']);
+  assert.deepEqual(pagesOf(-1).map((p) => p.items.map((i) => i.label)), [
+    ['TEMPO', 'SWING', 'METER', 'BARS'],
+    ['MASTER', 'SEND FX', 'SYNC', 'MIRROR'],
+    ['HDMI'],
+  ]);
 });
 
 test('values: log times round trip, per mille shows as percent, LFO divisions', () => {

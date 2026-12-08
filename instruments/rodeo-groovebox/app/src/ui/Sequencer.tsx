@@ -34,7 +34,7 @@ export function Sequencer({ m, gb, width, height }: Props) {
   const side = 44;
   const barSteps = meterBar(m.values.meter ?? 0), beat = meterBeat(m.values.meter ?? 0);
   const patternBars = p ? Math.ceil(p.len / barSteps) : 1; // a short pattern isn't squeezed into four bars' room
-  const viewBars = Math.max(1, Math.min(MAX_BARS, patternBars, Math.floor((width - side) / (barSteps * MIN_CELL))));
+  const viewBars = Math.max(1, Math.min(MAX_BARS, m.values.bars ?? MAX_BARS, patternBars, Math.floor((width - side) / (barSteps * MIN_CELL))));
   const VIEW = viewBars * barSteps;
   const views = p ? Math.ceil(p.len / VIEW) : 1;
   const playing = trackStep(m, t);

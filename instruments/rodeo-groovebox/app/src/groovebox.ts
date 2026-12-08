@@ -178,8 +178,9 @@ const SYNTH_PAGES = [
   ['MIX', 'level', 'pan', 'send', 'fxtime'],
 ];
 const MAIN_PAGES = [
-  ['PLAY', 'tempo', 'swing', 'meter', 'master'],
-  ['SETUP', 'sync', 'mirror', 'fx', 'hdmi'],
+  ['PLAY', 'tempo', 'swing', 'meter', 'bars'],
+  ['SETUP', 'master', 'fx', 'sync', 'mirror'],
+  ['SCREEN', 'hdmi'], // a page's empty places are left out
 ];
 
 export type PageItem = { key: string; label: string };
