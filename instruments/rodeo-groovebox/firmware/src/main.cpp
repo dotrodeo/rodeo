@@ -156,14 +156,17 @@ void Save()
     Say(ok ? "saved to slot 1" : "save failed: is there a card?");
 }
 
-// The time signature: the sequencer's bar. Changed by hand, the patterns a bar
-// or four bars long change with it; loaded from the card, they're as they were
-// saved, but for empty ones, which are four bars of it.
+// The time signature and the bars (the Main page's): the sequencer's bar and
+// the patterns' length. Changed by hand, BARS sets every pattern to that many
+// bars, and a new time signature takes the patterns a whole number of bars long
+// (up to four) along. Loaded from the card, the patterns are as they were saved,
+// but for empty ones, which are BARS of the time signature.
 void Meter()
 {
-    static int      meter = -1;
+    static int      meter = -1, bars = -1;
     static uint32_t loads = 0;
     int             m     = params::Get(params::kMeter);
+    int             b     = params::Get(params::kBars);
     int             to    = seq::MeterBar(m);
     if(store::Loads() != loads || meter < 0)
     {
@@ -176,8 +179,14 @@ void Meter()
                 for(int i = 0; i < p.len && empty; i++)
                     empty = p.s[i].note == 0;
                 if(empty && p.len == seq::kNewBars * seq::kBarSteps)
-                    sequencer.SetLength(t, k, seq::kNewBars * to);
+                    sequencer.SetLength(t, k, b * to);
             }
+    }
+    else if(b != bars)
+    {
+        for(int t = 0; t < seq::kTracks; t++)
+            for(int k = 0; k < seq::kPatterns; k++)
+                sequencer.SetLength(t, k, b * to);
     }
     else if(m != meter)
     {
@@ -186,10 +195,11 @@ void Meter()
             for(int k = 0; k < seq::kPatterns; k++)
             {
                 int len = sequencer.Get(t, k).len;
-                if(len == from || len == seq::kNewBars * from)
+                if(len % from == 0 && len / from <= seq::kNewBars)
                     sequencer.SetLength(t, k, len / from * to);
             }
     }
+    bars          = b;
     meter         = m;
     sequencer.bar = seq::MeterBar(m);
 }

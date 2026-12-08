@@ -304,6 +304,7 @@ const rodeo = (() => {
       model.view = values.view ?? model.view; // an older firmware has no view: keep the screen's own
       model.chord = values['chords.chord'] ?? model.chord;
       model.meter = values.meter ?? 0;
+      model.bars = values.bars ?? 4; // the Main page's BARS
       model.rec = !!body.rec;
       model.cursor = body.cur ?? -1;
       model.lane = body.lane ?? 0;
@@ -594,10 +595,15 @@ function drawTop() {
 // beats, in steps): grouped by the beat, and further by the bar. As the Pi's.
 const METER_BAR = [16, 12, 8, 12, 10, 14], METER_BEAT = [4, 4, 4, 6, 2, 2], VIEW_BARS = 4;
 const meterBar = () => METER_BAR[model.meter | 0] || 16, meterBeat = () => METER_BEAT[model.meter | 0] || 4;
-const view = () => VIEW_BARS * meterBar();
+// As many steps as the longest pattern playing has, filling the width (as the Pi's)
+const view = () => Math.max(1, ...model.steps.map(p => Math.min(MAXSTEPS, p.len || 0)));
+const viewBars = () => Math.ceil(view() / meterBar());
 const SEQ = { x: 40, y: 488, rowH: 50, stepX: 160, end: 872, beatGap: 2, barGap: 10 }; // the page's sliders from 890
-const stepPitch = () => (SEQ.end - SEQ.stepX - (view() / meterBeat() - VIEW_BARS) * SEQ.beatGap - (VIEW_BARS - 1) * SEQ.barGap) / view();
-const stepWidth = () => stepPitch() * 0.78;
+const stepPitch = () => {
+  const v = view(), beatGaps = Math.floor((v - 1) / meterBeat()), barGaps = Math.floor((v - 1) / meterBar());
+  return (SEQ.end - SEQ.stepX - (beatGaps - barGaps) * SEQ.beatGap - barGaps * SEQ.barGap) / v;
+};
+const stepWidth = () => stepPitch() - Math.min(10, stepPitch() * 0.22);
 const stepX = i => SEQ.stepX + i * stepPitch() + (Math.floor(i / meterBeat()) - Math.floor(i / meterBar())) * SEQ.beatGap
                  + Math.floor(i / meterBar()) * SEQ.barGap;
 // The first step showing: the four bars the cursor (or the playhead) is in
@@ -610,7 +616,7 @@ const viewLabel = (w0, len) => `BARS ${w0 / meterBar() + 1}-${Math.ceil(Math.min
 function drawSequencer(dt) {
   if(model.view === 1) return drawRoll(dt);
   const w0 = windowStart(model.steps[model.track]), sw = stepWidth(), gap = stepPitch() - sw;
-  for(let b = 0; b < VIEW_BARS; b++) text(String(w0 / meterBar() + b + 1), stepX(b * meterBar()), SEQ.y - 4, 9, DIM, 'left', 600, 1);
+  for(let b = 0; b < viewBars(); b++) text(String(w0 / meterBar() + b + 1), stepX(b * meterBar()), SEQ.y - 4, 9, DIM, 'left', 600, 1);
   for(let t = 0; t < 4; t++) {
     const y = SEQ.y + t * SEQ.rowH;
     const sel = t === model.track, muted = model.mute & (1 << t);

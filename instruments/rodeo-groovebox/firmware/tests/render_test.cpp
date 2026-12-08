@@ -260,6 +260,14 @@ void TestStore()
                && params::PageParam(t, 2, 3) == params::Id(t, params::kFRelease)
                && params::PageParam(t, 1, 2) == params::Id(t, params::kEnv);
     Check(fenv, "params: every track has a FILTER ENV page after FILTER, and an amount on FILTER");
+    params::Set(params::kMain, 1);
+    params::Set(params::kPage, 0);
+    bool play = params::SliderNow(3) == params::kBars && params::Get(params::kBars) == 4;
+    params::Set(params::kPage, 2);
+    Check(play && !strcmp(params::PageNow(), "SCREEN") && params::SliderNow(0) == params::kHdmi && params::SliderNow(1) == -1,
+          "params: BARS on Main's PLAY, four to start; HDMI on SCREEN, alone");
+    params::Set(params::kPage, 0);
+    params::Set(params::kMain, 0);
     {
         const rodeo::HostParam* tbl = params::Table();
         bool unique = true;

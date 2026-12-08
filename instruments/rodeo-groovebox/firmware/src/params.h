@@ -107,6 +107,7 @@ enum : uint8_t
     kMeter  = kGlobal + 10, // the time signature (seq::Meter)
     kMain   = kGlobal + 11, // 1: the panel and the screen are on the Main page, not a track's
     kHdmi   = kGlobal + 12, // 1: the screen plays the Rodeo's sound out of HDMI too (its audio.h)
+    kBars   = kGlobal + 13, // 1..4: every pattern's length in bars, and what the screen shows (main.cpp's Bars())
 };
 
 /** Where the panel and the screen are, not part of the song: not saved, and not
@@ -174,14 +175,15 @@ const insert::Settings& Insert(int track);
 // FX, MIX.
 // On the Main page (`main` 1) they're the globals' instead of the track's:
 //
-//   PLAY   tempo, swing, meter, master
-//   SETUP  sync, mirror, the send effect, HDMI audio (the send's size is on
-//          each track's MIX page)
+//   PLAY    tempo, swing, meter, bars
+//   SETUP   master, the send effect (its size is on each track's MIX page),
+//           sync, mirror
+//   SCREEN  HDMI audio
 
 /** How many pages track t has (6, 8 or 9: the drums 6, the chords 8, bass
  *  and lead 9 with OSC 2). */
 int Pages(int track);
-constexpr int kMainPages = 2;
+constexpr int kMainPages = 3;
 /** The pages there are now: the Main page's, or the selected track's. */
 int PagesNow();
 /** The name of the page now ("FILTER", "MAIN"). */
