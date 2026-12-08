@@ -1557,7 +1557,7 @@ std::string NoteName(int n)
 // The velocity the step details show: in the roll, the note under the cursor's
 int CursorVel(int t, const Step& st)
 {
-    if(model.view == 1 && model.live && (t == 0 || t == 3))
+    if(model.view == 1 && model.live)
     {
         int n = t == 0 ? model.lane : model.pitch, buf[8], k = NotesOf(t, st, buf);
         for(int i = 0; i < k; i++)
@@ -1570,7 +1570,7 @@ int CursorVel(int t, const Step& st)
 // And the gate: in the roll, the note under the cursor's
 int CursorGate(int t, const Step& st)
 {
-    if(model.view == 1 && model.live && (t == 0 || t == 3))
+    if(model.view == 1 && model.live)
     {
         int n = t == 0 ? model.lane : model.pitch, buf[8], k = NotesOf(t, st, buf);
         for(int i = 0; i < k; i++)
