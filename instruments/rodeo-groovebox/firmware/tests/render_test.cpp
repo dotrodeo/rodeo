@@ -109,6 +109,7 @@ void Check(bool ok, const char* what)
 struct Result
 {
     double rms_db = -200, peak = 0, clipped = 0; // clipped: the share of samples above 0.9
+    double bright_db = -200; // the RMS of the left's sample-to-sample change: the highs
     long   nonfinite = 0;
 };
 
@@ -120,7 +121,8 @@ Result Render(float seconds, int solo = -1)
         S.SetMute(t, solo >= 0 && t != solo);
     S.Play();
     Result r;
-    double sum = 0;
+    double sum = 0, dsum = 0;
+    float  prev = 0.f;
     long   n = 0, over = 0;
     float  l[kBlock], rr[kBlock];
     long   blocks = (long)(seconds * kRate / kBlock);
@@ -129,6 +131,9 @@ Result Render(float seconds, int solo = -1)
         S.Advance(kBlock / kRate * S.bpm / 60.0);
         sound::Render(l, rr, kBlock);
         for(size_t i = 0; i < kBlock; i++)
+        {
+            if(std::isfinite(l[i]))
+                dsum += (double)(l[i] - prev) * (l[i] - prev), prev = l[i];
             for(float x : {l[i], rr[i]})
             {
                 if(!std::isfinite(x))
@@ -142,6 +147,7 @@ Result Render(float seconds, int solo = -1)
                 if(fabsf(x) > r.peak)
                     r.peak = fabsf(x);
             }
+        }
     }
     S.Stop();
     S.Advance(0);
@@ -151,6 +157,7 @@ Result Render(float seconds, int solo = -1)
         sound::Render(l, rr, kBlock);
     }
     r.rms_db  = 10 * log10(sum / (n ? n : 1) + 1e-20);
+    r.bright_db = 10 * log10(dsum / (n ? n / 2 : 1) + 1e-20);
     r.clipped = (double)over / (n ? n : 1);
     return r;
 }
@@ -234,16 +241,33 @@ void TestStore()
               && params::Get(params::Osc2Id(seq::kLead, params::kOsc2Pitch)) == -12
               && params::Synth(seq::kLead).osc2 == synth::kOsc2Pulse && params::Synth(seq::kLead).osc2_semi == -12.f,
           "store: the second oscillator back, and in the lead's sound");
-    Check(!strcmp(params::PageName(seq::kLead, 4), "ARP") && params::PageParam(seq::kLead, 4, 3) == params::ArpGateId(seq::kLead)
-              && !strcmp(params::PageName(seq::kChords, 3), "ARP")
-              && params::PageParam(seq::kChords, 3, 3) == params::ArpGateId(seq::kChords)
-              && params::PageParam(seq::kChords, 2, 3) == params::Id(seq::kChords, params::kChord),
+    Check(!strcmp(params::PageName(seq::kLead, 5), "ARP") && params::PageParam(seq::kLead, 5, 3) == params::ArpGateId(seq::kLead)
+              && !strcmp(params::PageName(seq::kChords, 4), "ARP")
+              && params::PageParam(seq::kChords, 4, 3) == params::ArpGateId(seq::kChords)
+              && params::PageParam(seq::kChords, 3, 3) == params::Id(seq::kChords, params::kChord),
           "params: the ARP page after OSC (and OSC 2), its gate the fourth slider");
-    Check(params::Pages(seq::kBass) == 8 && params::Pages(seq::kChords) == 7 && !strcmp(params::PageName(seq::kBass, 3), "OSC 2")
-              && params::PageParam(seq::kBass, 3, 0) == params::Id(seq::kBass, params::kOsc2)
-              && params::PageParam(seq::kBass, 3, 3) == params::Osc2Id(seq::kBass, params::kOsc2Level)
-              && !strcmp(params::PageName(seq::kBass, 7), "MIX") && !strcmp(params::PageName(seq::kChords, 6), "MIX"),
+    Check(params::Pages(seq::kBass) == 9 && params::Pages(seq::kChords) == 8 && params::Pages(seq::kDrums) == 6
+              && !strcmp(params::PageName(seq::kBass, 4), "OSC 2")
+              && params::PageParam(seq::kBass, 4, 0) == params::Id(seq::kBass, params::kOsc2)
+              && params::PageParam(seq::kBass, 4, 3) == params::Osc2Id(seq::kBass, params::kOsc2Level)
+              && !strcmp(params::PageName(seq::kBass, 8), "MIX") && !strcmp(params::PageName(seq::kChords, 7), "MIX")
+              && params::PageParam(seq::kBass, 8, 3) == params::kFxTime,
           "params: bass and lead have an OSC 2 page after OSC, the chords don't");
+    bool fenv = true;
+    for(int t = 0; t < seq::kTracks; t++)
+        fenv = fenv && !strcmp(params::PageName(t, 2), "FILTER ENV")
+               && params::PageParam(t, 2, 0) == params::Id(t, params::kFAttack)
+               && params::PageParam(t, 2, 3) == params::Id(t, params::kFRelease)
+               && params::PageParam(t, 1, 2) == params::Id(t, params::kEnv);
+    Check(fenv, "params: every track has a FILTER ENV page after FILTER, and an amount on FILTER");
+    {
+        const rodeo::HostParam* tbl = params::Table();
+        bool unique = true;
+        for(int i = 0; i < params::Count(); i++)
+            for(int j = i + 1; j < params::Count(); j++)
+                unique = unique && tbl[i].id != tbl[j].id && strcmp(tbl[i].key, tbl[j].key);
+        Check(unique && params::Count() > 128, "params: more than 128, every id and key once");
+    }
     params::Set(params::Id(seq::kLead, params::kOsc2), synth::kOsc2Off);
     params::Set(params::Osc2Id(seq::kLead, params::kOsc2Pitch), 0);
     params::Set(params::Id(seq::kBass, params::kArpMode), seq::kArpOff);
@@ -298,6 +322,22 @@ int main()
         for(int w = params::kOsc2Pitch; w <= params::kOsc2Level; w++)
             params::Set(params::Osc2Id(seq::kBass, w), params::Find(params::Osc2Id(seq::kBass, w))->def);
         params::Set(params::Id(seq::kBass, params::kOsc2), synth::kOsc2Off);
+    }
+
+    // The filter envelope: held open, the bass is brighter, so louder through its filter
+    {
+        params::Set(params::Id(seq::kBass, params::kFDecay), 1);
+        params::Set(params::Id(seq::kBass, params::kFSustain), 0);
+        Result was = Render(4.f, seq::kBass);
+        params::Set(params::Id(seq::kBass, params::kFSustain), 1000);
+        params::Set(params::Id(seq::kBass, params::kFRelease), 2000);
+        Check(params::Synth(seq::kBass).fsustain == 1.f && params::Synth(seq::kBass).frelease == 2.f,
+              "filter envelope: its settings reach the bass's sound");
+        Result open = Render(4.f, seq::kBass);
+        printf("      bass, filter envelope sustain 0 %%: highs %.1f dB; 100 %%: %.1f dB\n", was.bright_db, open.bright_db);
+        Check(open.nonfinite == 0 && open.bright_db > was.bright_db + 3, "filter envelope: sustained, the bass opens up");
+        for(int o : {params::kFDecay, params::kFSustain, params::kFRelease})
+            params::Set(params::Id(seq::kBass, o), params::Find(params::Id(seq::kBass, o))->def);
     }
 
     // The scope: the selected track's own output, from a rising zero crossing

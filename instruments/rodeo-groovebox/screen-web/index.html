@@ -89,15 +89,18 @@ const LFO_PAGE = ['LFO', ['lfodest', 'lfoshape', 'lforate', 'lfodepth']];
 const FX_PAGE = ['FX', ['fxtype', 'fxa', 'fxb', 'fxmix']]; // firmware/src/insert.h
 const MIX_PAGE = ['MIX', ['level', 'pan', 'send', 'fxtime']]; // fxtime: the shared reverb's size
 const ARP_PAGE = ['ARP', ['arpmode', 'arprate', 'arpoctaves', 'arpgate']]; // firmware/src/seq.h's Arp
+const FILTER_PAGE = ['FILTER', ['cutoff', 'resonance', 'env', 'drive']];
+const FENV_PAGE = ['FILTER ENV', ['fattack', 'fdecay', 'fsustain', 'frelease']]; // its own envelope, every track
 const PAGES = {
-  drums:  [['KIT', ['kit', 'tune', 'decay', 'level']], ['FILTER', ['cutoff', 'resonance', 'drive', 'send']], LFO_PAGE, FX_PAGE, MIX_PAGE],
-  synth:  [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'glide']],
+  drums:  [['KIT', ['kit', 'tune', 'decay', 'level']], FILTER_PAGE, FENV_PAGE, LFO_PAGE, FX_PAGE, MIX_PAGE],
+  synth:  [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], FILTER_PAGE, FENV_PAGE, ['OSC', ['shape', 'detune', 'octave', 'glide']],
            /* bass and lead only: */ ['OSC 2', ['osc2', 'osc2pitch', 'osc2fine', 'osc2level']], ARP_PAGE, LFO_PAGE, FX_PAGE, MIX_PAGE],
-  chords: [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'chord']], ARP_PAGE, LFO_PAGE, FX_PAGE, MIX_PAGE],
+  chords: [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], FILTER_PAGE, FENV_PAGE, ['OSC', ['shape', 'detune', 'octave', 'chord']], ARP_PAGE, LFO_PAGE, FX_PAGE, MIX_PAGE],
 };
 const LABEL = { resonance: 'RES', lfodest: 'DEST', lfoshape: 'SHAPE', lforate: 'RATE', lfodepth: 'DEPTH',
                 fxtype: 'TYPE', fxa: 'RATE', fxb: 'DEPTH', fxmix: 'MIX', fxtime: 'SIZE',
                 arpmode: 'MODE', arprate: 'RATE', arpoctaves: 'OCTAVES', arpgate: 'GATE',
+                fattack: 'ATTACK', fdecay: 'DECAY', fsustain: 'SUSTAIN', frelease: 'RELEASE',
                 osc2: 'SHAPE', osc2pitch: 'PITCH', osc2fine: 'FINE', osc2level: 'LEVEL' };
 const fxRateHz = a => 0.05 * Math.pow(100, Math.max(0, Math.min(1000, a)) / 1000); // insert.cpp's RateHz
 const label = n => LABEL[n] || n.toUpperCase();
@@ -111,7 +114,7 @@ const lfoBeatsAt = r => {
   return i >= 10 ? LFO_BEATS[10] : LFO_BEATS[i] * Math.pow(LFO_BEATS[i + 1] / LFO_BEATS[i], f);
 };
 const pagesOf = t => t === 0 ? PAGES.drums : t === 3 ? PAGES.chords : PAGES.synth;
-const EXP = new Set(['attack', 'decay', 'release', 'glide']);
+const EXP = new Set(['attack', 'decay', 'release', 'glide', 'fattack', 'fdecay', 'frelease']);
 
 let params = {};   // key -> { id, min, max, unit, names }
 let values = {};   // key -> value
@@ -763,7 +766,7 @@ function drawGraph(x, y, w, h, t, title, items) {
   const v = k => items[k] ? items[k].norm : 0;
   ctx.beginPath(); ctx.moveTo(x, y + h); ctx.lineTo(x + w, y + h); stroke(FAINT, 1.5);
   ctx.beginPath();
-  if(title === 'ENVELOPE') {
+  if(title === 'ENVELOPE' || title === 'FILTER ENV') {
     const [a, d, s, r] = [v(0), v(1), v(2), v(3)];
     const xa = x + 10 + a * 70, xd = xa + 20 + d * 80, xs = xd + 60, xr = Math.min(x + w - 8, xs + 20 + r * 100);
     const top = y + 10, sy = y + h - (h - 10) * s;

@@ -472,18 +472,20 @@ int Window()
     return at / STEPS * STEPS;
 }
 
-const char* kDrumPages[5][5]  = {{"KIT", "KIT", "TUNE", "DECAY", "LEVEL"}, {"FILTER", "CUTOFF", "RES", "DRIVE", "SEND"},
+const char* kDrumPages[6][5]  = {{"KIT", "KIT", "TUNE", "DECAY", "LEVEL"}, {"FILTER", "CUTOFF", "RES", "ENV", "DRIVE"},
+                                 {"FILTER ENV", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
                                  {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"}, {"FX", "TYPE", "TIME", "FEEDBK", "MIX"},
                                  {"MIX", "LEVEL", "PAN", "SEND", "SIZE"}};
-const char* kSynthPages[8][5] = {{"ENVELOPE", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
+const char* kSynthPages[9][5] = {{"ENVELOPE", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
                                  {"FILTER", "CUTOFF", "RES", "ENV", "DRIVE"},
+                                 {"FILTER ENV", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
                                  {"OSC", "SHAPE", "DETUNE", "OCTAVE", "GLIDE"},
                                  {"OSC 2", "SHAPE", "PITCH", "FINE", "LEVEL"}, // bass and lead only
                                  {"ARP", "MODE", "RATE", "OCTAVES", "GATE"},
                                  {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"},
                                  {"FX", "TYPE", "TIME", "FEEDBK", "MIX"},
                                  {"MIX", "LEVEL", "PAN", "SEND", "SIZE"}};
-int Pages(int t) { return t == 0 ? 5 : t == 3 ? 7 : 8; }
+int Pages(int t) { return t == 0 ? 6 : t == 3 ? 8 : 9; }
 
 // The time signature (firmware/src/seq.h): the bar and the beat, in steps
 const char* kMeterNames[6] = {"4/4", "3/4", "2/4", "6/8", "5/8", "7/8"};
@@ -508,7 +510,7 @@ std::string GateText(int g)
 }
 const char* const* PageNames(int t, int page)
 {
-    return t == 0 ? kDrumPages[page] : kSynthPages[t == 3 && page >= 3 ? page + 1 : page]; // the chords: no OSC 2
+    return t == 0 ? kDrumPages[page] : kSynthPages[t == 3 && page >= 4 ? page + 1 : page]; // the chords: no OSC 2
 }
 
 // ------------------------------------------------------------------ the world
@@ -1260,7 +1262,7 @@ void DrawGraph(float x, float y, float w, float h, int t)
     Line(x, y + h, x + w, y + h, 1.5f, FAINT);
     Begin();
     const std::string& title = model.page_title;
-    if(title == "ENVELOPE")
+    if(title == "ENVELOPE" || title == "FILTER ENV")
     {
         float xa = x + 10 + v(0) * 70, xd = xa + 20 + v(1) * 80, xs = xd + 60;
         float xr = fminf(x + w - 8, xs + 20 + v(3) * 100), top = y + 10, sy = y + h - (h - 10) * v(2);

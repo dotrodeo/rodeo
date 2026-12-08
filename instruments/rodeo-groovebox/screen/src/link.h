@@ -512,14 +512,17 @@ struct Link
     // The selected track's page, from the values
     void Page()
     {
-        static const char* drums[5][5] = {{"KIT", "kit", "tune", "decay", "level"},
-                                          {"FILTER", "cutoff", "resonance", "drive", "send"},
+        // firmware/src/params.cpp's pages
+        static const char* drums[6][5] = {{"KIT", "kit", "tune", "decay", "level"},
+                                          {"FILTER", "cutoff", "resonance", "env", "drive"},
+                                          {"FILTER ENV", "fattack", "fdecay", "fsustain", "frelease"},
                                           {"LFO", "lfodest", "lfoshape", "lforate", "lfodepth"},
                                           {"FX", "fxtype", "fxa", "fxb", "fxmix"},
                                           {"MIX", "level", "pan", "send", "fxtime"}};
-        // firmware/src/params.cpp: OSC 2 on bass and lead only
-        static const char* synth[8][5] = {{"ENVELOPE", "attack", "decay", "sustain", "release"},
+        // OSC 2 on bass and lead only
+        static const char* synth[9][5] = {{"ENVELOPE", "attack", "decay", "sustain", "release"},
                                           {"FILTER", "cutoff", "resonance", "env", "drive"},
+                                          {"FILTER ENV", "fattack", "fdecay", "fsustain", "frelease"},
                                           {"OSC", "shape", "detune", "octave", "glide"},
                                           {"OSC 2", "osc2", "osc2pitch", "osc2fine", "osc2level"},
                                           {"ARP", "arpmode", "arprate", "arpoctaves", "arpgate"},
@@ -545,13 +548,13 @@ struct Link
             }
             return;
         }
-        int t = model.track, pages = t == 0 ? 5 : t == 3 ? 7 : 8, pg = model.page < pages ? model.page : pages - 1;
-        const char* const* row = t == 0 ? drums[pg] : synth[t == 3 && pg >= 3 ? pg + 1 : pg];
+        int t = model.track, pages = t == 0 ? 6 : t == 3 ? 8 : 9, pg = model.page < pages ? model.page : pages - 1;
+        const char* const* row = t == 0 ? drums[pg] : synth[t == 3 && pg >= 4 ? pg + 1 : pg];
         model.page_title       = row[0];
         for(int k = 0; k < 4; k++)
         {
             std::string n = row[k + 1];
-            if(t == 3 && pg == 2 && k == 3)
+            if(t == 3 && pg == 3 && k == 3)
                 n = "chord";
             std::string key = n == "fxtime" ? n : std::string(names[t]) + "." + n; // fxtime is shared
             int         v   = values.count(key) ? values[key] : 0;
@@ -580,6 +583,13 @@ struct Link
             return "SIZE";
         if(n == "osc2")
             return "SHAPE";
+        if(n == "fattack" || n == "fdecay" || n == "fsustain" || n == "frelease") // fattack: ATTACK
+        {
+            std::string s = n.substr(1);
+            for(char& c : s)
+                c = (char)toupper(c);
+            return s;
+        }
         if(n.rfind("osc2", 0) == 0) // osc2pitch: PITCH
         {
             std::string s = n.substr(4);
@@ -608,7 +618,8 @@ struct Link
         if(it == params.end())
             return 0;
         const Param& p = it->second;
-        if(name == "attack" || name == "decay" || name == "release" || name == "glide")
+        if(name == "attack" || name == "decay" || name == "release" || name == "glide" || name == "fattack"
+           || name == "fdecay" || name == "frelease")
         {
             float lo = (float)std::max(1, p.min), hi = (float)std::max(p.min + 1, p.max);
             return Clamp01(logf(std::max(lo, (float)v) / lo) / logf(hi / lo));

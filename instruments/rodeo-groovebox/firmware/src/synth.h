@@ -77,6 +77,7 @@ struct Params
     float fattack    = -1.f;   // filter envelope; below 0 it follows attack
     float fdecay     = 0.4f;
     float fsustain   = 0.25f;
+    float frelease   = -1.f;   // below 0 it follows release
     Filter filter    = Filter::Svf;
     float drive      = 0.f;
     float hpf        = 0.f;    // Hz; 0 for none

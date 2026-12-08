@@ -74,6 +74,13 @@ const Def kSynthDefs[] = {
     {kFilter, "filter", 0, 2, "", kFilterNames, kLinear},
 };
 
+const Def kFenvDefs[] = {
+    {kFAttack, "fattack", 1, 4000, "ms", nullptr, kExp},
+    {kFDecay, "fdecay", 1, 4000, "ms", nullptr, kExp},
+    {kFSustain, "fsustain", 0, 1000, PERMILLE, nullptr, kLinear},
+    {kFRelease, "frelease", 5, 4000, "ms", nullptr, kExp},
+};
+
 const Def kLfoDefs[] = {
     {kLfoDest, "lfodest", 0, lfo::kDests - 1, "", kLfoDests, kLinear},
     {kLfoShape, "lfoshape", 0, lfo::kShapes - 1, "", kLfoShapes, kLinear},
@@ -100,6 +107,7 @@ const Def kDrumDefs[] = {
     {kShape, "kit", 0, 0, "", nullptr, kLinear}, // max: the card's sounds, less one
     {kCutoff, "cutoff", 0, 1000, PERMILLE, nullptr, kLinear},
     {kRes, "resonance", 0, 1000, PERMILLE, nullptr, kLinear},
+    {kEnv, "env", 0, 1000, PERMILLE, nullptr, kLinear}, // the filter envelope's amount
     {kDecay, "decay", 10, 4000, "ms", nullptr, kExp}, // 4000: the whole sample
     {kDrive, "drive", 0, 1000, PERMILLE, nullptr, kLinear},
     {kDetune, "tune", -12, 12, "st", nullptr, kLinear},
@@ -123,7 +131,7 @@ const GlobalDef kGlobals[] = {
     {kFxTime, "fxtime", 0, 1000, 500, PERMILLE, nullptr},
     {kMaster, "master", 0, 1000, 800, PERMILLE, nullptr},
     {kTrack, "track", 0, 3, 0, "", kTrackNames},
-    {kPage, "page", 0, 7, 0, "", nullptr},
+    {kPage, "page", 0, 8, 0, "", nullptr},
     {kSync, "sync", 0, 1, 0, "", kSyncNames},
     {kMirror, "mirror", 0, 1, 0, "", kOffOn},
     {kView, "view", 0, 1, 0, "", kViewNames},
@@ -140,6 +148,14 @@ struct Default
     int16_t value;
 };
 const Default kArpDefaults[] = {{kArpRate, 2}}; // off, 1/16, one octave
+// The filter envelope: as it was before it had a page (the amp's attack and
+// release, a 400 ms decay to a quarter); the drums' off until its amount is up
+const Default kFenvDefaults[seq::kTracks][4] = {
+    {{kFAttack, 1}, {kFDecay, 200}, {kFSustain, 0}, {kFRelease, 100}},
+    {{kFAttack, 2}, {kFDecay, 400}, {kFSustain, 250}, {kFRelease, 80}},
+    {{kFAttack, 5}, {kFDecay, 400}, {kFSustain, 250}, {kFRelease, 200}},
+    {{kFAttack, 30}, {kFDecay, 400}, {kFSustain, 250}, {kFRelease, 600}},
+};
 const Default kLfoDefaults[] = {{kLfoRate, 700}, {kLfoDepth, 500}}; // off, sine, a bar, half
 const Default kInsDefaults[] = {{kInsMix, 300}, {kInsA, 400}, {kInsB, 400}}; // off; a 1/8 delay
 const Default kDrumDefaults[] = {{kCutoff, 1000}, {kDecay, 4000}, {kLevel, 850}, {kSend, 80}};
@@ -156,13 +172,13 @@ const Default kChordDefaults[] = {
     {kDecay, 600}, {kSustain, 500}, {kRelease, 600}, {kDetune, 15}, {kLevel, 750},
     {kPan, -15}, {kSend, 450}, {kChord, 1}};
 
-constexpr int kMaxParams = 4 * 25 + 3 * 4 + 2 * 4 + 14;
+constexpr int kMaxParams = 4 * kBlock + 16;
 rodeo::HostParam table[kMaxParams];
 char             keys[kMaxParams][20];
 Curve            curves[kMaxParams];
 int              count = 0;
 
-int16_t  value[128]; // by id
+int16_t  value[kIds]; // by id
 uint32_t rev = 0;
 
 synth::Params synth_params[seq::kTracks];
@@ -183,7 +199,7 @@ void Add(int id, const char* key, int min, int max, const char* unit, const char
 {
     rodeo::HostParam& p = table[count];
     snprintf(keys[count], sizeof keys[count], "%s", key);
-    p.id     = (uint8_t)id;
+    p.id     = (uint16_t)id;
     p.key    = keys[count];
     p.min    = (int16_t)min;
     p.max    = (int16_t)max;
@@ -237,7 +253,7 @@ void Apply(int t)
         p.sound      = v(kShape);
         p.tune       = (float)v(kDetune);
         p.attack     = 0.001f;
-        p.env_amount = 0.f;
+        p.env_amount = Pm(v(kEnv));
         // The decay shortens the hits; at the top, each sample plays out whole
         bool whole   = v(kDecay) >= 4000;
         p.decay      = Ms(v(kDecay));
@@ -261,10 +277,14 @@ void Apply(int t)
         if(HasOsc2(t))
         {
             p.osc2       = v(kOsc2);
-            p.osc2_semi  = value[Osc2Id(t, kOsc2Pitch)] + value[Osc2Id(t, kOsc2Fine)] * 0.01f;
-            p.osc2_level = Pm(value[Osc2Id(t, kOsc2Level)]);
+            p.osc2_semi  = v(kOsc2Pitch_) + v(kOsc2Fine_) * 0.01f;
+            p.osc2_level = Pm(v(kOsc2Level_));
         }
     }
+    p.fattack   = Ms(v(kFAttack));
+    p.fdecay    = Ms(v(kFDecay));
+    p.fsustain  = Pm(v(kFSustain));
+    p.frelease  = Ms(v(kFRelease));
     float level = Pm(v(kLevel));
     m.level     = level * level;
     m.pan       = 0.5f + v(kPan) * 0.005f;
@@ -310,6 +330,8 @@ void Init()
         else
             AddTrack(t, kSynthDefs, n, defaults[t], ndefaults[t]);
     }
+    for(int t = 0; t < seq::kTracks; t++)
+        AddTrack(t, kFenvDefs, sizeof kFenvDefs / sizeof *kFenvDefs, kFenvDefaults[t], 4);
     for(int t = 0; t < seq::kTracks; t++)
         AddTrack(t, kLfoDefs, sizeof kLfoDefs / sizeof *kLfoDefs, kLfoDefaults,
                  sizeof kLfoDefaults / sizeof *kLfoDefaults);
@@ -404,7 +426,7 @@ uint32_t Rev()
 
 int Get(int id)
 {
-    return id >= 0 && id < 128 ? value[id] : 0;
+    return id >= 0 && id < kIds ? value[id] : 0;
 }
 
 bool Set(int id, int v)
@@ -418,14 +440,7 @@ bool Set(int id, int v)
         rev++;
     value[id] = (int16_t)v;
     if(id < kGlobal)
-    {
-        int owner = id / kBlock; // the second oscillator's settings live in the drum track's block
-        for(int t = seq::kBass; t <= seq::kLead; t++)
-            for(int w = kOsc2Pitch; w <= kOsc2Level; w++)
-                if(Osc2Id(t, w) == id)
-                    owner = t;
-        Apply(owner);
-    }
+        Apply(id / kBlock);
     // Each track remembers its page, and so does the Main page: `page` is the
     // one showing's
     static int16_t page_of[seq::kTracks + 1] = {};
@@ -501,7 +516,7 @@ void Describe(int id, char* buf, size_t n)
                  samples::Sounds() > 0 ? samples::GetSound(v).name : "(no card)");
     else if(p->names)
         snprintf(buf, n, "%s: %s", what, p->names[v - p->min]);
-    else if(id >= ArpGateId(seq::kBass) && id <= ArpGateId(seq::kChords) && v >= seq::kArpGateLegato)
+    else if(id < kGlobal && id % kBlock == kArpGate && v >= seq::kArpGateLegato)
         snprintf(buf, n, "%s: legato", what);
     else if(!strcmp(p->unit, PERMILLE))
         snprintf(buf, n, "%s: %d %%", what, (v + 5) / 10);
@@ -529,38 +544,56 @@ const insert::Settings& Insert(int track)
     return inserts[track];
 }
 
-int Pages(int track)
-{
-    return track == seq::kDrums ? 5 : HasOsc2(track) ? 8 : 7;
-}
-
 namespace
 {
-// A synth track's pages, as Pages() counts them: without OSC 2 on the chords
-enum SynthPage : uint8_t
+// The pages, by track: a name and the four sliders' offsets in the track's
+// block (kFxTime, the shared send's size, is a global: kMixSize stands for it)
+constexpr uint8_t kMixSize = 0xFF;
+struct Page
 {
-    kEnvelopePage,
-    kFilterPage,
-    kOscPage,
-    kOsc2Page,
-    kArpPage,
-    kLfoPage,
-    kFxPage,
-    kMixPage,
+    const char* name;
+    uint8_t     offset[4];
 };
-int SynthPageAt(int track, int page)
+const Page kEnvelopePage  = {"ENVELOPE", {kAttack, kDecay, kSustain, kRelease}};
+const Page kFilterPage    = {"FILTER", {kCutoff, kRes, kEnv, kDrive}};
+const Page kFilterEnvPage = {"FILTER ENV", {kFAttack, kFDecay, kFSustain, kFRelease}};
+const Page kArpPage       = {"ARP", {kArpMode, kArpRate, kArpOctaves, kArpGate}};
+const Page kLfoPage       = {"LFO", {kLfoDest, kLfoShape, kLfoRate, kLfoDepth}};
+const Page kFxPage        = {"FX", {kInsType, kInsA, kInsB, kInsMix}};
+const Page kMixPage       = {"MIX", {kLevel, kPan, kSend, kMixSize}};
+const Page kDrumPages[]   = {{"KIT", {kShape, kDetune, kDecay, kLevel}}, kFilterPage, kFilterEnvPage,
+                             kLfoPage, kFxPage, kMixPage};
+const Page kBassPages[]   = {kEnvelopePage, kFilterPage, kFilterEnvPage,
+                             {"OSC", {kShape, kDetune, kOctave, kGlide}},
+                             {"OSC 2", {kOsc2, kOsc2Pitch_, kOsc2Fine_, kOsc2Level_}},
+                             kArpPage, kLfoPage, kFxPage, kMixPage};
+// The chords glide nowhere: OSC's fourth slider is the chord's shape
+const Page kChordPages[]  = {kEnvelopePage, kFilterPage, kFilterEnvPage,
+                             {"OSC", {kShape, kDetune, kOctave, kChord}},
+                             kArpPage, kLfoPage, kFxPage, kMixPage};
+
+const Page* PagesOf(int track, int* n)
 {
-    return !HasOsc2(track) && page >= kOsc2Page ? page + 1 : page;
+    if(track == seq::kDrums)
+        return *n = sizeof kDrumPages / sizeof *kDrumPages, kDrumPages;
+    if(track == seq::kChords)
+        return *n = sizeof kChordPages / sizeof *kChordPages, kChordPages;
+    return *n = sizeof kBassPages / sizeof *kBassPages, kBassPages; // bass and lead
 }
 } // namespace
 
+int Pages(int track)
+{
+    int n;
+    PagesOf(track, &n);
+    return n;
+}
+
 const char* PageName(int track, int page)
 {
-    static const char* const kDrumPages[]  = {"KIT", "FILTER", "LFO", "FX", "MIX"};
-    static const char* const kSynthPages[] = {"ENVELOPE", "FILTER", "OSC", "OSC 2", "ARP", "LFO", "FX", "MIX"};
-    if(page < 0 || page >= Pages(track))
-        return "?";
-    return track == seq::kDrums ? kDrumPages[page] : kSynthPages[SynthPageAt(track, page)];
+    int         n;
+    const Page* pages = PagesOf(track, &n);
+    return page >= 0 && page < n ? pages[page].name : "?";
 }
 
 int PagesNow()
@@ -591,34 +624,11 @@ int SliderNow(int k)
 
 int PageParam(int track, int page, int k)
 {
-    static const uint8_t kDrumPages[4][4] = {{kShape, kDetune, kDecay, kLevel},
-                                             {kCutoff, kRes, kDrive, kSend},
-                                             {kLfoDest, kLfoShape, kLfoRate, kLfoDepth},
-                                             {kInsType, kInsA, kInsB, kInsMix}};
-    static const uint8_t kSynthPages[7][4] = {{kAttack, kDecay, kSustain, kRelease},
-                                              {kCutoff, kRes, kEnv, kDrive},
-                                              {kShape, kDetune, kOctave, kGlide},
-                                              {kOsc2, 0, 0, 0}, // and its pitch, fine and level, below
-                                              {kArpMode, kArpRate, kArpOctaves, 0}, // and its gate, below
-                                              {kLfoDest, kLfoShape, kLfoRate, kLfoDepth},
-                                              {kInsType, kInsA, kInsB, kInsMix}};
-    if(page < 0 || page >= Pages(track) || k < 0 || k > 3)
+    int         n;
+    const Page* pages = PagesOf(track, &n);
+    if(page < 0 || page >= n || k < 0 || k > 3)
         return -1;
-    if(page == Pages(track) - 1) // MIX, the last: level, pan, the reverb send, and its size (shared)
-    {
-        static const uint8_t kMix[3] = {kLevel, kPan, kSend};
-        return k < 3 ? Id(track, kMix[k]) : kFxTime;
-    }
-    if(track == seq::kDrums)
-        return Id(track, kDrumPages[page][k]);
-    int sp     = SynthPageAt(track, page);
-    int offset = kSynthPages[sp][k];
-    if(track == seq::kChords && sp == kOscPage && k == 3)
-        offset = kChord; // chords glide nowhere: the slider is the chord's shape
-    if(sp == kOsc2Page && k > 0)
-        return Osc2Id(track, k - 1);
-    if(sp == kArpPage && k == 3)
-        return ArpGateId(track);
-    return Id(track, offset);
+    int offset = pages[page].offset[k];
+    return offset == kMixSize ? kFxTime : Id(track, offset);
 }
 } // namespace params

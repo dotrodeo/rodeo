@@ -2,10 +2,11 @@
 // numbers by id. This is what the host protocol's table describes (host.h), what
 // the panel's pots and encoders set, and what a saved slot holds (store.h).
 //
-// Ids: each track has a block of 28 (track t's start at 28 t), the globals start
-// at 112. Within a block the offsets are the same for every track, though the drum
-// track has fewer of them (no envelope or oscillator: a kit's samples are its
-// sound).
+// Ids: each track has a block of 40 (track t's start at 40 t), the globals start
+// at 160. Within a block the offsets are the same for every track, though the drum
+// track has fewer of them (no amp envelope or oscillator: a kit's samples are its
+// sound). The host protocol's ids are 14-bit (since its version 3): the blocks
+// have room to grow. A saved slot names parameters by key, not id.
 //
 // Threading: set from the main loop. The audio callback reads Synth() and Mix(),
 // plain values written whole.
@@ -18,8 +19,9 @@
 
 namespace params
 {
-constexpr int kBlock  = 28;  // ids 0..111: four tracks
-constexpr int kGlobal = 112; // 112..127
+constexpr int kBlock  = 40;  // ids 0..159: four tracks
+constexpr int kGlobal = 160; // 160..175
+constexpr int kIds    = 176;
 
 // Offsets in a track's block
 enum : uint8_t
@@ -41,7 +43,6 @@ enum : uint8_t
     kSend    = 14,
     kFilter  = 15,
     kChord   = 16, // the chord track only
-    kOsc2    = 16, // bass and lead: the second oscillator's shape (synth::Osc2Shape)
     kLfoDest  = 17, // every track's LFO (lfo.h)
     kLfoShape = 18,
     kLfoRate  = 19,
@@ -53,30 +54,36 @@ enum : uint8_t
     kArpMode    = 25, // a synth track's arpeggiator (seq.h): off, up, down...
     kArpRate    = 26, // 1/32 .. 1/4 (seq::ArpRateName)
     kArpOctaves = 27, // 1..4
+    kArpGate    = 28, // % of its rate, 5..100, then 101: legato
+    kOsc2       = 29, // bass and lead: the second oscillator's shape (synth::Osc2Shape)
+    kOsc2Pitch_ = 30, // its semitones from the first, -24..24
+    kOsc2Fine_  = 31, // cents, -50..50
+    kOsc2Level_ = 32, // per mille
+    kFAttack    = 33, // the filter envelope (every track): ms
+    kFDecay     = 34,
+    kFSustain   = 35, // per mille
+    kFRelease   = 36,
 };
 
-/** A synth track's arpeggiator gate, in % of its rate (101: legato). The
- *  blocks are full, so these three live in the drum track's, which has room:
- *  ids 25, 26, 27 for bass, lead and chords. */
+inline int Id(int track, int offset);
+
+/** A synth track's arpeggiator gate. */
 inline int ArpGateId(int track)
 {
-    return 24 + track;
+    return Id(track, kArpGate);
 }
 
-/** Bass's and lead's second oscillator: its shape is offset kOsc2 of the
- *  track's block, and its pitch, fine tune and level live in the drum track's
- *  block too, as the arp gates do: ids 3, 4, 6 for bass, 7, 10, 11 for lead
- *  (offsets the drum track doesn't use). -1 for another track. */
+/** Bass's and lead's second oscillator: its pitch, fine tune and level (its
+ *  shape is offset kOsc2). -1 for another track. */
 enum Osc2Param : uint8_t
 {
-    kOsc2Pitch, // semitones from the first oscillator, -24..24
-    kOsc2Fine,  // cents, -50..50
-    kOsc2Level, // per mille
+    kOsc2Pitch,
+    kOsc2Fine,
+    kOsc2Level,
 };
 inline int Osc2Id(int track, int which)
 {
-    static const int8_t kIds[2][3] = {{3, 4, 6}, {7, 10, 11}};
-    return (track == 1 || track == 2) && which >= 0 && which < 3 ? kIds[track - 1][which] : -1;
+    return (track == 1 || track == 2) && which >= 0 && which < 3 ? Id(track, kOsc2Pitch_ + which) : -1;
 }
 /** Whether track t has the second oscillator (and its OSC 2 page). */
 inline bool HasOsc2(int track)
@@ -161,17 +168,18 @@ const LfoSettings& Lfo(int track);
 const insert::Settings& Insert(int track);
 
 // The pages: the four sliders on the screen, and the pots of the first pot bank.
-// A synth track's: ENVELOPE, FILTER, OSC, OSC 2 (bass and lead: shape, pitch,
-// fine, level), ARP (mode, rate, octaves, gate), LFO, FX, MIX.
+// A synth track's: ENVELOPE, FILTER, FILTER ENV (attack, decay, sustain,
+// release), OSC, OSC 2 (bass and lead: shape, pitch, fine, level), ARP (mode,
+// rate, octaves, gate), LFO, FX, MIX. The drums': KIT, FILTER, FILTER ENV, LFO,
+// FX, MIX.
 // On the Main page (`main` 1) they're the globals' instead of the track's:
 //
 //   PLAY   tempo, swing, meter, master
 //   SETUP  sync, mirror, the send effect, HDMI audio (the send's size is on
 //          each track's MIX page)
 
-/** How many pages track t has (5, 7 or 8: the LFO, the effect and the mix
- *  last; a synth track's ARP page after OSC, and bass's and lead's OSC 2 page
- *  between them). */
+/** How many pages track t has (6, 8 or 9: the drums 6, the chords 8, bass
+ *  and lead 9 with OSC 2). */
 int Pages(int track);
 constexpr int kMainPages = 2;
 /** The pages there are now: the Main page's, or the selected track's. */

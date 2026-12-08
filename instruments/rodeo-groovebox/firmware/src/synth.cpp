@@ -98,7 +98,7 @@ struct Voice
     float ph[4] = {};
     float tine  = 0.f;
     float vel   = 0.f;
-    float env[7] = {-1.f};
+    float env[8] = {-1.f};
 
     void Init(float rate)
     {
@@ -466,8 +466,9 @@ void Engine::Process(const Params& p, float* left, float* right, size_t frames, 
     // of two unrelated waves)
     float osc1_gain = 1.f / sqrtf(1.f + p.osc2_level * p.osc2_level);
     float osc2_gain = p.osc2_level * osc1_gain;
-    const float env[7] = {p.attack, p.decay, p.sustain, p.release,
-                          p.fattack < 0.f ? p.attack : p.fattack, p.fdecay, p.fsustain};
+    const float env[8] = {p.attack, p.decay, p.sustain, p.release,
+                          p.fattack < 0.f ? p.attack : p.fattack, p.fdecay, p.fsustain,
+                          p.frelease < 0.f ? p.release : p.frelease};
 
     for(int k = 0; k < n_; k++)
     {
@@ -487,7 +488,7 @@ void Engine::Process(const Params& p, float* left, float* right, size_t frames, 
             v.fenv.SetTime(ADSR_SEG_ATTACK, env[4]);
             v.fenv.SetTime(ADSR_SEG_DECAY, env[5]);
             v.fenv.SetSustainLevel(env[6]);
-            v.fenv.SetTime(ADSR_SEG_RELEASE, env[3]);
+            v.fenv.SetTime(ADSR_SEG_RELEASE, env[7]);
         }
         if(ladder)
         {
