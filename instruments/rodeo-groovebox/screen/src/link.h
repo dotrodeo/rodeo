@@ -299,6 +299,7 @@ struct Link
             model.chord  = values.count("chords.chord") ? values["chords.chord"] : model.chord;
             model.main   = values.count("main") && values["main"]; // an older firmware has no Main page
             model.meter  = values.count("meter") ? values["meter"] : 0;
+            model.bars   = values.count("bars") ? values["bars"] : 4; // a firmware without it: four
             model.hdmi   = values.count("hdmi") ? values["hdmi"] : -1;
             model.rec    = j["rec"].Int() != 0;
             model.cursor = j["cur"].Int(-1);
@@ -532,13 +533,20 @@ struct Link
         static const char* names[4]    = {"drums", "bass", "lead", "chords"};
         if(model.main) // the globals' pages: firmware/src/params.h
         {
-            static const char* main[2][5] = {{"PLAY", "tempo", "swing", "meter", "master"},
-                                             {"SETUP", "sync", "mirror", "fx", "hdmi"}};
-            int pg           = model.page == 1 ? 1 : 0;
+            static const char* main[3][5] = {{"PLAY", "tempo", "swing", "meter", "bars"},
+                                             {"SETUP", "master", "fx", "sync", "mirror"},
+                                             {"SCREEN", "hdmi", "", "", ""}};
+            int pg           = model.page >= 0 && model.page < 3 ? model.page : 0;
             model.page_title = main[pg][0];
             for(int k = 0; k < 4; k++)
             {
                 std::string key = main[pg][k + 1];
+                if(key.empty()) // no slider here
+                {
+                    model.items[k] = Item();
+                    model.items[k].norm = -1;
+                    continue;
+                }
                 int         v   = values.count(key) ? values[key] : 0;
                 Item&       it  = model.items[k];
                 it.name         = key == "fx" ? "SEND FX" : Label(key);

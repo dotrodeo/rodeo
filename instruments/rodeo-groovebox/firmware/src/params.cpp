@@ -138,6 +138,7 @@ const GlobalDef kGlobals[] = {
     {kMeter, "meter", 0, seq::kMeters - 1, 0, "", kMeterNames},
     {kMain, "main", 0, 1, 0, "", kOffOn},
     {kHdmi, "hdmi", 0, 1, 1, "", kOffOn},
+    {kBars, "bars", 1, 4, 4, "", nullptr},
 };
 
 // Each track's sound to start with: a kick-and-hats kit, a driven bass, a square
@@ -603,7 +604,7 @@ int PagesNow()
 
 const char* PageNow()
 {
-    static const char* const kMainNames[kMainPages] = {"PLAY", "SETUP"};
+    static const char* const kMainNames[kMainPages] = {"PLAY", "SETUP", "SCREEN"};
     int page = value[kPage];
     if(value[kMain])
         return page >= 0 && page < kMainPages ? kMainNames[page] : "?";
@@ -612,8 +613,9 @@ const char* PageNow()
 
 int SliderNow(int k)
 {
-    static const uint8_t kMainIds[kMainPages][4] = {{kTempo, kSwing, kMeter, kMaster},
-                                                    {kSync, kMirror, kFxType, kHdmi}};
+    static const int16_t kMainIds[kMainPages][4] = {{kTempo, kSwing, kMeter, kBars},
+                                                    {kMaster, kFxType, kSync, kMirror},
+                                                    {kHdmi, -1, -1, -1}};
     int page = value[kPage];
     if(!value[kMain])
         return PageParam(value[kTrack], page, k);

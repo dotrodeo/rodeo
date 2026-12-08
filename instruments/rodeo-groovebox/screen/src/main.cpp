@@ -434,6 +434,7 @@ struct Model
     int     view = 0, chord = 1; // the sequencer: 0 steps, 1 the piano roll; the chord track's shape
     bool    main = false;        // the Main page is up, not the track's
     int     meter = 0;           // the time signature, as firmware/src/seq.h's Meter
+    int     bars  = 4;           // the patterns' length and the view's, in bars (the Main page's BARS)
     int     hdmi  = -1;          // the Rodeo's `hdmi` setting: sound out of HDMI too; -1 none (audio.h's own)
     int     pitch = 60;          // the panel's cursor row in the roll
     float   levels[4] = {0.8f, 0.8f, 0.8f, 0.8f}; // pot bank 2, 0..1 (link.h)
@@ -465,8 +466,10 @@ int Here(int t)
 int MeterBar();
 int MeterBeat();
 constexpr int VIEW_BARS = 4;
-// The steps showing: four bars of the time signature (64 in 4/4, 48 in 3/4)
-int View() { return VIEW_BARS * MeterBar(); }
+// The steps showing: the Main page's BARS of the time signature (four: 64 in
+// 4/4, 48 in 3/4)
+int ViewBars() { return std::max(1, std::min(VIEW_BARS, model.bars)); }
+int View() { return ViewBars() * MeterBar(); }
 
 // The first of the steps showing: the four bars the cursor is in (or, with no
 // cursor, the ones playing on the selected track). Only a pattern longer than
@@ -983,7 +986,7 @@ const float BEAT_GAP = 2, BAR_GAP = 10;
 float StepPitch()
 {
     int view = View(), beats = view / std::max(1, MeterBeat());
-    return (STEP_END - STEP_X - (beats - VIEW_BARS) * BEAT_GAP - (VIEW_BARS - 1) * BAR_GAP) / view;
+    return (STEP_END - STEP_X - (beats - ViewBars()) * BEAT_GAP - (ViewBars() - 1) * BAR_GAP) / view;
 }
 float StepW() { return StepPitch() * 0.78f; }
 float Gap() { return StepPitch() - StepW(); }
@@ -1010,7 +1013,7 @@ void DrawSequencer(float dt)
     if(model.view == 1)
         return DrawRoll(dt);
     int w0 = Window();
-    for(int b = 0; b < VIEW_BARS; b++) // the bars' numbers over their first steps
+    for(int b = 0; b < ViewBars(); b++) // the bars' numbers over their first steps
         Text(std::to_string(w0 / std::max(1, MeterBar()) + b + 1).c_str(), StepX(b * MeterBar()), SEQ_Y - 4, 9,
              DIM, 0, 1);
     for(int t = 0; t < 4; t++)
@@ -1713,6 +1716,8 @@ void DrawPage(float dt)
     for(int k = 0; k < 4; k++)
     {
         const Item& it = model.items[k];
+        if(it.norm < 0) // no slider in this place on the page
+            continue;
         shown[k] += (it.norm - shown[k]) * fminf(1, dt * 10);
         float sx = x + 30 + k * 88, top = y + 230, bot = y + 380;
         for(int m = 0; m <= 8; m++)

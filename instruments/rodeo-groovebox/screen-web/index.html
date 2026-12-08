@@ -304,6 +304,7 @@ const rodeo = (() => {
       model.view = values.view ?? model.view; // an older firmware has no view: keep the screen's own
       model.chord = values['chords.chord'] ?? model.chord;
       model.meter = values.meter ?? 0;
+      model.bars = values.bars ?? 4; // the Main page's BARS
       model.rec = !!body.rec;
       model.cursor = body.cur ?? -1;
       model.lane = body.lane ?? 0;
@@ -594,9 +595,10 @@ function drawTop() {
 // beats, in steps): grouped by the beat, and further by the bar. As the Pi's.
 const METER_BAR = [16, 12, 8, 12, 10, 14], METER_BEAT = [4, 4, 4, 6, 2, 2], VIEW_BARS = 4;
 const meterBar = () => METER_BAR[model.meter | 0] || 16, meterBeat = () => METER_BEAT[model.meter | 0] || 4;
-const view = () => VIEW_BARS * meterBar();
+const viewBars = () => Math.max(1, Math.min(VIEW_BARS, model.bars || VIEW_BARS));
+const view = () => viewBars() * meterBar();
 const SEQ = { x: 40, y: 488, rowH: 50, stepX: 160, end: 872, beatGap: 2, barGap: 10 }; // the page's sliders from 890
-const stepPitch = () => (SEQ.end - SEQ.stepX - (view() / meterBeat() - VIEW_BARS) * SEQ.beatGap - (VIEW_BARS - 1) * SEQ.barGap) / view();
+const stepPitch = () => (SEQ.end - SEQ.stepX - (view() / meterBeat() - viewBars()) * SEQ.beatGap - (viewBars() - 1) * SEQ.barGap) / view();
 const stepWidth = () => stepPitch() * 0.78;
 const stepX = i => SEQ.stepX + i * stepPitch() + (Math.floor(i / meterBeat()) - Math.floor(i / meterBar())) * SEQ.beatGap
                  + Math.floor(i / meterBar()) * SEQ.barGap;
@@ -610,7 +612,7 @@ const viewLabel = (w0, len) => `BARS ${w0 / meterBar() + 1}-${Math.ceil(Math.min
 function drawSequencer(dt) {
   if(model.view === 1) return drawRoll(dt);
   const w0 = windowStart(model.steps[model.track]), sw = stepWidth(), gap = stepPitch() - sw;
-  for(let b = 0; b < VIEW_BARS; b++) text(String(w0 / meterBar() + b + 1), stepX(b * meterBar()), SEQ.y - 4, 9, DIM, 'left', 600, 1);
+  for(let b = 0; b < viewBars(); b++) text(String(w0 / meterBar() + b + 1), stepX(b * meterBar()), SEQ.y - 4, 9, DIM, 'left', 600, 1);
   for(let t = 0; t < 4; t++) {
     const y = SEQ.y + t * SEQ.rowH;
     const sel = t === model.track, muted = model.mute & (1 << t);

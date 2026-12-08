@@ -104,11 +104,15 @@ patterns play (2026-12-05): none about 64 %, delay 80 %, chorus 85 %, phaser 76 
 the average passes 95 % the effects are skipped until it's under 80 % again, so the
 Rodeo stays reachable.
 
-- **Four bars:** the steps view and the roll show four bars of the time signature
-  at once (64 steps in 4/4, 48 in 3/4 and 6/8, 56 in 7/8), numbered, the beats and
-  bars spaced apart. A new pattern is four bars long; changing the time signature
-  takes the patterns a bar or four bars long with it. A pattern longer than four bars
-  (64 steps in 3/4) shows four at a time, those the cursor or the playhead is in.
+- **Bars:** the Main page's PLAY has BARS (1–4): turning it sets every pattern to
+  that many bars of the time signature (four: 64 steps in 4/4, 48 in 3/4 and 6/8,
+  56 in 7/8), and the steps view and the roll show that many at once, numbered,
+  the beats and bars spaced apart. A new pattern is BARS long; changing the time
+  signature takes patterns a whole number of bars long (up to four) with it. Held,
+  E3 still sets one pattern's length a step at a time; a pattern longer than the
+  view (64 steps in 3/4) shows a view's worth at a time, where the cursor or the
+  playhead is. Main's pages: PLAY (tempo, swing, meter, bars), SETUP (master, the
+  send effect, sync, mirror), SCREEN (HDMI audio).
 
 - **The piano roll:** hold E4 and turn to switch the screen between the steps and a
   piano roll of the selected track: pitch up the side, each note as long as its gate,
