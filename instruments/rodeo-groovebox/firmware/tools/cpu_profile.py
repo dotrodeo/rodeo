@@ -9,6 +9,8 @@ profile command's sections (src/remote.h, 28), in % of a block's time.
     python3 instruments/rodeo-groovebox/firmware/tools/cpu_profile.py --now     # just as it is
     python3 cpu_profile.py --raw /dev/snd/midiC1D0    # no mido: ALSA's raw MIDI device
                                                       # (the Pi; stop the screen first)
+    python3 cpu_profile.py --osc2     # bass's and lead's second oscillator, off and
+                                      # each shape, at the worst case (4 x chorus, both sends)
 
 It puts back what it changes: the effects, the send effect, the transport. Over
 95 % average the firmware drops the track effects (`shed`), so a row with shed
@@ -157,6 +159,8 @@ def main():
     try:
         if '--now' in sys.argv:
             measure('as it is')
+        elif '--osc2' in sys.argv:
+            run_osc2(measure, set_, params, was)
         else:
             run_all(measure, set_, params, was)
     except BaseException:
@@ -165,8 +169,9 @@ def main():
         failed = True
     finally:
         for t in TRACKS:
-            for k in ('fxtype', 'fxmix'):
-                set_(f'{t}.{k}', was[f'{t}.{k}'])
+            for k in ('fxtype', 'fxmix', 'osc2', 'osc2level'):
+                if f'{t}.{k}' in params:
+                    set_(f'{t}.{k}', was[f'{t}.{k}'])
         set_('fx', was['fx'])
         if not state['play']:
             send(out, TRANSPORT, [0])
@@ -190,6 +195,26 @@ def run_all(measure, set_, params, was):
             set_(f'{t}.fxtype', k)
             set_(f'{t}.fxmix', 500)
         measure(f'4 x {name}')
+
+
+def run_osc2(measure, set_, params, was):
+    """The worst case (a chorus on every track, both sends), with bass's and lead's
+    second oscillator off, then on in each of its shapes, at full level. The
+    synth column is all four tracks; bass and lead are printed on their own."""
+    if 'bass.osc2' not in params:
+        sys.exit('this firmware has no second oscillator')
+    for t in TRACKS:
+        set_(f'{t}.fxtype', 2)
+        set_(f'{t}.fxmix', 500)
+    set_('fx', 2)
+    for t in ('bass', 'lead'):
+        set_(f'{t}.osc2level', 1000)
+    for k, name in enumerate(params['bass.osc2'].get('names') or ['off', 'saw', 'square', 'pulse', 'triangle', 'sine']):
+        for t in ('bass', 'lead'):
+            set_(f'{t}.osc2', k)
+        p = measure(f'osc 2 {name}')
+        print(f"{'':22} bass {p['s']['bass'] / 10:4.1f}  lead {p['s']['lead'] / 10:4.1f}")
+    set_('fx', was['fx'])
 
 
 def one_mhz(inp, out):

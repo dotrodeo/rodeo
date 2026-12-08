@@ -14,6 +14,8 @@ namespace
 #define PERMILLE "\\u2030"
 
 const char* const kShapeNames[] = {"saw", "square", "pulse", "triangle", "saw + sub", "square + sub", "fm"};
+const char* const kOsc2Names[]  = {"off", "saw", "square", "pulse", "triangle", "sine"};
+static_assert(sizeof kOsc2Names / sizeof *kOsc2Names == synth::kOsc2Shapes, "every shape");
 const char* const kFilterNames[] = {"svf", "ladder", "ladder12"};
 const char* const kChordNames[] = {"major", "minor", "sus2", "sus4", "maj7", "min7", "7", "power", "octave"};
 const char* const kFxNames[]     = {"chorus", "reverb", "both"};
@@ -121,7 +123,7 @@ const GlobalDef kGlobals[] = {
     {kFxTime, "fxtime", 0, 1000, 500, PERMILLE, nullptr},
     {kMaster, "master", 0, 1000, 800, PERMILLE, nullptr},
     {kTrack, "track", 0, 3, 0, "", kTrackNames},
-    {kPage, "page", 0, 6, 0, "", nullptr},
+    {kPage, "page", 0, 7, 0, "", nullptr},
     {kSync, "sync", 0, 1, 0, "", kSyncNames},
     {kMirror, "mirror", 0, 1, 0, "", kOffOn},
     {kView, "view", 0, 1, 0, "", kViewNames},
@@ -154,7 +156,7 @@ const Default kChordDefaults[] = {
     {kDecay, 600}, {kSustain, 500}, {kRelease, 600}, {kDetune, 15}, {kLevel, 750},
     {kPan, -15}, {kSend, 450}, {kChord, 1}};
 
-constexpr int kMaxParams = 4 * 25 + 3 * 4 + 14;
+constexpr int kMaxParams = 4 * 25 + 3 * 4 + 2 * 4 + 14;
 rodeo::HostParam table[kMaxParams];
 char             keys[kMaxParams][20];
 Curve            curves[kMaxParams];
@@ -256,6 +258,12 @@ void Apply(int t)
         p.octave     = v(kOctave);
         p.filter     = (synth::Filter)v(kFilter);
         p.mono       = t != seq::kChords;
+        if(HasOsc2(t))
+        {
+            p.osc2       = v(kOsc2);
+            p.osc2_semi  = value[Osc2Id(t, kOsc2Pitch)] + value[Osc2Id(t, kOsc2Fine)] * 0.01f;
+            p.osc2_level = Pm(value[Osc2Id(t, kOsc2Level)]);
+        }
     }
     float level = Pm(v(kLevel));
     m.level     = level * level;
@@ -313,6 +321,31 @@ void Init()
         snprintf(key, sizeof key, "%s.arpgate", kTrackNames[t]);
         Add(ArpGateId(t), key, 5, seq::kArpGateLegato, "%", nullptr, kLinear);
         table[count - 1].def = 50;
+    }
+    for(int t = seq::kBass; t < seq::kTracks; t++)
+    {
+        if(!HasOsc2(t))
+            continue;
+        struct
+        {
+            int         id;
+            const char* name;
+            int         min, max, def;
+            const char* unit;
+            const char* const* names;
+        } const osc2[] = {
+            {Id(t, kOsc2), "osc2", 0, synth::kOsc2Shapes - 1, synth::kOsc2Off, "", kOsc2Names},
+            {Osc2Id(t, kOsc2Pitch), "osc2pitch", -24, 24, 0, "st", nullptr},
+            {Osc2Id(t, kOsc2Fine), "osc2fine", -50, 50, 0, "cents", nullptr},
+            {Osc2Id(t, kOsc2Level), "osc2level", 0, 1000, 500, PERMILLE, nullptr},
+        };
+        for(const auto& o : osc2)
+        {
+            char key[20];
+            snprintf(key, sizeof key, "%s.%s", kTrackNames[t], o.name);
+            Add(o.id, key, o.min, o.max, o.unit, o.names, kLinear);
+            table[count - 1].def = (int16_t)o.def;
+        }
     }
     for(int t = 0; t < seq::kTracks; t++)
         AddTrack(t, kInsDefs, sizeof kInsDefs / sizeof *kInsDefs, kInsDefaults,
@@ -385,7 +418,14 @@ bool Set(int id, int v)
         rev++;
     value[id] = (int16_t)v;
     if(id < kGlobal)
-        Apply(id / kBlock);
+    {
+        int owner = id / kBlock; // the second oscillator's settings live in the drum track's block
+        for(int t = seq::kBass; t <= seq::kLead; t++)
+            for(int w = kOsc2Pitch; w <= kOsc2Level; w++)
+                if(Osc2Id(t, w) == id)
+                    owner = t;
+        Apply(owner);
+    }
     // Each track remembers its page, and so does the Main page: `page` is the
     // one showing's
     static int16_t page_of[seq::kTracks + 1] = {};
@@ -491,16 +531,36 @@ const insert::Settings& Insert(int track)
 
 int Pages(int track)
 {
-    return track == seq::kDrums ? 5 : 7;
+    return track == seq::kDrums ? 5 : HasOsc2(track) ? 8 : 7;
 }
+
+namespace
+{
+// A synth track's pages, as Pages() counts them: without OSC 2 on the chords
+enum SynthPage : uint8_t
+{
+    kEnvelopePage,
+    kFilterPage,
+    kOscPage,
+    kOsc2Page,
+    kArpPage,
+    kLfoPage,
+    kFxPage,
+    kMixPage,
+};
+int SynthPageAt(int track, int page)
+{
+    return !HasOsc2(track) && page >= kOsc2Page ? page + 1 : page;
+}
+} // namespace
 
 const char* PageName(int track, int page)
 {
     static const char* const kDrumPages[]  = {"KIT", "FILTER", "LFO", "FX", "MIX"};
-    static const char* const kSynthPages[] = {"ENVELOPE", "FILTER", "OSC", "ARP", "LFO", "FX", "MIX"};
+    static const char* const kSynthPages[] = {"ENVELOPE", "FILTER", "OSC", "OSC 2", "ARP", "LFO", "FX", "MIX"};
     if(page < 0 || page >= Pages(track))
         return "?";
-    return track == seq::kDrums ? kDrumPages[page] : kSynthPages[page];
+    return track == seq::kDrums ? kDrumPages[page] : kSynthPages[SynthPageAt(track, page)];
 }
 
 int PagesNow()
@@ -535,9 +595,10 @@ int PageParam(int track, int page, int k)
                                              {kCutoff, kRes, kDrive, kSend},
                                              {kLfoDest, kLfoShape, kLfoRate, kLfoDepth},
                                              {kInsType, kInsA, kInsB, kInsMix}};
-    static const uint8_t kSynthPages[6][4] = {{kAttack, kDecay, kSustain, kRelease},
+    static const uint8_t kSynthPages[7][4] = {{kAttack, kDecay, kSustain, kRelease},
                                               {kCutoff, kRes, kEnv, kDrive},
                                               {kShape, kDetune, kOctave, kGlide},
+                                              {kOsc2, 0, 0, 0}, // and its pitch, fine and level, below
                                               {kArpMode, kArpRate, kArpOctaves, 0}, // and its gate, below
                                               {kLfoDest, kLfoShape, kLfoRate, kLfoDepth},
                                               {kInsType, kInsA, kInsB, kInsMix}};
@@ -548,11 +609,16 @@ int PageParam(int track, int page, int k)
         static const uint8_t kMix[3] = {kLevel, kPan, kSend};
         return k < 3 ? Id(track, kMix[k]) : kFxTime;
     }
-    int offset = track == seq::kDrums ? kDrumPages[page][k] : kSynthPages[page][k];
-    if(track == seq::kChords && page == 2 && k == 3)
-        offset = kChord;
-    if(track != seq::kDrums && page == 3 && k == 3)
-        return ArpGateId(track); // chords glide nowhere: the slider is the chord's shape
+    if(track == seq::kDrums)
+        return Id(track, kDrumPages[page][k]);
+    int sp     = SynthPageAt(track, page);
+    int offset = kSynthPages[sp][k];
+    if(track == seq::kChords && sp == kOscPage && k == 3)
+        offset = kChord; // chords glide nowhere: the slider is the chord's shape
+    if(sp == kOsc2Page && k > 0)
+        return Osc2Id(track, k - 1);
+    if(sp == kArpPage && k == 3)
+        return ArpGateId(track);
     return Id(track, offset);
 }
 } // namespace params

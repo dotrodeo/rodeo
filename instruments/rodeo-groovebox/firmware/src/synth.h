@@ -3,8 +3,9 @@
 //
 // An engine is some of the eight voices with parameters of its own: the drum
 // track's plays a kit from the SD card, the other three the synth. A voice is two
-// oscillators (and a sub an octave down, for the shapes that have one), an FM
-// pair, or a sample, through a resonant low-pass with its own envelope, then an
+// detuned oscillators (and a sub an octave down, for the shapes that have one),
+// an FM pair, or a sample; then, if it's on, a second oscillator of its own shape
+// and pitch (bass and lead), through a resonant low-pass with its own envelope, then an
 // amp envelope. rodeo-demo's synth.h says more; what changed here is only that
 // what was global is an Engine's, and the effects are the Fx bus's.
 //
@@ -46,6 +47,19 @@ enum Shape : uint8_t
 };
 const char* ShapeName(int shape);
 
+/** The second oscillator's shapes (bass and lead): off, or one of these, on top
+ *  of the first's (the shape above, the detuned pair and its sub). */
+enum Osc2Shape : uint8_t
+{
+    kOsc2Off,
+    kOsc2Saw,
+    kOsc2Square,
+    kOsc2Pulse,
+    kOsc2Triangle,
+    kOsc2Sine,
+    kOsc2Shapes,
+};
+
 struct Params
 {
     Layer layer      = Layer::Synth;
@@ -71,6 +85,9 @@ struct Params
     float glide      = 0.f;    // seconds, in mono
     bool  lfo        = false;
     float tune       = 0.f;    // semitones, a kit's samples (the drum track)
+    int   osc2       = kOsc2Off; // the second oscillator: Osc2Shape
+    float osc2_semi  = 0.f;    // its pitch from the first's, in semitones (and cents)
+    float osc2_level = 0.5f;   // 0..1, mixed in with the first
 };
 
 struct Voice; // synth.cpp

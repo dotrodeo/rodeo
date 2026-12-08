@@ -91,12 +91,14 @@ const MIX_PAGE = ['MIX', ['level', 'pan', 'send', 'fxtime']]; // fxtime: the sha
 const ARP_PAGE = ['ARP', ['arpmode', 'arprate', 'arpoctaves', 'arpgate']]; // firmware/src/seq.h's Arp
 const PAGES = {
   drums:  [['KIT', ['kit', 'tune', 'decay', 'level']], ['FILTER', ['cutoff', 'resonance', 'drive', 'send']], LFO_PAGE, FX_PAGE, MIX_PAGE],
-  synth:  [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'glide']], ARP_PAGE, LFO_PAGE, FX_PAGE, MIX_PAGE],
+  synth:  [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'glide']],
+           /* bass and lead only: */ ['OSC 2', ['osc2', 'osc2pitch', 'osc2fine', 'osc2level']], ARP_PAGE, LFO_PAGE, FX_PAGE, MIX_PAGE],
   chords: [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'chord']], ARP_PAGE, LFO_PAGE, FX_PAGE, MIX_PAGE],
 };
 const LABEL = { resonance: 'RES', lfodest: 'DEST', lfoshape: 'SHAPE', lforate: 'RATE', lfodepth: 'DEPTH',
                 fxtype: 'TYPE', fxa: 'RATE', fxb: 'DEPTH', fxmix: 'MIX', fxtime: 'SIZE',
-                arpmode: 'MODE', arprate: 'RATE', arpoctaves: 'OCTAVES', arpgate: 'GATE' };
+                arpmode: 'MODE', arprate: 'RATE', arpoctaves: 'OCTAVES', arpgate: 'GATE',
+                osc2: 'SHAPE', osc2pitch: 'PITCH', osc2fine: 'FINE', osc2level: 'LEVEL' };
 const fxRateHz = a => 0.05 * Math.pow(100, Math.max(0, Math.min(1000, a)) / 1000); // insert.cpp's RateHz
 const label = n => LABEL[n] || n.toUpperCase();
 // firmware/src/lfo.cpp's rates: a cycle's length in beats at each division, and
@@ -137,6 +139,8 @@ function show(key, v) {
     return `${fxRateHz(v).toFixed(2)}HZ`;
   }
   if(key.endsWith('.arpgate')) return v > 100 ? 'LEGATO' : `${v}%`;
+  if(key.endsWith('.osc2pitch')) return `${v > 0 ? '+' : ''}${v} ST`;
+  if(key.endsWith('.osc2fine')) return `${v > 0 ? '+' : ''}${v}`;
   if(key.endsWith('.lforate'))   // a division by name, between them Hz at the tempo
     return v % 100 === 0 ? LFO_NAMES[v / 100] : `${(model.bpm / 60 / lfoBeatsAt(v)).toFixed(2)}HZ`;
   if(p.names) return (p.names[v - p.min] || '').toUpperCase().slice(0, 6);
@@ -243,7 +247,7 @@ const demo = (() => {
       for(let k = 0; k < 4; k++) vals[k] += (targets[k] - vals[k]) * Math.min(1, dt * 3);
       const pages = pagesOf(model.track), pg = pages[Math.min(model.page, pages.length - 1)];
       model.page4 = { title: pg[0], items: pg[1].map((n, k) => ({ name: label(n), norm: vals[k], text: String(Math.round(vals[k] * 100)), value: pg[0] === 'ARP' ? [1 + Math.round(vals[k] * 5), Math.round(vals[k] * 6), 1 + Math.round(vals[k] * 3), 20 + Math.round(vals[k] * 80)][k]
-                                                                                                                    : Math.round(vals[k] * (k === 2 ? 1000 : pg[0] === 'OSC' && k === 0 ? 6 : 4)) })) };
+                                                                                                                    : Math.round(vals[k] * (k === 2 ? 1000 : pg[0] === 'OSC' && k === 0 ? 6 : pg[0] === 'OSC 2' && k === 0 ? 5 : 4)) })) };
       if(!model.playing) return;
       phase += dt / (60 / model.bpm / 4);
       while(phase >= 1 || model.step < 0) {
@@ -376,7 +380,7 @@ const rodeo = (() => {
       }
       model.page4 = livePage();
       // the scope, about 15 times a second, while a page that draws a waveform is up
-      if(['OSC', 'KIT', 'LFO'].includes(model.page4.title) && now - lastScope > 66) {
+      if(['OSC', 'OSC 2', 'KIT', 'LFO'].includes(model.page4.title) && now - lastScope > 66) {
         send(0x27); lastScope = now;
       }
       model.stepPhase = playing && lastPulseAt ? Math.min(1, ((pulses - 1) % 6 + (now - lastPulseAt) / 1000 / pulseGap) / 6) : 0;
@@ -937,7 +941,7 @@ function drawGraph(x, y, w, h, t, title, items) {
     ctx.fillStyle = dest ? INK : DIM;
     ctx.beginPath(); ctx.arc(x + ph / 2 * w, yOf(wave(ph)), 5 + 2 * e, 0, Math.PI * 2); ctx.fill();
     return;
-  } else if(title === 'OSC' || title === 'KIT') {
+  } else if(title === 'OSC' || title === 'OSC 2' || title === 'KIT') {
     // the track as it sounds, when it does; else a preview of its shape
     const sc = model.scope, fresh = model.live && sc && model.scopeTrack === t && performance.now() - model.scopeAt < 400;
     const peak = fresh ? Math.max(...sc.map(Math.abs)) : 0;
@@ -963,9 +967,11 @@ function drawGraph(x, y, w, h, t, title, items) {
       }
     } else {
       // two cycles of the shape chosen (firmware/src/synth.h's Shape)
-      const shape = items[0].value | 0, tau = Math.PI * 2;
+      // (on OSC 2, its Osc2Shape: off, saw, square, pulse, triangle, sine)
+      const shape = items[0].value | 0, tau = Math.PI * 2, osc2 = title === 'OSC 2';
       const wave = (ph, f) => {
         const saw = 1 - 2 * ph, sq = ph < 0.5 ? 1 : -1;
+        if(osc2) return [0, saw, sq, ph < 0.25 ? 1 : -1, ph < 0.25 ? 4 * ph : ph < 0.75 ? 2 - 4 * ph : 4 * ph - 4, Math.sin(tau * ph)][Math.max(0, Math.min(5, shape))];
         switch(shape) {
           case 0: return saw;
           case 1: return sq;

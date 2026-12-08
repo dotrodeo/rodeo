@@ -59,9 +59,17 @@ E4 turn  page; held, view  hold 1 s  save  E7 turn  velocity              tap  a
 | bass, lead | ENVELOPE: attack, decay, sustain, release | FILTER: cutoff, resonance, envelope, drive | OSC: shape, detune, octave, glide |
 | chords | the same | the same | OSC: shape, detune, octave, chord |
 
-The synth tracks' page 4 is **ARP** (below); then each track's LFO, FX and MIX.
+Bass and lead have a second oscillator on page 4, **OSC 2**: SHAPE (off, saw,
+square, pulse, triangle, sine), PITCH (±24 semitones from the first), FINE (±50
+cents) and LEVEL (at the top, as loud as the first; the two come down together, so
+the track keeps about its loudness). It plays on top of the OSC page's shape, its
+detuned pair and sub, through the same filter and envelopes; off, the track sounds
+as it did before. The chords have no OSC 2 page. On the board it costs about 1 to 2 %
+of the audio block per track while a note sounds (sine the most).
 
-Each synth track (bass, lead, chords) has an **ARP** page after OSC: MODE (off, up,
+Then **ARP** (below), and each track's LFO, FX and MIX.
+
+Each synth track (bass, lead, chords) has an **ARP** page after OSC (and OSC 2): MODE (off, up,
 down, up-down, down-up, random, order), RATE (1/32, 1/16T, 1/16, 1/8T, 1/8, 1/4T,
 1/4, locked to the tempo and swung with the steps), OCTAVES (1–4) and GATE (5–100 %
 of the rate, then legato). With it on, a step's notes play one at a time at the rate

@@ -475,14 +475,15 @@ int Window()
 const char* kDrumPages[5][5]  = {{"KIT", "KIT", "TUNE", "DECAY", "LEVEL"}, {"FILTER", "CUTOFF", "RES", "DRIVE", "SEND"},
                                  {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"}, {"FX", "TYPE", "TIME", "FEEDBK", "MIX"},
                                  {"MIX", "LEVEL", "PAN", "SEND", "SIZE"}};
-const char* kSynthPages[7][5] = {{"ENVELOPE", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
+const char* kSynthPages[8][5] = {{"ENVELOPE", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
                                  {"FILTER", "CUTOFF", "RES", "ENV", "DRIVE"},
                                  {"OSC", "SHAPE", "DETUNE", "OCTAVE", "GLIDE"},
+                                 {"OSC 2", "SHAPE", "PITCH", "FINE", "LEVEL"}, // bass and lead only
                                  {"ARP", "MODE", "RATE", "OCTAVES", "GATE"},
                                  {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"},
                                  {"FX", "TYPE", "TIME", "FEEDBK", "MIX"},
                                  {"MIX", "LEVEL", "PAN", "SEND", "SIZE"}};
-int Pages(int t) { return t == 0 ? 5 : 7; }
+int Pages(int t) { return t == 0 ? 5 : t == 3 ? 7 : 8; }
 
 // The time signature (firmware/src/seq.h): the bar and the beat, in steps
 const char* kMeterNames[6] = {"4/4", "3/4", "2/4", "6/8", "5/8", "7/8"};
@@ -505,7 +506,10 @@ std::string GateText(int g)
         snprintf(buf, sizeof buf, "%d+%d/8", g / 8, g % 8);
     return buf;
 }
-const char* const* PageNames(int t, int page) { return t == 0 ? kDrumPages[page] : kSynthPages[page]; }
+const char* const* PageNames(int t, int page)
+{
+    return t == 0 ? kDrumPages[page] : kSynthPages[t == 3 && page >= 3 ? page + 1 : page]; // the chords: no OSC 2
+}
 
 // ------------------------------------------------------------------ the world
 
@@ -718,7 +722,7 @@ struct Demo
             model.items[k].name = names[k + 1];
             model.items[k].norm = vals[k];
             model.items[k].text  = std::to_string((int)lroundf(vals[k] * 100));
-            model.items[k].value = (int)lroundf(vals[k] * (k == 2 ? 1000 : model.page_title == "OSC" && k == 0 ? 6 : 4));
+            model.items[k].value = (int)lroundf(vals[k] * (k == 2 ? 1000 : model.page_title == "OSC" && k == 0 ? 6 : model.page_title == "OSC 2" && k == 0 ? 5 : 4));
             if(model.page_title == "ARP") // mode (not off), rate, octaves, gate
             {
                 const int lo[4] = {1, 0, 1, 20}, span[4] = {5, 6, 3, 80};
@@ -1520,10 +1524,15 @@ void DrawGraph(float x, float y, float w, float h, int t)
         }
         else
         {
-            // two cycles of the shape chosen (firmware/src/synth.h's Shape)
+            // two cycles of the shape chosen (firmware/src/synth.h's Shape; on OSC 2,
+            // its Osc2Shape: off, saw, square, pulse, triangle, sine)
             int  shape = model.items[0].value;
+            bool osc2  = title == "OSC 2";
             auto wave  = [&](float ph, float f) {
                 float saw = 1 - 2 * ph, sq = ph < 0.5f ? 1.f : -1.f;
+                if(osc2)
+                    return shape <= 0 ? 0.f : shape >= 5 ? sinf(PI2 * ph) : shape == 1 ? saw : shape == 2 ? sq
+                         : shape == 3 ? (ph < 0.25f ? 1.f : -1.f) : ph < 0.25f ? 4 * ph : ph < 0.75f ? 2 - 4 * ph : 4 * ph - 4;
                 switch(shape)
                 {
                     case 0: return saw;

@@ -191,6 +191,8 @@ void TestStore()
     params::Set(params::Id(seq::kBass, params::kCutoff), 123);
     params::Set(params::Id(seq::kBass, params::kArpMode), seq::kArpUpDown);
     params::Set(params::ArpGateId(seq::kLead), seq::kArpGateLegato);
+    params::Set(params::Id(seq::kLead, params::kOsc2), synth::kOsc2Pulse);
+    params::Set(params::Osc2Id(seq::kLead, params::kOsc2Pitch), -12);
     params::Set(params::kMain, 1);
     static char text[96 * 1024];
     size_t n = store::Format(text, sizeof text, a);
@@ -200,6 +202,8 @@ void TestStore()
     params::Set(params::Id(seq::kBass, params::kCutoff), 900);
     params::Set(params::Id(seq::kBass, params::kArpMode), seq::kArpOff);
     params::Set(params::ArpGateId(seq::kLead), 50);
+    params::Set(params::Id(seq::kLead, params::kOsc2), synth::kOsc2Off);
+    params::Set(params::Osc2Id(seq::kLead, params::kOsc2Pitch), 0);
     b.Init(nullptr);
     store::Parse(text, b);
     bool same = true;
@@ -226,9 +230,22 @@ void TestStore()
     Check(params::Get(params::Id(seq::kBass, params::kArpMode)) == seq::kArpUpDown
               && params::Get(params::ArpGateId(seq::kLead)) == seq::kArpGateLegato,
           "store: the arpeggiators' settings back");
-    Check(!strcmp(params::PageName(seq::kLead, 3), "ARP") && params::PageParam(seq::kLead, 3, 3) == params::ArpGateId(seq::kLead)
+    Check(params::Get(params::Id(seq::kLead, params::kOsc2)) == synth::kOsc2Pulse
+              && params::Get(params::Osc2Id(seq::kLead, params::kOsc2Pitch)) == -12
+              && params::Synth(seq::kLead).osc2 == synth::kOsc2Pulse && params::Synth(seq::kLead).osc2_semi == -12.f,
+          "store: the second oscillator back, and in the lead's sound");
+    Check(!strcmp(params::PageName(seq::kLead, 4), "ARP") && params::PageParam(seq::kLead, 4, 3) == params::ArpGateId(seq::kLead)
+              && !strcmp(params::PageName(seq::kChords, 3), "ARP")
+              && params::PageParam(seq::kChords, 3, 3) == params::ArpGateId(seq::kChords)
               && params::PageParam(seq::kChords, 2, 3) == params::Id(seq::kChords, params::kChord),
-          "params: the ARP page after OSC, its gate the fourth slider");
+          "params: the ARP page after OSC (and OSC 2), its gate the fourth slider");
+    Check(params::Pages(seq::kBass) == 8 && params::Pages(seq::kChords) == 7 && !strcmp(params::PageName(seq::kBass, 3), "OSC 2")
+              && params::PageParam(seq::kBass, 3, 0) == params::Id(seq::kBass, params::kOsc2)
+              && params::PageParam(seq::kBass, 3, 3) == params::Osc2Id(seq::kBass, params::kOsc2Level)
+              && !strcmp(params::PageName(seq::kBass, 7), "MIX") && !strcmp(params::PageName(seq::kChords, 6), "MIX"),
+          "params: bass and lead have an OSC 2 page after OSC, the chords don't");
+    params::Set(params::Id(seq::kLead, params::kOsc2), synth::kOsc2Off);
+    params::Set(params::Osc2Id(seq::kLead, params::kOsc2Pitch), 0);
     params::Set(params::Id(seq::kBass, params::kArpMode), seq::kArpOff);
     params::Set(params::kMain, 0);
     params::Set(params::kMeter, seq::k44);
@@ -261,6 +278,26 @@ int main()
         printf("      %s alone: %.1f dBFS RMS, peak %.2f\n", seq::TrackName(t), r.rms_db, r.peak);
         snprintf(what, sizeof what, "%s: sounds on its own, finite", seq::TrackName(t));
         Check(r.nonfinite == 0 && r.rms_db > -40, what);
+    }
+
+    // The second oscillator: on, the bass sounds different, finite and about as loud
+    {
+        Result off = Render(4.f, seq::kBass);
+        params::Set(params::Id(seq::kBass, params::kOsc2), synth::kOsc2Square);
+        params::Set(params::Osc2Id(seq::kBass, params::kOsc2Pitch), 7);
+        params::Set(params::Osc2Id(seq::kBass, params::kOsc2Fine), 12);
+        params::Set(params::Osc2Id(seq::kBass, params::kOsc2Level), 1000);
+        Check(params::Synth(seq::kBass).osc2_semi > 7.11f && params::Synth(seq::kBass).osc2_semi < 7.13f
+                  && params::Synth(seq::kBass).osc2_level == 1.f,
+              "osc 2: its settings reach the bass's sound, from the drum track's block");
+        Result on = Render(4.f, seq::kBass);
+        printf("      bass, osc 2 off: %.1f dBFS RMS, peak %.2f; on (square, a fifth up, full): %.1f, peak %.2f\n",
+               off.rms_db, off.peak, on.rms_db, on.peak);
+        Check(on.nonfinite == 0 && fabs(on.rms_db - off.rms_db) > 0.05 && fabs(on.rms_db - off.rms_db) < 4,
+              "osc 2: on, the bass changes, finite, within 4 dB");
+        for(int w = params::kOsc2Pitch; w <= params::kOsc2Level; w++)
+            params::Set(params::Osc2Id(seq::kBass, w), params::Find(params::Osc2Id(seq::kBass, w))->def);
+        params::Set(params::Id(seq::kBass, params::kOsc2), synth::kOsc2Off);
     }
 
     // The scope: the selected track's own output, from a rising zero crossing

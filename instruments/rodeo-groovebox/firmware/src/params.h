@@ -41,6 +41,7 @@ enum : uint8_t
     kSend    = 14,
     kFilter  = 15,
     kChord   = 16, // the chord track only
+    kOsc2    = 16, // bass and lead: the second oscillator's shape (synth::Osc2Shape)
     kLfoDest  = 17, // every track's LFO (lfo.h)
     kLfoShape = 18,
     kLfoRate  = 19,
@@ -60,6 +61,27 @@ enum : uint8_t
 inline int ArpGateId(int track)
 {
     return 24 + track;
+}
+
+/** Bass's and lead's second oscillator: its shape is offset kOsc2 of the
+ *  track's block, and its pitch, fine tune and level live in the drum track's
+ *  block too, as the arp gates do: ids 3, 4, 6 for bass, 7, 10, 11 for lead
+ *  (offsets the drum track doesn't use). -1 for another track. */
+enum Osc2Param : uint8_t
+{
+    kOsc2Pitch, // semitones from the first oscillator, -24..24
+    kOsc2Fine,  // cents, -50..50
+    kOsc2Level, // per mille
+};
+inline int Osc2Id(int track, int which)
+{
+    static const int8_t kIds[2][3] = {{3, 4, 6}, {7, 10, 11}};
+    return (track == 1 || track == 2) && which >= 0 && which < 3 ? kIds[track - 1][which] : -1;
+}
+/** Whether track t has the second oscillator (and its OSC 2 page). */
+inline bool HasOsc2(int track)
+{
+    return track == 1 || track == 2;
 }
 
 // The globals
@@ -139,16 +161,17 @@ const LfoSettings& Lfo(int track);
 const insert::Settings& Insert(int track);
 
 // The pages: the four sliders on the screen, and the pots of the first pot bank.
-// A synth track's: ENVELOPE, FILTER, OSC, ARP (mode, rate, octaves, gate), LFO,
-// FX, MIX.
+// A synth track's: ENVELOPE, FILTER, OSC, OSC 2 (bass and lead: shape, pitch,
+// fine, level), ARP (mode, rate, octaves, gate), LFO, FX, MIX.
 // On the Main page (`main` 1) they're the globals' instead of the track's:
 //
 //   PLAY   tempo, swing, meter, master
 //   SETUP  sync, mirror, the send effect, HDMI audio (the send's size is on
 //          each track's MIX page)
 
-/** How many pages track t has (5 or 7: the LFO, the effect and the mix last;
- *  a synth track's ARP page after OSC). */
+/** How many pages track t has (5, 7 or 8: the LFO, the effect and the mix
+ *  last; a synth track's ARP page after OSC, and bass's and lead's OSC 2 page
+ *  between them). */
 int Pages(int track);
 constexpr int kMainPages = 2;
 /** The pages there are now: the Main page's, or the selected track's. */
