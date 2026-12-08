@@ -122,8 +122,9 @@ int ChordNotes(int chord, int root, int* out);
 /** The arpeggiator, on a synth track: a step's notes (up to three, over
  *  `octaves`) played one at a time at `rate` for as long as the step's gate
  *  lasts, instead of together. A tie carries it on into the next step without
- *  starting over. With it on, a bass or lead step holds up to three notes, as
- *  a chord step does; off, those tracks play a step's first note only. */
+ *  starting over. A bass or lead step holds up to three notes in the roll, as
+ *  a chord step does; with the arp off, those tracks play a step's first note
+ *  only. */
 enum ArpMode : uint8_t
 {
     kArpOff,
@@ -182,9 +183,10 @@ class Sequencer
     void           Clear(int track, int pattern);
     void           Copy(int track, int from, int to);
     /** The cell at (step, value) in the piano roll: `value` a note, or on the drum
-     *  track a lane. Adds it if it's not there, removes it if it is; a mono
-     *  track's step has one note, so adding replaces it. Returns 1 added, 0
-     *  removed, -1 not added (a chord step has three notes already). */
+     *  track a lane. Adds it if it's not there, removes it if it is; a synth
+     *  step holds three notes at most (bass and lead play them with the arp on,
+     *  else the first). Returns 1 added, 0 removed, -1 not added (the step has
+     *  three notes already). */
     int Toggle(int track, int pattern, int step, int value);
     /** The velocity of the note in cell (step, value), as Toggle()'s; on a mono
      *  track the step's. Returns false if there's no note there. */
@@ -204,8 +206,10 @@ class Sequencer
     /** Swap step `step` with the one `dir` later (wrapping within the length):
      *  the steps view's nudge. Returns where the step is now. */
     int MoveStep(int track, int pattern, int step, int dir);
-    /** Whether a step on `track` takes several notes when one is added: the
-     *  chord track always, bass and lead while their arpeggiator is on. */
+    /** Whether `track` plays a step's notes together or in turn: the chord
+     *  track always, bass and lead while their arpeggiator is on. Off, those
+     *  play a step's first note: a key recorded replaces it, and a nudge moves
+     *  the step whole. (The roll adds notes to any synth step: Toggle().) */
     bool Poly(int track) const
     {
         return track == kChords || (track > kDrums && track < kTracks && arp[track].mode != kArpOff);

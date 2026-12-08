@@ -262,9 +262,10 @@ void TestToggle()
     S.Toggle(kChords, 0, 2, 67);
     Check(S.Get(kChords, 0).s[2].note == 0, "toggle: the last note out empties the step");
     Check(S.Toggle(seq::kBass, 0, 0, 40) == 1 && S.Toggle(seq::kBass, 0, 0, 43) == 1
-              && S.Get(seq::kBass, 0).s[0].note == 43,
-          "toggle: on a mono track a new note replaces the old");
-    Check(S.Toggle(seq::kBass, 0, 0, 43) == 0 && S.Get(seq::kBass, 0).s[0].note == 0, "toggle: and the same note deletes it");
+              && S.Get(seq::kBass, 0).s[0].note == 40 && S.Get(seq::kBass, 0).s[0].more[0] == 43,
+          "toggle: on bass a new note joins the step's (for the arp)");
+    S.Toggle(seq::kBass, 0, 0, 40);
+    Check(S.Toggle(seq::kBass, 0, 0, 43) == 0 && S.Get(seq::kBass, 0).s[0].note == 0, "toggle: and the same notes delete them");
     Check(S.Toggle(seq::kDrums, 0, 1, 2) == 1 && S.Get(seq::kDrums, 0).s[1].note == 4, "toggle: a drum lane");
     S.Toggle(kChords, 0, 4, 62);
     S.Toggle(kChords, 0, 4, 65);
@@ -688,9 +689,12 @@ void TestArp()
           "arp: lead, with it on, a step takes three notes");
     Check(S.Toggle(seq::kLead, 0, 0, 70) == -1, "arp: lead, and no fourth");
     S.arp[seq::kLead].mode = seq::kArpOff;
-    S.Toggle(seq::kLead, 0, 0, 62);
-    Check(S.Get(seq::kLead, 0).s[0].note == 62 && S.Get(seq::kLead, 0).s[0].more[0] == 0,
-          "arp: lead, with it off, a note replaces the step's");
+    S.Toggle(seq::kLead, 0, 1, 60);
+    Check(S.Toggle(seq::kLead, 0, 1, 64) == 1 && S.Get(seq::kLead, 0).s[1].note == 60 && S.Get(seq::kLead, 0).s[1].more[0] == 64,
+          "arp: lead, with it off, the roll still adds notes for it");
+    S.Toggle(seq::kLead, 0, 1, 60);
+    Check(S.Get(seq::kLead, 0).s[1].note == 64 && S.Get(seq::kLead, 0).s[1].more[0] == 0,
+          "arp: lead, taking the first note out leaves the others");
     S.SetStep(seq::kLead, 0, 0, Chord3(60, 64, 67, 4));
     S.Play();
     Run(S, 0.2);
