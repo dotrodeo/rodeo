@@ -17,6 +17,7 @@ import mido
 
 HEADER = [0x7D, 0x52, 0x44, 0x03]  # mido leaves out F0 and F7
 PATTERN, SET_STEP, OP, KITS, SAVE, LOAD, TRANSPORT = 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26
+SELECT, MUTE = 0x29, 0x2A
 TRACKS = ['drums', 'bass', 'lead', 'chords']
 
 
@@ -177,6 +178,19 @@ def main():
     send(out, 0x02)
     check(one(inp, 0x42)['p'][key] == 123, 'set: bass cutoff')
     send(out, 0x04, u14(pid) + u14(was - params[key]['min']))
+
+    # Select a pattern and mute a track (stopped, the pattern changes at once), then put both back
+    if not state['play']:
+        was_pat, was_mute = state['pat'][1], state['mute']
+        send(out, SELECT, [1, (was_pat + 1) % 8])
+        send(out, MUTE, [1, 0 if was_mute & 2 else 1])
+        time.sleep(0.05)
+        send(out, 0x02)
+        now = one(inp, 0x42)
+        check(now['pat'][1] == (was_pat + 1) % 8, 'select: the bass pattern')
+        check((now['mute'] & 2) != (was_mute & 2), 'mute: the bass')
+        send(out, SELECT, [1, was_pat])
+        send(out, MUTE, [1, 1 if was_mute & 2 else 0])
 
     # Play for two seconds: notes on channels 1-4, and clock at the tempo
     tempo = state['p']['tempo']

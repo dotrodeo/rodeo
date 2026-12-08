@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "Rodeo Groovebox",
+    "slug": "rodeo.rodeooh.groovebox",
+    "version": "0.1.0",
+    "orientation": "default",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#000000",
+    "ios": {
+      "bundleIdentifier": "rodeo.rodeooh.groovebox",
+      "supportsTablet": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "rodeo.rodeooh.groovebox"
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": []
+  }
+}

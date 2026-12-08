@@ -18,7 +18,9 @@ rodeo.set('cutoff', 90);
 ```
 
 A firmware's own commands (`0x20`–`0x3E`) go out with `request(cmd, payload)`;
-their replies land in `snapshot.replies[cmd + 0x40]`. `whenReady()` runs after
+their replies land in `snapshot.replies[cmd + 0x40]`. `listen()` hears every whole
+message as it arrives (MIDI clock, notes, each reply), for a firmware that sends more
+than the snapshot keeps. `whenReady()` runs after
 every hello, which is the moment to ask for a firmware's lists.
 
 `@dotrodeo/rodeo-host/rodeo-demo` is rodeo-demo's part, built that way:
@@ -28,7 +30,7 @@ pattern for another firmware's module.
 
 The package ships TypeScript source (`.ts` imports, erasable syntax only), so
 Node runs it directly and Vite and Metro compile it; there is no build step.
-Used by `tools/rodeo-console` and `instruments/rodeo-demo/editor` through `file:` dependencies.
+Used by `tools/rodeo-console`, `instruments/rodeo-demo/editor` and `instruments/rodeo-groovebox/app` through `file:` dependencies.
 
 ```sh
 npm install
