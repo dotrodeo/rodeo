@@ -274,7 +274,7 @@ const demo = (() => {
 // ------------------------------------------------------------------ the Rodeo, over Web MIDI
 
 const rodeo = (() => {
-  const HEADER = [0xF0, 0x7D, 0x52, 0x44, 0x02];
+  const HEADER = [0xF0, 0x7D, 0x52, 0x44, 0x03]; // the host protocol, version 3
   let lastScope = 0;
   let input = null, output = null, lastStream = 0, rev = [-1, -1, -1, -1], pulses = 0, playing = false, lastPulseAt = 0, pulseGap = 0.02;
 
@@ -386,7 +386,7 @@ const rodeo = (() => {
       model.stepPhase = playing && lastPulseAt ? Math.min(1, ((pulses - 1) % 6 + (now - lastPulseAt) / 1000 / pulseGap) / 6) : 0;
     },
     key(e) {
-      const set = (key, v) => { const p = params[key]; if(p) send(0x04, [p.id, (v - p.min) & 0x7F, ((v - p.min) >> 7) & 0x7F]); };
+      const set = (key, v) => { const p = params[key]; if(p) send(0x04, [p.id & 0x7F, p.id >> 7, (v - p.min) & 0x7F, ((v - p.min) >> 7) & 0x7F]); };
       if(e.code === 'Space') send(0x26, [model.playing ? 0 : 1]);
       else if(e.key >= '1' && e.key <= '4') set('track', +e.key - 1);
       else if(e.code === 'Tab') set('page', (model.page + 1) % pagesOf(model.track).length);

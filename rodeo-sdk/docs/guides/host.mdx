@@ -74,7 +74,7 @@ and MIDI notes play.
 
 Values are whole numbers in the parameter's own units: milliseconds, per mille,
 a choice's index. A parameter's `max - min` is at most 16383, the 14 bits a set
-carries. Ids are the firmware's to choose, 0 to 127, and should stay put from one
+carries. Ids are the firmware's to choose, 0 to 16383 (14 bits too), and should stay put from one
 build to the next.
 
 Optional hooks add to what's said: `Max()` for a range that changes (the sounds
@@ -102,9 +102,10 @@ Every message, both ways, is SysEx under the MIDI spec's non-commercial ID:
 F0 7D 52 44 <version> <command> <payload> F7
 ```
 
-`52 44` is "RD". The version is 2. A reply's command is the request's plus `0x40`,
-and its payload is JSON, ASCII only (`‰` for ‰). A request with another
-version gets one error and is otherwise ignored.
+`52 44` is "RD". The version is 3 (version 2 had 7-bit parameter ids). A reply's
+command is the request's plus `0x40`, and its payload is JSON, ASCII only (`‰` for ‰).
+A request with another version gets one error and is otherwise ignored, but for
+`dfu`, which a firmware takes at any version so that any flash tool can reach it.
 
 `7D` is for development: the MIDI spec reserves it for non-commercial use, never a
 product released to the public. DOT RODEO registers a manufacturer ID of its own
@@ -118,7 +119,7 @@ protocol, is under its maker's ID.
 | `01` hello | none | `41`: the firmware and its parameters |
 | `02` state | none | `42`: every parameter's value |
 | `03` stream | one byte: 1 state, 2 chain, 3 both, 0 stop | `42` and `48` as they change |
-| `04` set | id, then value − min as two 7-bit bytes, low first; repeated | none |
+| `04` set | id, then value − min, each as two 7-bit bytes, low first; repeated | none |
 | `08` chain | none | `48`: the satellites and their controls |
 | `09` dfu | none | `49`, then the bootloader |
 | `20`–`3E` | the firmware's own | the firmware's own, `60`–`7E` |
@@ -129,7 +130,7 @@ Unasked, Rodeo sends `43` (what just changed, in words, while streaming) and
 **Hello** (`41`):
 
 ```json
-{"fw":"host-example","build":"f9c456d","proto":2,"sdk":"0.3.0","chain":1,
+{"fw":"host-example","build":"f9c456d","proto":3,"sdk":"0.3.0","chain":1,
  "params":[{"id":0,"key":"cutoff","min":0,"max":1000,"def":600,"unit":"‰","pot":1},
            {"id":1,"key":"shape","min":0,"max":3,"def":2,"names":["sine","triangle","saw","square"]}]}
 ```

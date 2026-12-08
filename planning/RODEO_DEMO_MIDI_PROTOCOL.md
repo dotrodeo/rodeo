@@ -165,7 +165,7 @@ The app follows the knobs through the state stream, as before.
 ### Framing
 
 ```
-F0 7D 52 44 02 <cmd> <payload…> F7
+F0 7D 52 44 03 <cmd> <payload…> F7
 ```
 
 The SDK's host protocol: the framing, the version, 14-bit numbers above the
@@ -191,7 +191,7 @@ The SDK's, which every firmware on it answers:
 | `0x01` | Hello: the parameter table, each with its default | `0x41` |
 | `0x02` | State, once | `0x42` |
 | `0x03` | Stream: 1 state, 2 chain, 3 both, 0 stop | `0x42`, `0x48` as they change |
-| `0x04` | Set parameters: (id, value LSB, value MSB) × n | none; the change shows in the stream, with `0x43` |
+| `0x04` | Set parameters: (id LSB, id MSB, value LSB, value MSB) × n | none; the change shows in the stream, with `0x43` |
 | `0x08` | The satellite chain | `0x48` |
 | `0x09` | Reboot into the bootloader | `0x49`, then DFU |
 

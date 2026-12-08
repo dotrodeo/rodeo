@@ -76,7 +76,7 @@ struct Bench
     }
 
     // A request, as the computer's USB-MIDI driver packs it
-    void Send(int cmd, std::vector<uint8_t> payload = {}, uint8_t version = 2)
+    void Send(int cmd, std::vector<uint8_t> payload = {}, uint8_t version = rodeo::Host::kProtocol)
     {
         std::vector<uint8_t> m(std::begin(rodeo::Host::kHeader), std::end(rodeo::Host::kHeader));
         m.push_back(version);
@@ -118,7 +118,7 @@ struct Bench
                 const size_t h = sizeof rodeo::Host::kHeader;
                 std::vector<uint8_t> head(std::begin(rodeo::Host::kHeader),
                                           std::end(rodeo::Host::kHeader));
-                head.push_back(2);
+                head.push_back(uint8_t(rodeo::Host::kProtocol));
                 EXPECT_EQ(std::vector<uint8_t>(m.begin(), m.begin() + h + 1), head);
                 for(size_t j = 1; j + 1 < m.size(); j++)
                     EXPECT_LT(m[j], 0x80) << "SysEx data is 7-bit";
@@ -154,7 +154,7 @@ TEST(Host, HelloDescribesTheFirmwareAndEveryParameter)
     ASSERT_EQ(r.size(), 1u);
     EXPECT_EQ(r[0].cmd, Host::kHello | Host::kReply);
     const std::string& j = r[0].json;
-    EXPECT_TRUE(Has(j, "\"fw\":\"test-fw\",\"build\":\"abc123\",\"proto\":2,")) << j;
+    EXPECT_TRUE(Has(j, "\"fw\":\"test-fw\",\"build\":\"abc123\",\"proto\":3,")) << j;
     EXPECT_TRUE(Has(j, "{\"id\":0,\"key\":\"cutoff\",\"min\":0,\"max\":1000,\"def\":600,"
                        "\"unit\":\"\\u2030\",\"pot\":1}"))
         << j;
@@ -167,10 +167,10 @@ TEST(Host, HelloDescribesTheFirmwareAndEveryParameter)
 TEST(Host, SetTakesFourteenBitsAboveTheMinimum)
 {
     Bench b;
-    b.Send(Host::kSet, {0, 700 & 0x7F, 700 >> 7, 5, 1, 0}); // cutoff 700, octave -2 + 1
+    b.Send(Host::kSet, {0, 0, 700 & 0x7F, 700 >> 7, 5, 0, 1, 0}); // cutoff 700, octave -2 + 1
     EXPECT_EQ(b.app.v[0], 700);
     EXPECT_EQ(b.app.v[5], -1);
-    b.Send(Host::kSet, {7, 9, 0}); // sound 9, but the card has 3
+    b.Send(Host::kSet, {7, 0, 9, 0}); // sound 9, but the card has 3
     EXPECT_EQ(b.app.v[7], 2);
     EXPECT_TRUE(b.Take().empty()) << "a set has no reply";
 }
@@ -178,18 +178,18 @@ TEST(Host, SetTakesFourteenBitsAboveTheMinimum)
 TEST(Host, ProblemsAreSaidNotSwallowed)
 {
     Bench b;
-    b.Send(Host::kSet, {99, 1, 0, 0, 5, 0});
+    b.Send(Host::kSet, {99, 1, 1, 0, 0, 0, 5, 0}); // 227: none such
     auto r = b.Take();
     ASSERT_EQ(r.size(), 1u);
     EXPECT_EQ(r[0].cmd, Host::kError);
-    EXPECT_EQ(r[0].json, "{\"error\":\"no parameter 99\"}");
+    EXPECT_EQ(r[0].json, "{\"error\":\"no parameter 227\"}");
     EXPECT_EQ(b.app.v[0], 5) << "the rest of the set still applies";
 
     b.Send(Host::kHello, {}, 1);
     b.Send(Host::kHello, {}, 1);
     r = b.Take();
     ASSERT_EQ(r.size(), 1u) << "a wrong version is said once";
-    EXPECT_TRUE(Has(r[0].json, "protocol 1; this Rodeo speaks 2"));
+    EXPECT_TRUE(Has(r[0].json, "protocol 1; this Rodeo speaks 3"));
 
     b.Send(Host::kChain);
     r = b.Take();
@@ -311,6 +311,10 @@ TEST(Host, DfuWaitsForItsReplyToGo)
     EXPECT_EQ(r[0].cmd, Host::kDfu | Host::kReply);
     EXPECT_TRUE(b.host.DfuRequested());
     EXPECT_FALSE(b.host.DfuRequested()) << "once";
+    b.Send(Host::kDfu, {}, 2); // a flash tool of another version still gets the bootloader
+    r = b.Take();
+    ASSERT_EQ(r.size(), 1u);
+    EXPECT_TRUE(b.host.DfuRequested());
 }
 
 TEST(Host, OnlySysExIsTheHosts)

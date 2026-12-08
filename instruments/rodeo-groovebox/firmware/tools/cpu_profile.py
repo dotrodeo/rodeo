@@ -93,7 +93,7 @@ try:
 except ImportError:
     mido = None
 
-HEADER = [0x7D, 0x52, 0x44, 0x02]
+HEADER = [0x7D, 0x52, 0x44, 0x03]
 PROFILE, TRANSPORT = 0x28, 0x26
 TRACKS = ['drums', 'bass', 'lead', 'chords']
 
@@ -138,7 +138,7 @@ def main():
     def set_(key, v):
         p = params[key]
         v -= p['min']
-        send(out, 0x04, [p['id'], v & 0x7F, (v >> 7) & 0x7F])
+        send(out, 0x04, [p['id'] & 0x7F, p['id'] >> 7, v & 0x7F, (v >> 7) & 0x7F])
 
     def measure(label):
         time.sleep(2.2)  # a second to settle, then the profile's whole second

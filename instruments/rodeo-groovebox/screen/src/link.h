@@ -206,7 +206,7 @@ struct Link
 
     void Send(int cmd, std::initializer_list<int> data = {})
     {
-        std::vector<unsigned char> m = {0xF0, 0x7D, 0x52, 0x44, 0x02, (unsigned char)cmd};
+        std::vector<unsigned char> m = {0xF0, 0x7D, 0x52, 0x44, 0x03, (unsigned char)cmd}; // protocol 3
         for(int d : data)
             m.push_back((unsigned char)(d & 0x7F));
         m.push_back(0xF7);
@@ -234,7 +234,9 @@ struct Link
         if(it == params.end())
             return;
         int x = v - it->second.min;
-        Send(0x04, {it->second.id, x & 0x7F, (x >> 7) & 0x7F});
+        int id = it->second.id;
+        Send(0x04, {(unsigned char)(id & 0x7F), (unsigned char)((id >> 7) & 0x7F), (unsigned char)(x & 0x7F),
+                    (unsigned char)((x >> 7) & 0x7F)});
     }
 
     // ---- what comes in
@@ -242,7 +244,7 @@ struct Link
     void Reply(const unsigned char* d, size_t n)
     {
         // d: from F0 to F7
-        if(n < 7 || d[1] != 0x7D || d[2] != 0x52 || d[3] != 0x44 || d[4] != 0x02)
+        if(n < 7 || d[1] != 0x7D || d[2] != 0x52 || d[3] != 0x44 || d[4] != 0x03)
             return;
         int         cmd = d[5];
         if(getenv("DEBUG"))

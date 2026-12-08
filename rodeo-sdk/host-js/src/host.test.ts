@@ -35,12 +35,13 @@ test('parser: an unfinished SysEx is dropped when a status byte arrives', () => 
 const cutoff = { id: 0, key: 'cutoff', min: 0, max: 1000, def: 600, unit: '‰', pot: 1 };
 const octave = { id: 6, key: 'octave', min: -2, max: 2, def: 0 };
 
-test('protocol: set messages subtract the minimum, 14-bit LSB first, clamped', () => {
+test('protocol: set messages: 14-bit ids, values less the minimum, LSB first, clamped', () => {
   assert.deepEqual(setMessage([[cutoff, 1000], [octave, -1]]), [
-    ...HEADER, 2, Cmd.set, 0, 1000 & 0x7f, 1000 >> 7, 6, 1, 0, 0xf7,
+    ...HEADER, 3, Cmd.set, 0, 0, 1000 & 0x7f, 1000 >> 7, 6, 0, 1, 0, 0xf7,
   ]);
   const p = HEADER.length + 2; // past the header, the version, the command
-  assert.deepEqual(setMessage([[octave, 9]]).slice(p, p + 3), [6, 4, 0]);
+  assert.deepEqual(setMessage([[octave, 9]]).slice(p, p + 4), [6, 0, 4, 0]);
+  assert.deepEqual(setMessage([[{ ...octave, id: 300 }, 0]]).slice(p, p + 4), [300 & 0x7f, 300 >> 7, 2, 0]);
 });
 
 test('protocol: pitch bend spans -2..+2 semitones', () => {
@@ -111,7 +112,7 @@ function rig(demo = false) {
 
 const hello = {
   fw: 'rodeo-demo',
-  proto: 2,
+  proto: 3,
   build: 'test',
   sdk: '0.2.0',
   chain: 1,
@@ -153,7 +154,7 @@ test('client: a drag sends at most every 20 ms per parameter, the latest value',
     timers.advance(4);
   }
   timers.advance(50);
-  const sets = sent.filter((m) => m[5] === Cmd.set).map((m) => m[7] | (m[8] << 7));
+  const sets = sent.filter((m) => m[5] === Cmd.set).map((m) => m[8] | (m[9] << 7)); // past the id's two bytes
   assert.ok(sets.length >= 2 && sets.length <= 4, `sent ${sets.length}`);
   assert.equal(sets[sets.length - 1], 100);
 });

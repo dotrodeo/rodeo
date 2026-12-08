@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks rodeo-groovebox over MIDI against a Rodeo plugged into this computer:
-the SDK's host protocol (version 2), the groovebox's own commands (src/remote.h),
+the SDK's host protocol (version 3), the groovebox's own commands (src/remote.h),
 and the notes and clock its sequencer sends. What the Pi's screen will use.
 
     pip3 install mido python-rtmidi
@@ -15,7 +15,7 @@ import time
 
 import mido
 
-HEADER = [0x7D, 0x52, 0x44, 0x02]  # mido leaves out F0 and F7
+HEADER = [0x7D, 0x52, 0x44, 0x03]  # mido leaves out F0 and F7
 PATTERN, SET_STEP, OP, KITS, SAVE, LOAD, TRANSPORT = 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26
 TRACKS = ['drums', 'bass', 'lead', 'chords']
 
@@ -125,7 +125,7 @@ def main():
     params = {p['key']: p for p in hello['params']}
     print(f"hello: {hello['fw']} protocol {hello['proto']} build {hello['build']}, "
           f"{len(params)} parameters, {hello['tracks']} tracks of {hello['steps']} steps")
-    check(hello['fw'] == 'rodeo-groovebox' and hello['proto'] == 2, 'hello: rodeo-groovebox, protocol 2')
+    check(hello['fw'] == 'rodeo-groovebox' and hello['proto'] == 3, 'hello: rodeo-groovebox, protocol 3')
     check(hello['steps'] == 64, 'hello: patterns of up to 64 steps (four bars)')
     check(all(f'{t}.level' in params for t in TRACKS) and 'tempo' in params, 'hello: every track and the tempo')
 
@@ -172,11 +172,11 @@ def main():
     # A parameter, set and put back
     key = 'bass.cutoff'
     pid, was = params[key]['id'], state['p'][key]
-    send(out, 0x04, [pid] + u14(123 - params[key]['min']))
+    send(out, 0x04, u14(pid) + u14(123 - params[key]['min']))
     time.sleep(0.05)
     send(out, 0x02)
     check(one(inp, 0x42)['p'][key] == 123, 'set: bass cutoff')
-    send(out, 0x04, [pid] + u14(was - params[key]['min']))
+    send(out, 0x04, u14(pid) + u14(was - params[key]['min']))
 
     # Play for two seconds: notes on channels 1-4, and clock at the tempo
     tempo = state['p']['tempo']
