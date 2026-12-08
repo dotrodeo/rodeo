@@ -1,0 +1,115 @@
+// The app's reading of rodeo-groovebox, against a fake Rodeo: the step encoding
+// the firmware's set step (21) decodes, the pages, and the model the stream
+// builds. `npm test`; no phone, no React Native.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { HEADER, RodeoClient } from '@dotrodeo/rodeo-host';
+
+import {
+  Cmd,
+  Groovebox,
+  denorm,
+  emptyStep,
+  norm,
+  pagesOf,
+  parsePattern,
+  setStepPayload,
+  show,
+  toggleLane,
+  toggleNote,
+  trackStep,
+} from './groovebox.ts';
+
+const reply = (cmd: number, body: unknown) => [
+  ...HEADER, 2, cmd, ...[...JSON.stringify(body)].map((c) => c.charCodeAt(0)), 0xf7,
+];
+
+test('set step: a plain step, as the protocol test sends it', () => {
+  const s = { ...emptyStep(), note: 67, vel: 99, gate: 5, flags: 1 };
+  assert.deepEqual(setStepPayload(2, 7, 3, s), [2, 7, 3, 67, 0, 99, 5, 1, 0]);
+});
+
+test('set step: drum lanes past seven bits, lane velocities and gates, a long gate', () => {
+  const s = { ...emptyStep(), note: 255, gate: 300 };
+  s.vels[0] = 127;
+  s.gates[7] = 200;
+  const d = setStepPayload(0, 1, 0, s);
+  // the firmware's reading (remote.cpp): note = d3 | d4 << 7; vels at 8; gate high at 16
+  assert.equal(d[3] | (d[4] << 7), 255);
+  assert.equal(d[8], 127);
+  assert.equal(d[6] | (d[16] << 7), 300);
+  assert.equal(d[17 + 14] | (d[18 + 14] << 7), 200); // lane 7's gate
+  assert.equal(d.length, 17 + 16);
+  assert.ok(d.every((b) => b >= 0 && b < 128));
+});
+
+test('set step: chord notes and their velocities', () => {
+  const s = { ...emptyStep(), note: 60, more: [64, 67] as [number, number], vels: [90, 80, 70, 0, 0, 0, 0, 0] };
+  const d = setStepPayload(3, 0, 5, s);
+  assert.deepEqual(d.slice(8, 13), [64, 67, 90, 80, 70]);
+  assert.equal(d[13], 0); // the gate's high bits, where the firmware reads them
+  assert.equal(d.length, 14 + 6);
+});
+
+test('patterns parse every shape of step', () => {
+  const p = parsePattern({ t: 3, n: 2, rev: 4, len: 8, s: [[60, 100, 4, 0, 64, 67, 90, 0, 0, 0, 0, 0], [0], [62, 90, 8, 1]] });
+  assert.equal(p.s.length, 64);
+  assert.deepEqual(p.s[0].more, [64, 67]);
+  assert.equal(p.s[0].vels[0], 90);
+  assert.equal(p.s[1].note, 0);
+  assert.equal(p.s[2].flags, 1);
+  const d = parsePattern({ t: 0, n: 0, s: [[5, 100, 4, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]] });
+  assert.equal(d.s[0].vels[7], 8);
+  assert.equal(d.s[0].gates[0], 9);
+});
+
+test('touch edits: lanes toggle, a mono note replaces, chords hold three', () => {
+  assert.equal(toggleLane(toggleLane(emptyStep(), 2), 0).note, 5);
+  assert.equal(toggleNote(1, { ...emptyStep(), note: 40 }, 43).note, 43);
+  assert.equal(toggleNote(1, { ...emptyStep(), note: 40 }, 40).note, 0);
+  let c = emptyStep();
+  for (const n of [67, 60, 64]) c = toggleNote(3, c, n);
+  assert.deepEqual([c.note, ...c.more], [60, 64, 67]);
+  c = toggleNote(3, c, 64);
+  assert.deepEqual([c.note, ...c.more], [60, 67, 0]);
+});
+
+test('pages: as the screen lays them out', () => {
+  assert.deepEqual(pagesOf(0).map((p) => p.title), ['KIT', 'FILTER', 'LFO', 'FX', 'MIX']);
+  assert.equal(pagesOf(3)[2].items[3].key, 'chords.chord');
+  assert.equal(pagesOf(1)[6].items[3].key, 'fxtime');
+  assert.deepEqual(pagesOf(-1)[1].items.map((i) => i.label), ['SYNC', 'MIRROR', 'SEND FX', 'HDMI']);
+});
+
+test('values: log times round trip, per mille shows as percent, LFO divisions', () => {
+  const attack = { min: 1, max: 4000 };
+  for (const v of [1, 10, 300, 4000]) assert.equal(denorm('bass.attack', attack, norm('bass.attack', attack, v)), v);
+  assert.equal(show('bass.cutoff', { min: 0, max: 1000, unit: '‰' }, 655, {}, [], ''), '66');
+  assert.equal(show('bass.lforate', { min: 0, max: 1000 }, 500, { tempo: 120 }, [], ''), '1/4');
+  assert.equal(show('bass.pan', { min: -100, max: 100 }, -20, {}, [], ''), 'L20');
+});
+
+test('the model: hello, state, patterns asked for and read, clock moves the playhead', () => {
+  const sent: number[][] = [];
+  const client = new RodeoClient();
+  const gb = new Groovebox(client, () => 0);
+  client.attach({ send: (b) => (sent.push(b), true), now: () => 0 });
+  client.receive(reply(0x41, { fw: 'rodeo-groovebox', proto: 2, params: [{ id: 0, key: 'tempo', min: 40, max: 240, def: 120 }] }));
+  assert.ok(sent.some((m) => m[5] === Cmd.kits));
+  client.receive(reply(0x42, { p: { tempo: 128, track: 2, page: 1 }, play: 1, pat: [0, 1, 2, 3], rev: [1, 1, 1, 1], from: [0, 0, 0, 0], mute: 4 }));
+  assert.equal(gb.model.track, 2);
+  assert.equal(gb.model.mute, 4);
+  const asked = sent.filter((m) => m[5] === Cmd.pattern).map((m) => [m[6], m[7]]);
+  assert.deepEqual(asked, [[0, 0], [1, 1], [2, 2], [3, 3]]);
+  client.receive(reply(0x60, { t: 1, n: 1, rev: 1, len: 4, s: [[36, 100, 4, 0]] }));
+  assert.equal(gb.model.patterns[1]?.s[0].note, 36);
+  client.receive([0xfa, ...Array(6 * 5 + 1).fill(0xf8)]); // Start, then five steps and a pulse
+  assert.equal(gb.model.step, 5);
+  assert.equal(trackStep(gb.model, 1), 1); // 5 % 4
+  // an unchanged revision asks for nothing more
+  sent.length = 0;
+  client.receive(reply(0x42, { p: { tempo: 128 }, play: 1, pat: [0, 1, 2, 3], rev: [1, 1, 1, 1], from: [0, 0, 0, 0] }));
+  assert.deepEqual(sent.filter((m) => m[5] === Cmd.pattern).map((m) => m[6]), [0, 2, 3]); // the three not yet read
+  client.dispose();
+});

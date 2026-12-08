@@ -33,6 +33,8 @@ enum Cmd : uint8_t
     kTransport = 0x26,
     kScope     = 0x27,
     kProfile   = 0x28,
+    kSelect    = 0x29,
+    kMute      = 0x2A,
 };
 
 void (*say)(const char*) = nullptr;
@@ -255,6 +257,18 @@ struct App : rodeo::HostApp
                 h.End();
                 return true;
             }
+            case kSelect: // as the panel's pattern encoder: at the next bar while playing
+                if(len < 2 || !Valid(d[0], d[1]))
+                    h.Error("select: track and pattern");
+                else
+                    sq->Select(d[0], d[1]);
+                return true;
+            case kMute:
+                if(len < 2 || !Valid(d[0], 0))
+                    h.Error("mute: track and 0 or 1");
+                else
+                    sq->SetMute(d[0], d[1] != 0);
+                return true;
             case kTransport:
                 if(len < 1)
                     return true;

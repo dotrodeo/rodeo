@@ -82,6 +82,7 @@ python3 instruments/rodeo-demo/firmware/tools/midi_protocol_test.py   # against 
 cd tools/rodeo-console && npx tsc --noEmit -p . && node --test test.ts
 cd instruments/rodeo-demo/editor && npx tsc --noEmit -p . && node --test test.ts src/*.test.ts
 cd rodeo-sdk/host-js && node --test src/*.test.ts   # the host protocol client
+cd instruments/rodeo-groovebox/app && npm test && npx tsc --noEmit   # the groovebox phone app
 
 npm --prefix web run check                   # types, claims, assets
 ```

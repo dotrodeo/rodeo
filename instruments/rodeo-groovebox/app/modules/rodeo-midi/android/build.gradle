@@ -1,0 +1,15 @@
+// The module's Android side: android.media.midi, which takes a class-compliant
+// USB MIDI device in host mode with no driver
+apply plugin: 'com.android.library'
+apply plugin: 'expo-module-gradle-plugin'
+
+group = 'rodeo.midi'
+version = '0.1.0'
+
+android {
+  namespace "rodeo.midi"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+}

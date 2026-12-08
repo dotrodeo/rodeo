@@ -230,3 +230,13 @@ test('client: the chain streams when asked, and dfu is one message', () => {
   client.dfu();
   assert.equal(cmds().at(-1), Cmd.dfu);
 });
+
+test('client: listen() hears every whole message, clock and notes included', () => {
+  const { client } = rig();
+  const got: number[][] = [];
+  const stop = client.listen((m) => got.push(m));
+  client.receive([0xfa, 0x90, 36, 100, 0xf8]);
+  stop();
+  client.receive([0xfc]);
+  assert.deepEqual(got, [[0xfa], [0x90, 36, 100], [0xf8]]);
+});

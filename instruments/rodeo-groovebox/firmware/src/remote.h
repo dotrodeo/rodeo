@@ -28,6 +28,10 @@
 //                  callback's time went over the last second (sound.h): {"mhz":480,
 //                  "avg":612,"peak":803,"s":{"drums":95,...}}, thousandths of a block
 //                  (tools/cpu_profile.py)
+//   29 select      track, pattern: that pattern plays, at the next bar while
+//                  playing, as the panel's pattern encoder (no reply: the state's
+//                  pat and next)
+//   2A mute        track, 1 mute or 0 play                (no reply: the state's mute)
 //
 // A pattern is {"t":1,"n":0,"rev":3,"len":16,"s":[[36,100,4,0],[0],...]}: each step
 // note, velocity, gate (eighths of a step, to four bars: seq.h), flags (1 accent,
