@@ -53,13 +53,18 @@ E4 turn  page; held, view  hold 1 s  save  E7 turn  velocity              tap  a
                                          E8 turn  gate                  tap  tie
 ```
 
-| Track | Page 1 | Page 2 | Page 3 |
-|---|---|---|---|
-| drums | KIT: kit, tune, decay, level | FILTER: cutoff, resonance, drive, send | LFO |
-| bass, lead | ENVELOPE: attack, decay, sustain, release | FILTER: cutoff, resonance, envelope, drive | OSC: shape, detune, octave, glide |
-| chords | the same | the same | OSC: shape, detune, octave, chord |
+| Track | Page 1 | Page 2 | Page 3 | Page 4 |
+|---|---|---|---|---|
+| drums | KIT: kit, tune, decay, level | FILTER: cutoff, resonance, envelope, drive | FILTER ENV | LFO |
+| bass, lead | ENVELOPE: attack, decay, sustain, release | FILTER: cutoff, resonance, envelope, drive | FILTER ENV | OSC: shape, detune, octave, glide |
+| chords | the same | the same | FILTER ENV | OSC: shape, detune, octave, chord |
 
-Bass and lead have a second oscillator on page 4, **OSC 2**: SHAPE (off, saw,
+Every track's **FILTER ENV** page is the filter's own envelope: ATTACK, DECAY,
+SUSTAIN and RELEASE; FILTER's ENV sets how far it opens the filter (up to 5
+octaves). Its defaults are how the filter moved before it had a page (the amp's
+attack and release, a 400 ms decay to a quarter). The drums' sends are on MIX.
+
+Bass and lead have a second oscillator on page 5, **OSC 2**: SHAPE (off, saw,
 square, pulse, triangle, sine), PITCH (±24 semitones from the first), FINE (±50
 cents) and LEVEL (at the top, as loud as the first; the two come down together, so
 the track keeps about its loudness). It plays on top of the OSC page's shape, its
@@ -98,6 +103,12 @@ CPU, measured on the Rodeo with one type on all four tracks while the starter
 patterns play (2026-12-05): none about 64 %, delay 80 %, chorus 85 %, phaser 76 %. If
 the average passes 95 % the effects are skipped until it's under 80 % again, so the
 Rodeo stays reachable.
+
+- **Four bars:** the steps view and the roll show four bars of the time signature
+  at once (64 steps in 4/4, 48 in 3/4 and 6/8, 56 in 7/8), numbered, the beats and
+  bars spaced apart. A new pattern is four bars long; changing the time signature
+  takes the patterns a bar or four bars long with it. A pattern longer than four bars
+  (64 steps in 3/4) shows four at a time, those the cursor or the playhead is in.
 
 - **The piano roll:** hold E4 and turn to switch the screen between the steps and a
   piano roll of the selected track: pitch up the side, each note as long as its gate,

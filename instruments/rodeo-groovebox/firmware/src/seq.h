@@ -21,7 +21,8 @@ namespace seq
 {
 constexpr int kTracks   = 4;
 constexpr int kSteps    = 64; // a pattern's most: four bars of sixteenths
-constexpr int kBarSteps = 16; // a 4/4 bar, a new pattern's length
+constexpr int kBarSteps = 16; // a 4/4 bar
+constexpr int kNewBars  = 4;  // a new pattern's length, in bars of the time signature (main.cpp's Meter())
 constexpr int kPatterns = 8;
 constexpr int kLanes    = 8;  // the drum track's: kit notes 36..43
 constexpr int kPulsesPerStep = 6;
@@ -97,7 +98,7 @@ int StepNotes(int track, const Step& s, int* out);
 
 struct Pattern
 {
-    uint8_t len = kBarSteps; // 1..kSteps
+    uint8_t len = kNewBars * kBarSteps; // 1..kSteps; four bars of 4/4 (Meter() fits other time signatures)
     Step    s[kSteps];
 };
 

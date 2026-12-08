@@ -59,7 +59,7 @@
 
 namespace
 {
-constexpr int   W = 1280, H = 720, STEPS = 16; // steps shown: a bar
+constexpr int   W = 1280, H = 720, STEPS = 16; // the demo's pattern: a bar
 constexpr int   MAXSTEPS = 64;                 // a pattern's most: four bars
 constexpr float PI2 = 6.283185307f;
 
@@ -462,14 +462,21 @@ int Here(int t)
     return ((k % len) + len) % len;
 }
 
-// The first of the 16 steps showing: the bar the cursor is in (or, with no
-// cursor, the one playing on the selected track)
+int MeterBar();
+int MeterBeat();
+constexpr int VIEW_BARS = 4;
+// The steps showing: four bars of the time signature (64 in 4/4, 48 in 3/4)
+int View() { return VIEW_BARS * MeterBar(); }
+
+// The first of the steps showing: the four bars the cursor is in (or, with no
+// cursor, the ones playing on the selected track). Only a pattern longer than
+// four bars (64 steps in 3/4) has more than one view.
 int Window()
 {
     int t = model.track, len = model.steps[t].len;
     int at = model.live && model.cursor >= 0 ? model.cursor : std::max(0, Here(t));
     at     = std::min(at, std::max(0, len - 1));
-    return at / STEPS * STEPS;
+    return at / View() * View();
 }
 
 const char* kDrumPages[6][5]  = {{"KIT", "KIT", "TUNE", "DECAY", "LEVEL"}, {"FILTER", "CUTOFF", "RES", "ENV", "DRIVE"},
@@ -969,9 +976,29 @@ void DrawTop()
 
 // ------------------------------------------------------------------ the sequencer
 
-const float SEQ_X = 40, SEQ_Y = 488, ROW_H = 50, STEP_X = 160, STEP_W = 36, GAP = 7;
-// The steps grouped by the meter's beat, a little apart
-float StepX(int i) { int b = MeterBeat(); return STEP_X + i * (STEP_W + GAP) + (i / b) * 10.f * b / 4; }
+const float SEQ_X = 40, SEQ_Y = 488, ROW_H = 50, STEP_X = 160, STEP_END = 872; // the page's sliders from 890
+const float BEAT_GAP = 2, BAR_GAP = 10;
+// Four bars across, whatever the time signature: a step's pitch, its width and
+// the gap after it. The steps are grouped by the beat, and further by the bar.
+float StepPitch()
+{
+    int view = View(), beats = view / std::max(1, MeterBeat());
+    return (STEP_END - STEP_X - (beats - VIEW_BARS) * BEAT_GAP - (VIEW_BARS - 1) * BAR_GAP) / view;
+}
+float StepW() { return StepPitch() * 0.78f; }
+float Gap() { return StepPitch() - StepW(); }
+float StepX(int i)
+{
+    int beat = std::max(1, MeterBeat()), bar = std::max(1, MeterBar());
+    return STEP_X + i * StepPitch() + (i / beat - i / bar) * BEAT_GAP + (i / bar) * BAR_GAP;
+}
+// "BARS 5-8 / 6", over a pattern longer than the four bars showing
+std::string ViewLabel(int w0, int len)
+{
+    int bar = std::max(1, MeterBar()), first = w0 / bar + 1, last = std::min(w0 + View(), len);
+    return "BARS " + std::to_string(first) + "-" + std::to_string((last + bar - 1) / bar) + " / "
+           + std::to_string((len + bar - 1) / bar);
+}
 
 void DrawRoll(float dt);
 
@@ -983,6 +1010,9 @@ void DrawSequencer(float dt)
     if(model.view == 1)
         return DrawRoll(dt);
     int w0 = Window();
+    for(int b = 0; b < VIEW_BARS; b++) // the bars' numbers over their first steps
+        Text(std::to_string(w0 / std::max(1, MeterBar()) + b + 1).c_str(), StepX(b * MeterBar()), SEQ_Y - 4, 9,
+             DIM, 0, 1);
     for(int t = 0; t < 4; t++)
     {
         float y = SEQ_Y + t * ROW_H;
@@ -993,38 +1023,38 @@ void DrawSequencer(float dt)
             Fill(SEQ_X, y + 34, 22, 2, Col(t));
         Fill(SEQ_X + 100, y + 18, 3, 12 * fminf(1, energy[t]) + 1, Tint(t, 0.8f));
         int here = Here(t) - w0;
-        if(p.len > STEPS) // which of its bars is showing
-            Text(("BAR " + std::to_string(w0 / STEPS + 1) + "/" + std::to_string((p.len + STEPS - 1) / STEPS)).c_str(),
-                 SEQ_X, y + 46, 9, w0 < p.len ? DIM : FAINT, 0, 1);
-        for(int i = 0; i < STEPS; i++)
+        if(p.len > View()) // which of its bars are showing
+            Text(ViewLabel(w0, p.len).c_str(), SEQ_X, y + 46, 9, w0 < p.len ? DIM : FAINT, 0, 1);
+        int shown = std::min(View(), MAXSTEPS - w0);
+        for(int i = 0; i < shown; i++)
         {
             const Step& st = p.s[w0 + i];
             bool  on = st.note > 0 && w0 + i < p.len;
-            float f = flash[t][w0 + i], size = STEP_W - 6 + 6 * f;
-            float cx = StepX(i) + STEP_W / 2, cy = y + 22;
-            float bx = cx - size / 2, by = cy - size / 2 + 4, bw = size, bh = size - 8;
+            float f = flash[t][w0 + i], bw = StepW() * (0.85f + 0.15f * f), bh = 26 + 4 * f;
+            float cx = StepX(i) + StepW() / 2, cy = y + 22;
+            float bx = cx - bw / 2, by = cy - bh / 2 + 4;
             float a = muted ? 0.35f : 1.f;
             if(w0 + i >= p.len)
                 RectLines(bx, by, bw, bh, Tint(t, 0.06f), 1);
             else if(on)
             {
                 RectLines(bx, by, bw, bh, Tint(t, a), 2);
-                float vh = (bh - 8) * (0.3f + 0.7f * st.vel / 127.f);
-                Fill(bx + 4, by + bh - 4 - vh, bw - 8, vh, Tint(t, a));
+                float in = std::max(1.5f, bw * 0.18f), vh = (bh - 2 * in) * (0.3f + 0.7f * st.vel / 127.f);
+                Fill(bx + in, by + bh - in - vh, bw - 2 * in, vh, Tint(t, a));
                 if(f > 0.05f)
                     Fill(bx, by, bw, bh, Tint(t, f * a));
                 if(st.flags & 1)
                     Fill(bx + bw / 2 - 2, by - 6, 4, 3, INK); // accent
                 if((st.flags & 2) && t != 0)
-                    Fill(bx + bw, by + bh / 2 - 1, GAP + 4, 2, Tint(t, a)); // tie
+                    Fill(bx + bw, by + bh / 2 - 1, Gap() + 4, 2, Tint(t, a)); // tie
                 if(t == 0 && sel && model.live && (st.note & (1 << model.lane)))
                     Disc(cx, by + bh + 6, 2.5f, INK); // the cursor's drum lane
             }
             else
                 RectLines(bx, by, bw, bh, model.playing && i == here ? Tint(t, 0.6f) : Tint(t, 0.18f), 1.5f);
         }
-        if(model.playing && here >= 0 && here < STEPS)
-            Fill(StepX(here) + 4, y + 42, STEP_W - 8, 2, Tint(t, 0.9f));
+        if(model.playing && here >= 0 && here < View())
+            Fill(StepX(here), y + 42, StepW(), 2, Tint(t, 0.9f));
         if(muted)
             Fill(SEQ_X, y + 22, 72, 1.5f, DIM);
     }
@@ -1032,7 +1062,7 @@ void DrawSequencer(float dt)
     if(model.live && model.cursor >= 0)
     {
         float y = SEQ_Y + model.track * ROW_H;
-        RectLines(StepX(model.cursor - w0) - 3, y + 2, STEP_W + 6, 38, INK, 1.5f);
+        RectLines(StepX(model.cursor - w0) - 2, y + 2, StepW() + 4, 38, INK, 1.5f);
         if(model.track == 0)
             Text(("LANE " + std::to_string(model.lane + 1)).c_str(), SEQ_X + 100, y + 46, 10, DIM, 2, 1);
     }
@@ -1100,20 +1130,21 @@ int NotesOf(int t, const Step& st, int* out)
 
 void DrawRoll(float dt)
 {
-    const float STRIP = 14, STEP_PITCH = STEP_W + GAP;
+    const float STRIP = 14, STEP_PITCH = StepPitch(), STEP_W = StepW(), GAP = Gap();
+    const int   VIEW = View();
     const float ROLL_Y = WORLD.y + WORLD.height * squash + 26, ROLL_H = H - 16 - 3 * STRIP - 10 - ROLL_Y;
     int         t = model.track;
     const Pattern& p = model.steps[t];
     Color col = Col(t);
-    float x0 = StepX(0), x1 = StepX(15) + STEP_W, top = ROLL_Y, bot = ROLL_Y + ROLL_H;
-    int   w0 = Window(), here = Here(t) - w0; // the bar showing, and the playhead in it
+    float x0 = StepX(0), x1 = StepX(VIEW - 1) + STEP_W, top = ROLL_Y, bot = ROLL_Y + ROLL_H;
+    int   w0 = Window(), here = Here(t) - w0; // the bars showing, and the playhead in them
     int   buf[8];
 
     int lo = 0, hi = 7;
     if(t != 0)
     {
         lo = 127, hi = 0;
-        for(int i = w0; i < std::min(p.len, w0 + STEPS); i++) // the bar showing's
+        for(int i = w0; i < std::min(p.len, w0 + VIEW); i++) // the bars showing's
         {
             int n = NotesOf(t, p.s[i], buf);
             for(int k = 0; k < n; k++)
@@ -1158,15 +1189,18 @@ void DrawRoll(float dt)
                  (t == 0 && n == model.lane && model.live) ? INK : c ? DIM : FAINT, 2, 1);
         }
     }
-    for(int i = 0; i <= 16; i += MeterBeat()) // the beats, and brighter the bar
-        Fill(i < 16 ? StepX(i) - 5 : x1 + 4, top, 1, ROLL_H, i % MeterBar() == 0 && i < 16 ? DIM : FAINT);
-    if(MeterBar() < 16)
-        Fill(StepX(MeterBar()) - 5, top, 1, ROLL_H, DIM);
-    if(p.len - w0 < 16)
+    for(int i = 0; i <= VIEW; i += std::max(1, MeterBeat())) // the beats, and brighter the bars, numbered
+    {
+        bool  bar = i % MeterBar() == 0;
+        float x   = i < VIEW ? StepX(i) - (bar ? BAR_GAP : BEAT_GAP) / 2 - GAP / 2 : x1 + 4;
+        Fill(x, top, 1, ROLL_H, bar ? DIM : FAINT);
+        if(bar && i < VIEW)
+            Text(std::to_string((w0 + i) / MeterBar() + 1).c_str(), StepX(i), top - 4, 9, DIM, 0, 1);
+    }
+    if(p.len - w0 < VIEW)
         Fill(StepX(p.len - w0) - 4, top, x1 - StepX(p.len - w0) + 8, ROLL_H, Color{0, 0, 0, 176});
-    if(p.len > STEPS)
-        Text(("BAR " + std::to_string(w0 / STEPS + 1) + "/" + std::to_string((p.len + STEPS - 1) / STEPS)).c_str(),
-             SEQ_X, top + 58, 10, DIM, 0, 2);
+    if(p.len > VIEW)
+        Text(ViewLabel(w0, p.len).c_str(), SEQ_X, top + 58, 10, DIM, 0, 2);
 
     float cur_x = 0, cur_y = 0;
     bool  cursor = model.live && model.cursor >= 0;
@@ -1176,12 +1210,12 @@ void DrawRoll(float dt)
         Fill(x0, cur_y, x1 - x0, rh, Color{255, 255, 255, 13});
         Fill(cur_x - 3, top, STEP_W + 6, ROLL_H, Color{255, 255, 255, 13});
     }
-    if(model.playing && here >= 0 && here < STEPS)
+    if(model.playing && here >= 0 && here < VIEW)
         Fill(StepX(here) + STEP_W / 2 - 1, top, 2, ROLL_H, Tint(t, 0.35f));
 
     // Every note sounding in the bar showing: those starting in it, and those
     // from earlier bars still held into it
-    for(int i = 0; i < std::min(p.len, w0 + STEPS); i++)
+    for(int i = 0; i < std::min(p.len, w0 + VIEW); i++)
     {
         const Step& st = p.s[i];
         float f = flash[t][i];
@@ -1238,7 +1272,7 @@ void DrawRoll(float dt)
         bool muted = model.mute & (1 << o);
         int  h2 = Here(o) - w0;
         Text(kTrackName[o], SEQ_X, y + 10, 10, muted ? FAINT : DIM, 0, 2);
-        for(int i = 0; i < 16; i++)
+        for(int i = 0; i < VIEW && w0 + i < MAXSTEPS; i++)
         {
             int  j  = w0 + i;
             bool on = j < q.len && q.s[j].note > 0;

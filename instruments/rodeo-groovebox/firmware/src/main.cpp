@@ -157,21 +157,38 @@ void Save()
 }
 
 // The time signature: the sequencer's bar. Changed by hand, the patterns a bar
-// long change with it; loaded from the card, they're as they were saved.
+// or four bars long change with it; loaded from the card, they're as they were
+// saved, but for empty ones, which are four bars of it.
 void Meter()
 {
     static int      meter = -1;
     static uint32_t loads = 0;
     int             m     = params::Get(params::kMeter);
+    int             to    = seq::MeterBar(m);
     if(store::Loads() != loads || meter < 0)
-        loads = store::Loads();
-    else if(m != meter)
     {
-        int from = seq::MeterBar(meter), to = seq::MeterBar(m);
+        loads = store::Loads();
         for(int t = 0; t < seq::kTracks; t++)
             for(int k = 0; k < seq::kPatterns; k++)
-                if(sequencer.Get(t, k).len == from)
-                    sequencer.SetLength(t, k, to);
+            {
+                const seq::Pattern& p     = sequencer.Get(t, k);
+                bool                empty = true;
+                for(int i = 0; i < p.len && empty; i++)
+                    empty = p.s[i].note == 0;
+                if(empty && p.len == seq::kNewBars * seq::kBarSteps)
+                    sequencer.SetLength(t, k, seq::kNewBars * to);
+            }
+    }
+    else if(m != meter)
+    {
+        int from = seq::MeterBar(meter);
+        for(int t = 0; t < seq::kTracks; t++)
+            for(int k = 0; k < seq::kPatterns; k++)
+            {
+                int len = sequencer.Get(t, k).len;
+                if(len == from || len == seq::kNewBars * from)
+                    sequencer.SetLength(t, k, len / from * to);
+            }
     }
     meter         = m;
     sequencer.bar = seq::MeterBar(m);

@@ -104,9 +104,13 @@ bool Balanced()
     return true;
 }
 
+// A fresh sequencer, its patterns a bar long (new ones are four: TestNewLength)
 void Fresh(seq::Sequencer& s)
 {
     s.Init(&out);
+    for(int t = 0; t < seq::kTracks; t++)
+        for(int k = 0; k < seq::kPatterns; k++)
+            s.SetLength(t, k, seq::kBarSteps);
     evs.clear();
     now = 0.0;
 }
@@ -291,6 +295,13 @@ void TestAccent()
     Run(S, 0.1);
     auto ons = Of(Ev::On, seq::kLead);
     Check(ons.size() == 1 && ons[0].vel == 117, "accent: velocity up by 27");
+}
+
+void TestNewLength()
+{
+    S.Init(&out);
+    Check(S.Get(seq::kBass, 3).len == 4 * seq::kBarSteps && seq::kNewBars * seq::MeterBar(seq::k78) <= seq::kSteps,
+          "length: a new pattern is four bars, and four bars of any time signature fit");
 }
 
 void TestRecord()
@@ -755,6 +766,7 @@ int main()
     TestMuteDrumsChords();
     TestAccent();
     TestToggle();
+    TestNewLength();
     TestRecord();
     TestExternal();
     TestLfo();
