@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { HEADER, RodeoClient } from '@dotrodeo/rodeo-host';
+import { HEADER, RodeoClient, VERSION } from '@dotrodeo/rodeo-host';
 
 import {
   Cmd,
@@ -22,7 +22,7 @@ import {
 } from './groovebox.ts';
 
 const reply = (cmd: number, body: unknown) => [
-  ...HEADER, 2, cmd, ...[...JSON.stringify(body)].map((c) => c.charCodeAt(0)), 0xf7,
+  ...HEADER, VERSION, cmd, ...[...JSON.stringify(body)].map((c) => c.charCodeAt(0)), 0xf7,
 ];
 
 test('set step: a plain step, as the protocol test sends it', () => {
@@ -76,9 +76,15 @@ test('touch edits: lanes toggle, a mono note replaces, chords hold three', () =>
 });
 
 test('pages: as the screen lays them out', () => {
-  assert.deepEqual(pagesOf(0).map((p) => p.title), ['KIT', 'FILTER', 'LFO', 'FX', 'MIX']);
-  assert.equal(pagesOf(3)[2].items[3].key, 'chords.chord');
-  assert.equal(pagesOf(1)[6].items[3].key, 'fxtime');
+  assert.deepEqual(pagesOf(0).map((p) => p.title), ['KIT', 'FILTER', 'FILTER ENV', 'LFO', 'FX', 'MIX']);
+  assert.equal(pagesOf(1).length, 9);
+  assert.equal(pagesOf(1)[4].title, 'OSC 2');
+  assert.deepEqual(pagesOf(1)[4].items.map((i) => i.label), ['SHAPE', 'PITCH', 'FINE', 'LEVEL']);
+  assert.deepEqual(pagesOf(2)[2].items.map((i) => i.label), ['ATTACK', 'DECAY', 'SUSTAIN', 'RELEASE']);
+  // the chords have no OSC 2: their pages after OSC shift down one, as the firmware's page numbers do
+  assert.deepEqual(pagesOf(3).map((p) => p.title), ['ENVELOPE', 'FILTER', 'FILTER ENV', 'OSC', 'ARP', 'LFO', 'FX', 'MIX']);
+  assert.equal(pagesOf(3)[3].items[3].key, 'chords.chord');
+  assert.equal(pagesOf(1)[8].items[3].key, 'fxtime');
   assert.deepEqual(pagesOf(-1)[1].items.map((i) => i.label), ['SYNC', 'MIRROR', 'SEND FX', 'HDMI']);
 });
 
@@ -88,6 +94,9 @@ test('values: log times round trip, per mille shows as percent, LFO divisions', 
   assert.equal(show('bass.cutoff', { min: 0, max: 1000, unit: '‰' }, 655, {}, [], ''), '66');
   assert.equal(show('bass.lforate', { min: 0, max: 1000 }, 500, { tempo: 120 }, [], ''), '1/4');
   assert.equal(show('bass.pan', { min: -100, max: 100 }, -20, {}, [], ''), 'L20');
+  assert.equal(show('bass.osc2pitch', { min: -24, max: 24 }, 7, {}, [], ''), '+7 ST');
+  const fd = { min: 1, max: 4000 };
+  assert.equal(denorm('lead.fdecay', fd, norm('lead.fdecay', fd, 250)), 250);
 });
 
 test('the model: hello, state, patterns asked for and read, clock moves the playhead', () => {
@@ -95,7 +104,7 @@ test('the model: hello, state, patterns asked for and read, clock moves the play
   const client = new RodeoClient();
   const gb = new Groovebox(client, () => 0);
   client.attach({ send: (b) => (sent.push(b), true), now: () => 0 });
-  client.receive(reply(0x41, { fw: 'rodeo-groovebox', proto: 2, params: [{ id: 0, key: 'tempo', min: 40, max: 240, def: 120 }] }));
+  client.receive(reply(0x41, { fw: 'rodeo-groovebox', proto: 3, params: [{ id: 0, key: 'tempo', min: 40, max: 240, def: 120 }] }));
   assert.ok(sent.some((m) => m[5] === Cmd.kits));
   client.receive(reply(0x42, { p: { tempo: 128, track: 2, page: 1 }, play: 1, pat: [0, 1, 2, 3], rev: [1, 1, 1, 1], from: [0, 0, 0, 0], mute: 4 }));
   assert.equal(gb.model.track, 2);

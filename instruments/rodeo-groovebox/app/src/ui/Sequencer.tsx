@@ -1,5 +1,6 @@
 // The pattern under your fingers: the drum track's lanes, or another track's
-// steps or piano roll, a bar (16 steps) at a time. Tap a cell to put a hit or a
+// steps or piano roll, in bars of the time signature: as many as fit across (up
+// to four, as the Pi screen shows), grouped by the beat. Tap a cell to put a hit or a
 // note in or take it out; hold one to accent it. Edits go to the Rodeo as set
 // step (21) and show at once.
 import { useEffect, useState } from 'react';
@@ -10,6 +11,8 @@ import {
   type Groovebox,
   LANES,
   type Model,
+  meterBar,
+  meterBeat,
   type Step,
   stepNotes,
   toggleLane,
@@ -18,7 +21,8 @@ import {
 } from '../groovebox';
 import { DIM, FAINT, INK, MONO, noteName, tint, trackColor } from './theme';
 
-const BAR = 16;
+const MIN_CELL = 20; // points: a step narrower than this isn't a target
+const MAX_BARS = 4;
 const ROWS = 13; // the roll: an octave and a note
 
 type Props = { m: Model; gb: Groovebox; width: number; height: number };
@@ -27,12 +31,17 @@ export function Sequencer({ m, gb, width, height }: Props) {
   const t = m.track;
   const p = m.patterns[t];
   const color = trackColor(t);
-  const bars = p ? Math.ceil(p.len / BAR) : 1;
+  const side = 44;
+  const barSteps = meterBar(m.values.meter ?? 0), beat = meterBeat(m.values.meter ?? 0);
+  const patternBars = p ? Math.ceil(p.len / barSteps) : 1; // a short pattern isn't squeezed into four bars' room
+  const viewBars = Math.max(1, Math.min(MAX_BARS, patternBars, Math.floor((width - side) / (barSteps * MIN_CELL))));
+  const VIEW = viewBars * barSteps;
+  const views = p ? Math.ceil(p.len / VIEW) : 1;
   const playing = trackStep(m, t);
   const [bar, setBar] = useState(0);
   const [follow, setFollow] = useState(true);
   const [low, setLow] = useState(48); // the roll's lowest note
-  const shownBar = follow && playing >= 0 ? Math.floor(playing / BAR) : Math.min(bar, bars - 1);
+  const shownBar = follow && playing >= 0 ? Math.floor(playing / VIEW) : Math.min(bar, views - 1);
 
   // the roll starts on the pattern's notes
   useEffect(() => {
@@ -51,11 +60,12 @@ export function Sequencer({ m, gb, width, height }: Props) {
 
   const edit = (i: number, f: (s: Step) => Step) => gb.setStep(t, i, f(p.s[i]));
   const accent = (i: number) => edit(i, (s) => (s.note ? { ...s, flags: s.flags ^ Flag.accent } : s));
-  const cols = Array.from({ length: BAR }, (_, k) => shownBar * BAR + k);
+  const cols = Array.from({ length: VIEW }, (_, k) => shownBar * VIEW + k);
   const roll = t !== 0 && m.view === 1;
   const rows = t === 0 ? LANES : roll ? ROWS : 1;
-  const head = 34, side = 44;
-  const cw = (width - side) / BAR;
+  const head = 34;
+  const BAR_GAP = 6;
+  const cw = (width - side - (viewBars - 1) * BAR_GAP) / VIEW;
   const ch = Math.min(52, (height - head) / rows);
 
   const cell = (i: number, row: number) => {
@@ -82,7 +92,8 @@ export function Sequencer({ m, gb, width, height }: Props) {
       else edit(i, (x) => (x.note ? { ...x, note: 0, more: [0, 0] } : { ...x, note: m.pitch || 60 }));
     };
     const accented = on && s.flags & Flag.accent;
-    const beat = i % 4 === 0;
+    const isBeat = i % beat === 0;
+    const barStart = i % barSteps === 0 && i % VIEW !== 0;
     const now = i === playing; // the playhead's column, brighter
     return (
       <Pressable
@@ -90,7 +101,7 @@ export function Sequencer({ m, gb, width, height }: Props) {
         onPress={press}
         onLongPress={() => inPattern && accent(i)}
         delayLongPress={350}
-        style={[styles.cell, { width: cw, height: ch }]}
+        style={[styles.cell, { width: cw, height: ch, marginLeft: barStart ? BAR_GAP : 0 }]}
       >
         <View
           style={[
@@ -127,10 +138,10 @@ export function Sequencer({ m, gb, width, height }: Props) {
           )}
           {roll && <Chip text="▲" color={color} onPress={() => setLow((l) => Math.min(115, l + 12))} />}
           {roll && <Chip text="▼" color={color} onPress={() => setLow((l) => Math.max(0, l - 12))} />}
-          {Array.from({ length: bars }, (_, b) => (
+          {Array.from({ length: views }, (_, b) => (
             <Chip
               key={b}
-              text={`${b + 1}`}
+              text={viewBars === 1 ? `${b + 1}` : `${b * viewBars + 1}-${Math.min((b + 1) * viewBars, Math.ceil(p.len / barSteps))}`}
               color={color}
               on={b === shownBar}
               onPress={() => {
@@ -139,7 +150,7 @@ export function Sequencer({ m, gb, width, height }: Props) {
               }}
             />
           ))}
-          {bars > 1 && <Chip text="FOLLOW" color={color} on={follow} onPress={() => setFollow((f) => !f)} />}
+          {views > 1 && <Chip text="FOLLOW" color={color} on={follow} onPress={() => setFollow((f) => !f)} />}
         </View>
       </View>
       {Array.from({ length: rows }, (_, row) => (
@@ -152,7 +163,7 @@ export function Sequencer({ m, gb, width, height }: Props) {
       ))}
       <View style={[styles.row, { marginLeft: side }]}>
         {cols.map((i) => (
-          <View key={i} style={{ width: cw, alignItems: 'center' }}>
+          <View key={i} style={{ width: cw, alignItems: 'center', marginLeft: i % barSteps === 0 && i % VIEW !== 0 ? BAR_GAP : 0 }}>
             <View style={[styles.head_dot, { backgroundColor: i === playing ? color : i === m.cursor ? DIM : 'transparent' }]} />
           </View>
         ))}

@@ -12,7 +12,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } fr
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { groovebox as gb, useGroovebox } from '../connection';
-import { type Model, PATTERNS, TRACKS, denorm, itemLabel, norm, pagesOf, show } from '../groovebox';
+import { type Model, PATTERNS, TRACKS, denorm, itemLabel, meterBar, norm, pagesOf, show } from '../groovebox';
 import { Knob } from './Knob';
 import { Chip, Sequencer } from './Sequencer';
 import { BG, DIM, FAINT, INK, MAIN_COLOR, MONO, tint, trackColor } from './theme';
@@ -182,6 +182,7 @@ function Pages({ m, width }: { m: Model; width: number }) {
 
 function Patterns({ m }: { m: Model }) {
   const t = m.track;
+  const bar = meterBar(m.values.meter ?? 0); // LEN steps a bar of the time signature, by ones under a bar
   const color = trackColor(t);
   const p = m.patterns[t];
   return (
@@ -205,9 +206,9 @@ function Patterns({ m }: { m: Model }) {
         <Text style={[styles.small, { width: 38 }]}>EDIT</Text>
         <Chip text="◀" color={color} onPress={() => gb.patternOp(t, 2)} />
         <Chip text="▶" color={color} onPress={() => gb.patternOp(t, 3)} />
-        <Chip text="LEN−" color={color} onPress={() => p && gb.patternOp(t, 4, Math.max(1, p.len - (p.len > 16 ? 16 : 1)))} />
+        <Chip text="LEN−" color={color} onPress={() => p && gb.patternOp(t, 4, Math.max(1, p.len - (p.len > bar ? bar : 1)))} />
         <Chip text={`${p?.len ?? 16}`} color={color} on onPress={() => {}} />
-        <Chip text="LEN+" color={color} onPress={() => p && gb.patternOp(t, 4, Math.min(64, p.len + (p.len >= 16 ? 16 : 1)))} />
+        <Chip text="LEN+" color={color} onPress={() => p && gb.patternOp(t, 4, Math.min(64, p.len + (p.len >= bar ? bar : 1)))} />
         <Chip text="HOLD: CLEAR" color={color} onPress={() => {}} onLongPress={() => gb.patternOp(t, 0)} />
       </View>
     </View>

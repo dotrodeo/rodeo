@@ -11,7 +11,7 @@
 // To it: parameter sets, set step (21), pattern ops (22), transport (26),
 // select (29) and mute (2A).
 
-import { RodeoClient, type Snapshot, type Status } from '@dotrodeo/rodeo-host';
+import { RodeoClient, type Snapshot, type Status, VERSION } from '@dotrodeo/rodeo-host';
 
 export const Cmd = {
   pattern: 0x20,
@@ -34,6 +34,11 @@ export const TRACKS = [
 ] as const;
 
 export const STEPS = 64; // a pattern's most
+/** firmware/src/seq.cpp: each time signature's bar and beat, in steps */
+export const METER_BAR = [16, 12, 8, 12, 10, 14];
+export const METER_BEAT = [4, 4, 4, 6, 2, 2];
+export const meterBar = (meter: number) => METER_BAR[meter] ?? 16;
+export const meterBeat = (meter: number) => METER_BEAT[meter] ?? 4;
 export const LANES = 8;
 export const PATTERNS = 8;
 export const KIT_FIRST_NOTE = 36;
@@ -155,7 +160,8 @@ export function toggleNote(t: number, s: Step, pitch: number): Step {
 
 const DRUM_PAGES = [
   ['KIT', 'kit', 'tune', 'decay', 'level'],
-  ['FILTER', 'cutoff', 'resonance', 'drive', 'send'],
+  ['FILTER', 'cutoff', 'resonance', 'env', 'drive'],
+  ['FILTER ENV', 'fattack', 'fdecay', 'fsustain', 'frelease'],
   ['LFO', 'lfodest', 'lfoshape', 'lforate', 'lfodepth'],
   ['FX', 'fxtype', 'fxa', 'fxb', 'fxmix'],
   ['MIX', 'level', 'pan', 'send', 'fxtime'],
@@ -163,7 +169,9 @@ const DRUM_PAGES = [
 const SYNTH_PAGES = [
   ['ENVELOPE', 'attack', 'decay', 'sustain', 'release'],
   ['FILTER', 'cutoff', 'resonance', 'env', 'drive'],
+  ['FILTER ENV', 'fattack', 'fdecay', 'fsustain', 'frelease'],
   ['OSC', 'shape', 'detune', 'octave', 'glide'],
+  ['OSC 2', 'osc2', 'osc2pitch', 'osc2fine', 'osc2level'], // bass and lead only
   ['ARP', 'arpmode', 'arprate', 'arpoctaves', 'arpgate'],
   ['LFO', 'lfodest', 'lfoshape', 'lforate', 'lfodepth'],
   ['FX', 'fxtype', 'fxa', 'fxb', 'fxmix'],
@@ -185,20 +193,22 @@ export function pagesOf(track: number): Page[] {
       items: keys.map((k) => ({ key: k, label: k === 'fx' ? 'SEND FX' : label(k) })),
     }));
   }
-  const rows = track === 0 ? DRUM_PAGES : SYNTH_PAGES;
+  const rows = track === 0 ? DRUM_PAGES : track === 3 ? SYNTH_PAGES.filter((r) => r[0] !== 'OSC 2') : SYNTH_PAGES;
   const name = TRACKS[track].key;
-  return rows.map(([title, ...names], pg) => ({
+  return rows.map(([title, ...names]) => ({
     title,
     items: names.map((n, k) => {
-      if (track === 3 && pg === 2 && k === 3) n = 'chord'; // the chords' OSC page: the shape, no glide
+      if (track === 3 && title === 'OSC' && k === 3) n = 'chord'; // the chords' OSC page: the shape, no glide
       return { key: n === 'fxtime' ? n : `${name}.${n}`, label: label(n) }; // fxtime is shared
     }),
   }));
 }
 
 export function label(n: string): string {
-  const special: Record<string, string> = { resonance: 'RES', fxtype: 'TYPE', fxmix: 'MIX', fxtime: 'SIZE' };
+  const special: Record<string, string> = { resonance: 'RES', fxtype: 'TYPE', fxmix: 'MIX', fxtime: 'SIZE', osc2: 'SHAPE' };
   if (special[n]) return special[n];
+  if (/^f(attack|decay|sustain|release)$/.test(n)) return n.slice(1).toUpperCase(); // the filter's envelope
+  if (n.startsWith('osc2')) return n.slice(4).toUpperCase(); // osc2pitch: PITCH
   return (n.startsWith('lfo') || n.startsWith('arp') ? n.slice(3) : n).toUpperCase();
 }
 
@@ -212,7 +222,7 @@ export function itemLabel(item: PageItem, values: Record<string, number>): strin
 
 type ParamInfo = { min: number; max: number; unit?: string; names?: string[] };
 
-const EXP = /\.(attack|decay|release|glide)$/;
+const EXP = /\.(attack|decay|release|glide|fattack|fdecay|frelease)$/;
 
 /** A value as 0..1 along its control: the envelope's times on a log scale. */
 export function norm(key: string, p: ParamInfo | undefined, v: number): number {
@@ -251,6 +261,8 @@ export function show(key: string, p: ParamInfo | undefined, v: number, values: R
   const bpm = values.tempo || 120;
   if (key.endsWith('.pan')) return v === 0 ? 'C' : v < 0 ? `L${-v}` : `R${v}`;
   if (key.endsWith('.arpgate')) return v > 100 ? 'LEGATO' : `${v}%`;
+  if (key.endsWith('.osc2pitch')) return `${v > 0 ? '+' : ''}${v} ST`;
+  if (key.endsWith('.osc2fine')) return `${v > 0 ? '+' : ''}${v}`;
   if (key.endsWith('.fxa')) {
     if (values[key.slice(0, -4) + '.fxtype'] === 1) {
       if (v % 100 === 0 && v >= 0 && v <= 1000) return DIVISIONS[v / 100];
@@ -517,7 +529,7 @@ export class Groovebox {
       this.update({ hits });
       return;
     }
-    if (b !== 0xf0 || m.length < 8 || m[4] !== 2) return;
+    if (b !== 0xf0 || m.length < 8 || m[4] !== VERSION) return;
     const cmd = m[5];
     if (cmd < 0x60 || cmd > 0x63) return;
     let body: unknown;

@@ -37,6 +37,18 @@ const SYNTH: Def[] = [
   ['arpoctaves', 1, 4, 1],
   ['arpgate', 5, 101, 50, '%'],
 ];
+const FENV: Def[] = [
+  ['fattack', 1, 4000, 5, 'ms'],
+  ['fdecay', 1, 4000, 250, 'ms'],
+  ['fsustain', 0, 1000, 0, '\u2030'],
+  ['frelease', 5, 4000, 200, 'ms'],
+];
+const OSC2: Def[] = [
+  ['osc2', 0, 5, 0, '', ['off', 'saw', 'square', 'pulse', 'triangle', 'sine']],
+  ['osc2pitch', -24, 24, 0, 'st'],
+  ['osc2fine', -50, 50, 0, 'cents'],
+  ['osc2level', 0, 1000, 500, '\u2030'],
+];
 const DRUMS: Def[] = [
   ['kit', 0, 3, 0],
   ['cutoff', 0, 1000, 1000, '‰'],
@@ -75,11 +87,13 @@ export function demoParams(): { params: Record<string, Param>; values: Record<st
   };
   for (const d of GLOBAL) add(d[0], d);
   TRACKS.forEach((t, i) => {
-    for (const d of i === 0 ? DRUMS : SYNTH) add(`${t.key}.${d[0]}`, d);
+    for (const d of [...(i === 0 ? DRUMS : SYNTH), ...FENV, ...(i === 1 || i === 2 ? OSC2 : [])]) add(`${t.key}.${d[0]}`, d);
     if (i === 3) add('chords.chord', ['chord', 0, 8, 0, '', ['major', 'minor', 'sus2', 'sus4', 'maj7', 'min7', '7', 'power', 'octave']]);
   });
   values['bass.cutoff'] = 380;
   values['lead.fxtype'] = 2;
+  values['bass.osc2'] = 2;
+  values['bass.osc2pitch'] = -12;
   values['chords.attack'] = 120;
   values['chords.release'] = 900;
   return { params, values };

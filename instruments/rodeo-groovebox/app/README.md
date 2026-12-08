@@ -24,8 +24,11 @@ driver.
   bar), shift earlier or later, length, and clear (hold it).
 - **Sequencer:** the drum track's eight lanes; the other tracks' steps or piano
   roll (STEPS / ROLL). Tap a cell to put a hit or a note in or take it out, hold
-  one to accent it. The chords hold up to three notes a step. Longer patterns
-  page a bar at a time, following the playhead unless you pick a bar.
+  one to accent it. The chords hold up to three notes a step. It shows bars of
+  the time signature, grouped by the beat, as many as fit across (one on a
+  phone held upright, up to four, like the Pi screen, on a tablet), and pages
+  through longer patterns following the playhead unless you pick a page. LEN
+  steps a bar of the time signature.
 - **Transport:** play and stop, record, the tempo (tap it for MAIN).
 
 Selecting a track or a page selects it on the Rodeo too, as its panel would, so
