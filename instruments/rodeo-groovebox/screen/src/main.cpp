@@ -466,10 +466,17 @@ int Here(int t)
 int MeterBar();
 int MeterBeat();
 constexpr int VIEW_BARS = 4;
-// The steps showing: the Main page's BARS of the time signature (four: 64 in
-// 4/4, 48 in 3/4)
-int ViewBars() { return std::max(1, std::min(VIEW_BARS, model.bars)); }
-int View() { return ViewBars() * MeterBar(); }
+// The steps showing: as many as the longest pattern playing has, filling the
+// width whatever that is (64 small steps, or 8 wide ones), so the tracks' steps
+// line up in time
+int View()
+{
+    int n = 1;
+    for(const Pattern& p : model.steps)
+        n = std::max(n, std::min(MAXSTEPS, p.len));
+    return n;
+}
+int ViewBars() { return (View() + MeterBar() - 1) / std::max(1, MeterBar()); } // a part bar counts
 
 // The first of the steps showing: the four bars the cursor is in (or, with no
 // cursor, the ones playing on the selected track). Only a pattern longer than
@@ -985,10 +992,11 @@ const float BEAT_GAP = 2, BAR_GAP = 10;
 // the gap after it. The steps are grouped by the beat, and further by the bar.
 float StepPitch()
 {
-    int view = View(), beats = view / std::max(1, MeterBeat());
-    return (STEP_END - STEP_X - (beats - ViewBars()) * BEAT_GAP - (ViewBars() - 1) * BAR_GAP) / view;
+    int view = View(), beat = std::max(1, MeterBeat()), bar = std::max(1, MeterBar());
+    int beat_gaps = (view - 1) / beat, bar_gaps = (view - 1) / bar; // the gaps inside the view
+    return (STEP_END - STEP_X - (beat_gaps - bar_gaps) * BEAT_GAP - bar_gaps * BAR_GAP) / view;
 }
-float StepW() { return StepPitch() * 0.78f; }
+float StepW() { return StepPitch() - std::min(10.f, StepPitch() * 0.22f); }
 float Gap() { return StepPitch() - StepW(); }
 float StepX(int i)
 {

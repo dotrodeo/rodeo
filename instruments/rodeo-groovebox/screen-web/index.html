@@ -595,11 +595,15 @@ function drawTop() {
 // beats, in steps): grouped by the beat, and further by the bar. As the Pi's.
 const METER_BAR = [16, 12, 8, 12, 10, 14], METER_BEAT = [4, 4, 4, 6, 2, 2], VIEW_BARS = 4;
 const meterBar = () => METER_BAR[model.meter | 0] || 16, meterBeat = () => METER_BEAT[model.meter | 0] || 4;
-const viewBars = () => Math.max(1, Math.min(VIEW_BARS, model.bars || VIEW_BARS));
-const view = () => viewBars() * meterBar();
+// As many steps as the longest pattern playing has, filling the width (as the Pi's)
+const view = () => Math.max(1, ...model.steps.map(p => Math.min(MAXSTEPS, p.len || 0)));
+const viewBars = () => Math.ceil(view() / meterBar());
 const SEQ = { x: 40, y: 488, rowH: 50, stepX: 160, end: 872, beatGap: 2, barGap: 10 }; // the page's sliders from 890
-const stepPitch = () => (SEQ.end - SEQ.stepX - (view() / meterBeat() - viewBars()) * SEQ.beatGap - (viewBars() - 1) * SEQ.barGap) / view();
-const stepWidth = () => stepPitch() * 0.78;
+const stepPitch = () => {
+  const v = view(), beatGaps = Math.floor((v - 1) / meterBeat()), barGaps = Math.floor((v - 1) / meterBar());
+  return (SEQ.end - SEQ.stepX - (beatGaps - barGaps) * SEQ.beatGap - barGaps * SEQ.barGap) / v;
+};
+const stepWidth = () => stepPitch() - Math.min(10, stepPitch() * 0.22);
 const stepX = i => SEQ.stepX + i * stepPitch() + (Math.floor(i / meterBeat()) - Math.floor(i / meterBar())) * SEQ.beatGap
                  + Math.floor(i / meterBar()) * SEQ.barGap;
 // The first step showing: the four bars the cursor (or the playhead) is in
