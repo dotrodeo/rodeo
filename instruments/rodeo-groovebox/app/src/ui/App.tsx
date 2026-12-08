@@ -197,7 +197,7 @@ function Patterns({ m }: { m: Model }) {
               onPress={() => gb.selectPattern(t, n)}
               style={[styles.patBtn, { borderColor: on ? color : queued ? tint(color, 0.6) : FAINT, borderStyle: queued ? 'dashed' : 'solid', backgroundColor: on ? tint(color, 0.2) : 'transparent' }]}
             >
-              <Text style={[styles.tabText, { color: on ? color : INK }]}>{n + 1}</Text>
+              <Text style={[styles.tabText, { color: on ? color : INK }]}>{'ABCDEFGH'[n]}</Text>
             </Pressable>
           );
         })}

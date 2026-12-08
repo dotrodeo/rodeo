@@ -11,11 +11,14 @@ import {
   Groovebox,
   denorm,
   emptyStep,
+  gateText,
   norm,
   pagesOf,
   parsePattern,
+  rollRange,
   setStepPayload,
   show,
+  stepNotes,
   toggleLane,
   toggleNote,
   trackStep,
@@ -120,9 +123,46 @@ test('the model: hello, state, patterns asked for and read, clock moves the play
   client.receive([0xfa, ...Array(6 * 5 + 1).fill(0xf8)]); // Start, then five steps and a pulse
   assert.equal(gb.model.step, 5);
   assert.equal(trackStep(gb.model, 1), 1); // 5 % 4
-  // an unchanged revision asks for nothing more
+  // an unchanged revision asks for nothing more (the three not yet read are
+  // asked for again on a timer, not on every state)
   sent.length = 0;
   client.receive(reply(0x42, { p: { tempo: 128 }, play: 1, pat: [0, 1, 2, 3], rev: [1, 1, 1, 1], from: [0, 0, 0, 0] }));
-  assert.deepEqual(sent.filter((m) => m[5] === Cmd.pattern).map((m) => m[6]), [0, 2, 3]); // the three not yet read
+  assert.deepEqual(sent.filter((m) => m[5] === Cmd.pattern), []);
+  // a note added on the panel: the revision moves, the pattern is asked for and redrawn
+  client.receive(reply(0x42, { p: { tempo: 128 }, play: 1, pat: [0, 1, 2, 3], rev: [1, 2, 1, 1], from: [0, 0, 0, 0] }));
+  assert.deepEqual(sent.filter((m) => m[5] === Cmd.pattern).map((m) => m[6]), [1]);
+  client.receive(reply(0x60, { t: 1, n: 1, rev: 2, len: 4, s: [[36, 100, 4, 0], [43, 100, 4, 0]] }));
+  assert.equal(gb.model.patterns[1]?.s[1].note, 43);
   client.dispose();
+});
+
+test('a pattern reply that never comes is asked for again', async () => {
+  const sent: number[][] = [];
+  const client = new RodeoClient();
+  const gb = new Groovebox(client, () => 0);
+  client.attach({ send: (b) => (sent.push(b), true), now: () => 0 });
+  client.receive(reply(0x41, { fw: 'rodeo-groovebox', proto: 3, params: [] }));
+  client.receive(reply(0x42, { p: {}, pat: [0, 0, 0, 0], rev: [3, 3, 3, 3] }));
+  for (let t = 0; t < 4; t++) client.receive(reply(0x60, { t, n: 0, rev: 3, len: 4, s: [] }));
+  sent.length = 0;
+  client.receive(reply(0x42, { p: {}, pat: [0, 0, 0, 0], rev: [3, 4, 3, 3] })); // its reply lost
+  await new Promise((r) => setTimeout(r, 500));
+  assert.deepEqual(sent.filter((m) => m[5] === Cmd.pattern).map((m) => m[6]), [1, 1]);
+  client.receive(reply(0x60, { t: 1, n: 0, rev: 4, len: 4, s: [[50, 100, 4, 0]] }));
+  sent.length = 0;
+  await new Promise((r) => setTimeout(r, 500));
+  assert.deepEqual(sent.filter((m) => m[5] === Cmd.pattern), []); // read: no more asking
+  assert.equal(gb.model.patterns[1]?.s[0].note, 50);
+  client.dispose();
+});
+
+test('the roll: the notes showing and the cursor, an octave at least, 31 rows at most', () => {
+  const p = parsePattern({ t: 1, n: 0, len: 16, s: [[40], [], [], [], [47]] });
+  assert.deepEqual(rollRange(1, p, 0, 16, null), [37, 49]); // 38..49, then grown to an octave
+  assert.deepEqual(rollRange(1, p, 0, 16, 72), [57, 87]); // the cursor's far: 31 rows around it
+  assert.deepEqual(rollRange(0, p, 0, 16, 60), [0, 7]);
+  assert.equal(gateText(12), '1.5 ST');
+  assert.equal(gateText(256), '2 BARS');
+  // an arpeggiating bass holds three notes, a plain one replaces
+  assert.deepEqual(stepNotes(1, toggleNote(1, { ...emptyStep(), note: 40 }, 43, true)), [40, 43]);
 });

@@ -139,19 +139,74 @@ export function toggleLane(s: Step, lane: number): Step {
 }
 
 /** A note in or out of a step at `pitch`: the bass and lead hold one, the
- *  chords up to three (a fourth replaces the last). */
-export function toggleNote(t: number, s: Step, pitch: number): Step {
+ *  chords up to three (a fourth replaces the last). `poly`: a bass or lead
+ *  whose arpeggiator is on holds three too, as the firmware's Toggle() does. */
+export function toggleNote(t: number, s: Step, pitch: number, poly = t === 3): Step {
   const notes = stepNotes(t, s);
   const at = notes.indexOf(pitch);
-  if (t !== 3) {
+  if (!poly) {
     return at >= 0 ? { ...s, note: 0, more: [0, 0] } : { ...s, note: pitch, more: [0, 0] };
   }
   let next: number[];
   if (at >= 0) next = notes.filter((x) => x !== pitch);
   else if (notes.length < 3) next = [...notes, pitch];
+  else if (t !== 3) return s; // a full arpeggio step takes no fourth (the firmware's Toggle())
   else next = [...notes.slice(0, 2), pitch];
   next.sort((a, b) => a - b);
   return { ...s, note: next[0] ?? 0, more: [next[1] ?? 0, next[2] ?? 0] };
+}
+
+/** A note's own velocity and gate in a step (seq.h's vels and gates, 0 to
+ *  follow the step's): `n` a lane on the drum track, a MIDI note on the others. */
+export function noteVel(t: number, s: Step, n: number): number {
+  if (t === 0) return s.vels[n] || s.vel;
+  const slot = [s.note, ...s.more].indexOf(n);
+  return slot >= 0 ? s.vels[slot] || s.vel : s.vel;
+}
+export function noteGate(t: number, s: Step, n: number): number {
+  if (t === 0) return s.gates[n] || s.gate;
+  const slot = [s.note, ...s.more].indexOf(n);
+  return slot >= 0 ? s.gates[slot] || s.gate : s.gate;
+}
+
+/** A gate as the Pi screen writes it (main.cpp's GateText): "3/8", "1.5 ST",
+ *  "3 BEATS", "2 BARS". */
+export function gateText(g: number): string {
+  if (g < 8) return `${g}/8`;
+  if (g % 128 === 0) return `${g / 128} BAR${g === 128 ? '' : 'S'}`;
+  if (g % 32 === 0) return `${g / 32} BEAT${g === 32 ? '' : 'S'}`;
+  if (g % 4 === 0) return g % 8 ? `${Math.floor(g / 8)}.5 ST` : `${g / 8} ST`;
+  return `${Math.floor(g / 8)}+${g % 8}/8`;
+}
+
+/** Whether a track's step holds several notes: the chords always, the bass and
+ *  lead while their arpeggiator is on (seq.h's Poly()). */
+export function poly(t: number, values: Record<string, number>): boolean {
+  return t === 3 || ((t === 1 || t === 2) && (values[`${TRACKS[t].key}.arpmode`] ?? 0) > 0);
+}
+
+/** The piano roll's rows, lowest and highest note, as the Pi screen picks them
+ *  (main.cpp's DrawRoll()): the notes in the steps showing and the panel's
+ *  cursor row, two spare either side, at least an octave and at most 31 rows.
+ *  The drum track's are its eight lanes. */
+export function rollRange(t: number, p: Pattern, w0: number, view: number, pitch: number | null): [number, number] {
+  if (t === 0) return [0, LANES - 1];
+  let lo = 127, hi = 0;
+  for (let i = w0; i < Math.min(p.len, w0 + view); i++)
+    for (const n of stepNotes(t, p.s[i])) (lo = Math.min(lo, n)), (hi = Math.max(hi, n));
+  if (lo > hi) lo = hi = t === 1 ? 36 : 60;
+  if (pitch !== null) (lo = Math.min(lo, pitch)), (hi = Math.max(hi, pitch));
+  lo -= 2;
+  hi += 2;
+  while (hi - lo < 12) {
+    lo--;
+    if (hi - lo < 12) hi++;
+  }
+  if (hi - lo > 30) {
+    const mid = pitch ?? Math.floor((hi + lo) / 2);
+    (lo = mid - 15), (hi = mid + 15);
+  }
+  return [Math.max(0, lo), Math.min(127, hi)];
 }
 
 // ------------------------------------------------------------------ pages
@@ -345,12 +400,17 @@ export function trackStep(m: Model, t: number): number {
   return ((s % p.len) + p.len) % p.len;
 }
 
+const ASK_AGAIN_MS = 400; // a pattern asked for and not read by then is asked for again
+const ASK_TRIES = 5;
+
 /** The Rodeo, as the app sees it. Owns a RodeoClient; the UI subscribes. */
 export class Groovebox {
   readonly client: RodeoClient;
   private m: Model = initialModel();
   private listeners = new Set<(m: Model) => void>();
-  private rev = [-1, -1, -1, -1];
+  private rev = [-1, -1, -1, -1]; // each track's revision, as its last pattern reply had it
+  private want = [-1, -1, -1, -1]; // and as the state last had it
+  private retry: (ReturnType<typeof setTimeout> | null)[] = [null, null, null, null];
   private pulses = 0;
   private clockRunning = false;
   private local = new Map<string, { v: number; until: number }>(); // a touch's value, until the stream catches up
@@ -489,13 +549,15 @@ export class Groovebox {
         this.clockRunning = false;
         Object.assign(change, { playing: false, step: -1 });
       }
+      // A track's pattern whenever its revision moves. Only a reply counts it
+      // as read, and one that doesn't come (a long SysEx lost on the way) is
+      // asked for again, so an edit made on the panel is never missed.
       const revs = arr('rev', [-1, -1, -1, -1]);
       const pat = change.pat!;
       for (let t = 0; t < 4; t++) {
-        if (pat[t] !== this.m.pat[t] || revs[t] !== this.rev[t] || !this.m.patterns[t]) {
-          this.rev[t] = revs[t];
-          this.client.request(Cmd.pattern, [t, pat[t]]);
-        }
+        const moved = pat[t] !== this.m.pat[t] || revs[t] !== this.want[t] || !this.m.patterns[t];
+        this.want[t] = revs[t];
+        if (moved && (pat[t] !== this.m.pat[t] || !this.retry[t])) this.ask(t, pat[t], ASK_TRIES);
       }
     }
     if (s.status !== 'ready') {
@@ -548,7 +610,26 @@ export class Groovebox {
     const patterns = [...this.m.patterns];
     patterns[p.t] = p;
     this.rev[p.t] = p.rev;
+    if (p.rev === this.want[p.t]) this.stopAsking(p.t);
     this.update({ patterns });
+  }
+
+  private ask(t: number, n: number, tries: number) {
+    this.stopAsking(t);
+    this.client.request(Cmd.pattern, [t, n]);
+    if (tries <= 1) return;
+    const timer = setTimeout(() => {
+      this.retry[t] = null;
+      if (this.client.snapshot.status === 'ready' && (this.rev[t] !== this.want[t] || !this.m.patterns[t]))
+        this.ask(t, this.m.pat[t], tries - 1);
+    }, ASK_AGAIN_MS);
+    (timer as { unref?: () => void }).unref?.(); // the tests: Node needn't wait for it
+    this.retry[t] = timer;
+  }
+
+  private stopAsking(t: number) {
+    if (this.retry[t]) clearTimeout(this.retry[t]!);
+    this.retry[t] = null;
   }
 
   private update(change: Partial<Model>) {
