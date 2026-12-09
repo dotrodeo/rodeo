@@ -173,8 +173,8 @@ type StepsProps = {
 };
 
 function Steps({ m, w0, VIEW, height, width, live, stepX, stepAt, stepW, gap, onToggle, onAccent, onSelect }: StepsProps) {
-  const rowH = Math.min(56, height / 4);
-  const bh = Math.min(30, rowH - 16);
+  const rowH = Math.min(120, height / 4);
+  const bh = Math.max(12, Math.min(rowH - 16, Math.max(30, stepW * 1.6)));
   const where = (e: GestureResponderEvent) => {
     const { x, y } = local(e);
     return { t: Math.max(0, Math.min(3, Math.floor(y / rowH))), i: w0 + stepAt(x), x };

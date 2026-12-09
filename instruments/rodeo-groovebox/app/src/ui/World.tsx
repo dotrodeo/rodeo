@@ -39,7 +39,7 @@ class Scene {
   turn = 0;
   halo = 0;
   swim = { x: 480, y: 124, ty: 124, trail: [] as { x: number; y: number }[] };
-  stars = Array.from({ length: 60 }, () => ({ x: Math.random() * W, y: Math.random() * H * 0.55, p: Math.random() * 6.28, s: 0.5 + Math.random() * 1.3 }));
+  stars = Array.from({ length: 110 }, () => ({ x: (Math.random() * 2.2 - 0.6) * W, y: Math.random() * H * 0.55, p: Math.random() * 6.28, s: 0.5 + Math.random() * 1.3 }));
 
   hit(t: number, note: number, vel: number) {
     this.energy[t] = Math.min(1.3, this.energy[t] + 0.45 + 0.6 * vel);
@@ -126,16 +126,18 @@ export function World({ m, width, height }: { m: Model; width: number; height: n
   const e = scene.energy.map((x) => Math.min(1, x));
   const clock = scene.clock;
   const h = height * squash.current;
+  // a wider window shows more of the world at its sides, not a stretched one
+  const VW = Math.max(W, (H * width) / height), X0 = (W - VW) / 2;
 
   // contours: six lines of hills, the bass's rising out of them
   const contours = [];
   for (let k = 5; k >= 0; k--) {
     let d = '';
-    for (let x = 0; x <= W; x += 10) {
+    for (let x = Math.floor(X0 / 10) * 10; x <= W - X0 + 10; x += 10) {
       let hh = 14 + 8 * Math.sin((x + 40) * 0.012 + clock * 0.4) + 6 * Math.sin((x + 40) * 0.031 - clock * 0.25);
       for (const hl of scene.hills) hh += hl.h * Math.exp(-Math.pow((x - hl.x) / hl.w, 2));
       const y = H - 8 - Math.max(0, hh - k * 11) * (1 - k * 0.06) - k * 3;
-      d += `${x ? 'L' : 'M'}${x} ${y.toFixed(1)}`;
+      d += `${d ? 'L' : 'M'}${x} ${y.toFixed(1)}`;
     }
     contours.push(<Path key={`c${k}`} d={d} stroke={t(1, 0.9 - k * 0.14)} strokeWidth={k === 0 ? 3 : 2} fill="none" />);
   }
@@ -199,7 +201,7 @@ export function World({ m, width, height }: { m: Model; width: number; height: n
 
   return (
     <View style={{ width, height: h, overflow: 'hidden' }}>
-      <Svg style={{ overflow: "hidden" }} width={width} height={h} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+      <Svg style={{ overflow: "hidden" }} width={width} height={h} viewBox={`${X0} 0 ${VW} ${H}`} preserveAspectRatio="none">
         <G>
           {scene.stars.map((s, i) => (
             <Rect key={`st${i}`} x={s.x} y={s.y} width={2} height={2}

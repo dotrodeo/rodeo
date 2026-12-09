@@ -36,6 +36,7 @@ function Screen() {
   const { width, height } = useWindowDimensions();
   const wide = width > height && width > 700;
   const pad = 12;
+  const [topH, setTopH] = useState(300);
 
   const controls = (w: number) => (
     <View style={{ width: w }}>
@@ -46,23 +47,19 @@ function Screen() {
   );
 
   // A desktop's window (the Mac's, a browser's): the Pi screen's arrangement,
-  // the world and the sequencer on the left, the track and its pages on the right
+  // the world beside the track and its pages, the sequencer the whole width under them
   if (wide && height >= 560 && (platform === 'mac' || width >= 1000)) {
     const right = Math.min(480, Math.max(400, width * 0.3));
-    const main = width - right - 3 * pad;
-    const worldH = Math.min(main * (360 / 820), (height - 90) * 0.42);
+    const worldW = width - right - 3 * pad;
+    const worldH = Math.min(worldW * 0.5, (height - 90) * 0.42);
     return (
       <View style={[styles.fill, { padding: pad }]}>
         <Top m={m} />
-        <View style={[styles.row, styles.fill, { alignItems: 'flex-start' }]}>
-          <View style={{ width: main }}>
-            <View style={{ borderBottomWidth: 1, borderColor: FAINT, marginBottom: 8, alignItems: 'center' }}>
-              <World m={m} width={worldH * (820 / 360)} height={worldH} />
-            </View>
-            <Sequencer m={m} gb={gb} width={main} height={height - worldH * (m.view === 1 ? 0.5 : 1) - 110} />
-          </View>
+        <View onLayout={(e) => setTopH(e.nativeEvent.layout.height)} style={[styles.row, { alignItems: 'flex-start', borderBottomWidth: 1, borderColor: FAINT, paddingBottom: 8, marginBottom: 8 }]}>
+          <World m={m} width={worldW} height={worldH} />
           <View style={{ marginLeft: pad, width: right }}>{controls(right)}</View>
         </View>
+        <Sequencer m={m} gb={gb} width={width - 2 * pad} height={Math.max(200, height - 2 * pad - 70 - topH)} />
       </View>
     );
   }
