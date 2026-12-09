@@ -148,10 +148,14 @@ public class RodeoMidiModule: Module {
       }
       try session.setPreferredInput(usb)
       try? session.setPreferredInputNumberOfChannels(2) // the mix: the first two of its four
-      if speaker && session.currentRoute.outputs.contains(where: { $0.portType == .builtInReceiver }) {
-        // The earpiece: try the speaker, then ask for the Rodeo's input again
+      if speaker && !session.currentRoute.outputs.contains(where: { $0.portType == .builtInSpeaker }) {
+        // A USB device with outputs takes the whole route, so the sound would go
+        // back to the Rodeo. Force the speaker (which takes the phone's mic as
+        // well), then ask for the Rodeo's input again: the check below stops it
+        // if iOS keeps the mic
         try? session.overrideOutputAudioPort(.speaker)
         try? session.setPreferredInput(usb)
+        try? session.setPreferredInputNumberOfChannels(2)
       }
       // Whatever iOS settled on, play only the Rodeo's input, and only to where
       // it was asked for: never the phone's microphone (feedback), never back
