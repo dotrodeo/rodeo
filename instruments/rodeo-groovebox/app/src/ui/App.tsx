@@ -253,6 +253,7 @@ const OUT_STATES: Record<string, string> = {
   headphones: "THE RODEO'S SOUND IS PLAYING ON YOUR HEADPHONES",
   'no-audio': "NO SOUND FROM THE RODEO: IS ITS USB CABLE IN?",
   'no-headphones': 'NO HEADPHONES: CONNECT BLUETOOTH ONES (THE RODEO HAS THE PORT)',
+  'no-speaker': "IOS WON'T PLAY THE RODEO ON THE SPEAKER WHILE IT'S PLUGGED IN",
   'no-mic': 'ALLOW THE MICROPHONE IN SETTINGS: IOS COUNTS THE RODEO AS ONE',
   unsupported: 'NOT ON THIS PHONE YET',
 };
@@ -277,8 +278,11 @@ function PhoneOut({ m }: { m: Model }) {
         })}
       </View>
       <Text style={[styles.small, { marginTop: 10, color: m.out.state === m.out.mode ? DIM : MAIN_COLOR }]}>
-        {OUT_STATES[m.out.state] ?? m.out.state.toUpperCase()}
+        {OUT_STATES[m.out.state.split(':')[0]] ?? m.out.state.toUpperCase()}
       </Text>
+      {m.out.state.includes(':') && (
+        <Text style={[styles.small, { color: FAINT }]}>{m.out.state.split(':').slice(1).join(':').toUpperCase()}</Text>
+      )}
     </View>
   );
 }
