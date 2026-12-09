@@ -16,6 +16,7 @@ import { groovebox as gb, platform, setPhoneOut, useGroovebox } from '../connect
 import { type Model, PATTERNS, TRACKS, denorm, itemLabel, norm, pagesOf, show } from '../groovebox';
 import { Knob } from './Knob';
 import { Sequencer } from './Sequencer';
+import { World } from './World';
 import { BG, DIM, FAINT, INK, MAIN_COLOR, MONO, tint, trackColor } from './theme';
 
 export default function App() {
@@ -43,6 +44,28 @@ function Screen() {
       <Patterns m={m} />
     </View>
   );
+
+  // A desktop's window (the Mac's, a browser's): the Pi screen's arrangement,
+  // the world and the sequencer on the left, the track and its pages on the right
+  if (wide && height >= 560 && (platform === 'mac' || width >= 1000)) {
+    const right = Math.min(480, Math.max(400, width * 0.3));
+    const main = width - right - 3 * pad;
+    const worldH = Math.min(main * (360 / 820), (height - 90) * 0.42);
+    return (
+      <View style={[styles.fill, { padding: pad }]}>
+        <Top m={m} />
+        <View style={[styles.row, styles.fill, { alignItems: 'flex-start' }]}>
+          <View style={{ width: main }}>
+            <View style={{ borderBottomWidth: 1, borderColor: FAINT, marginBottom: 8, alignItems: 'center' }}>
+              <World m={m} width={worldH * (820 / 360)} height={worldH} />
+            </View>
+            <Sequencer m={m} gb={gb} width={main} height={height - worldH * (m.view === 1 ? 0.5 : 1) - 110} />
+          </View>
+          <View style={{ marginLeft: pad, width: right }}>{controls(right)}</View>
+        </View>
+      </View>
+    );
+  }
 
   if (wide) {
     const left = Math.min(460, width * 0.42);
