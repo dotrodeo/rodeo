@@ -33,6 +33,19 @@ export function fromBase64(s: string): number[] {
 
 export const groovebox = new Groovebox();
 
+/** The Rodeo's sound out of the phone's speaker or headphones, or not (iOS: the
+ *  module plays its USB audio input through; elsewhere there's no such thing). */
+export async function setPhoneOut(mode: 'off' | 'speaker' | 'headphones') {
+  const midi = RodeoMidi;
+  groovebox.patch({ out: { mode, state: groovebox.model.out.state } });
+  if (!midi?.audioOut) {
+    groovebox.patch({ out: { mode, state: mode === 'off' ? 'off' : 'unsupported' } });
+    return;
+  }
+  const state = await midi.audioOut(mode);
+  groovebox.patch({ out: { mode, state } });
+}
+
 let started = false;
 
 function start() {
@@ -85,6 +98,7 @@ function start() {
     demo(true);
   };
 
+  midi.addListener('onAudio', (e) => groovebox.patch({ out: { ...groovebox.model.out, state: e.state } }));
   midi.addListener('onData', (e) => groovebox.client.receive(fromBase64(e.data)));
   midi.addListener('onDevices', () => {
     // the Rodeo may have gone: check it still answers to its name

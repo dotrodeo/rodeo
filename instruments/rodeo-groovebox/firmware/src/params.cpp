@@ -604,7 +604,7 @@ int PagesNow()
 
 const char* PageNow()
 {
-    static const char* const kMainNames[kMainPages] = {"PLAY", "SETUP", "SCREEN"};
+    static const char* const kMainNames[kMainPages] = {"PLAY", "SETUP", "OUTPUT"};
     int page = value[kPage];
     if(value[kMain])
         return page >= 0 && page < kMainPages ? kMainNames[page] : "?";

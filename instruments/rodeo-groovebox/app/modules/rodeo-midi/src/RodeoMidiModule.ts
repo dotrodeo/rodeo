@@ -12,6 +12,10 @@ export declare class RodeoMidi extends NativeModule<RodeoMidiEvents> {
   disconnect(): void;
   /** Whole messages. False when nothing is connected or the send failed. */
   send(bytes: number[]): boolean;
+  /** iOS only: the Rodeo's sound (its USB audio) out of the phone: 'speaker',
+   *  'headphones' or 'off'. Resolves to what's playing now, or why not:
+   *  'no-audio', 'no-headphones', 'no-mic'. Missing on Android and the web. */
+  audioOut?(mode: 'off' | 'speaker' | 'headphones'): Promise<string>;
 }
 
 // Optional: in Expo Go, or a build made before the module, it's missing, and the

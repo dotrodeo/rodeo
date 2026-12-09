@@ -10,7 +10,8 @@
       "bundleIdentifier": "rodeo.rodeooh.groovebox",
       "supportsTablet": true,
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSMicrophoneUsageDescription": "Plays the Rodeo's sound, which comes in over its USB cable, out of the phone's speaker or headphones. Nothing is recorded."
       }
     },
     "android": {

@@ -134,7 +134,7 @@ export function runDemo(gb: Groovebox): () => void {
   const patterns = demoPatterns();
   let step = 0;
   let playing = true;
-  gb.patch({ ...initialModel(), status: 'demo', params, values, patterns, kits: ['808', 'TAPE', 'METAL', 'DUST'], kit: '808', playing: true, step: 0 });
+  gb.patch({ ...initialModel(), status: 'demo', params, values, patterns, kits: ['808', 'TAPE', 'METAL', 'DUST'], kit: '808', playing: true, step: 0, out: gb.model.out });
   gb.demo = {
     play(on) {
       playing = on;
@@ -161,6 +161,6 @@ export function runDemo(gb: Groovebox): () => void {
   return () => {
     clearTimeout(timer);
     gb.demo = null;
-    gb.patch(initialModel());
+    gb.patch({ ...initialModel(), out: gb.model.out });
   };
 }

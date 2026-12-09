@@ -12,10 +12,10 @@ import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
-import { groovebox as gb, useGroovebox } from '../connection';
-import { type Model, PATTERNS, TRACKS, denorm, itemLabel, meterBar, norm, pagesOf, show } from '../groovebox';
+import { groovebox as gb, setPhoneOut, useGroovebox } from '../connection';
+import { type Model, PATTERNS, TRACKS, denorm, itemLabel, norm, pagesOf, show } from '../groovebox';
 import { Knob } from './Knob';
-import { Chip, Sequencer } from './Sequencer';
+import { Sequencer } from './Sequencer';
 import { BG, DIM, FAINT, INK, MAIN_COLOR, MONO, tint, trackColor } from './theme';
 
 export default function App() {
@@ -69,18 +69,15 @@ function Screen() {
 }
 
 function Top({ m }: { m: Model }) {
-  const status =
-    m.status === 'demo' ? 'DEMO · PLUG IN THE RODEO' : m.status === 'ready' ? `LIVE · ${(m.device ?? 'RODEO').toUpperCase()}` : m.status === 'connecting' ? 'CONNECTING' : m.status === 'not-rodeo' ? 'NOT A GROOVEBOX' : 'NO RODEO';
+  // The Rodeo's connection, as a light: green live, amber connecting, dim the demo
+  const live = m.status === 'ready';
+  const light = live ? TRACKS[1].color : m.status === 'connecting' ? MAIN_COLOR : m.status === 'not-rodeo' ? TRACKS[0].color : DIM;
+  const what = live ? 'LIVE' : m.status === 'connecting' ? 'CONNECTING' : m.status === 'not-rodeo' ? 'NOT A GROOVEBOX' : 'DEMO';
   return (
     <View style={[styles.row, styles.top]}>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.brand}>RODEO GROOVEBOX</Text>
-        <Text style={[styles.small, { color: m.status === 'ready' ? TRACKS[1].color : DIM }]} numberOfLines={1}>
-          {status}
-        </Text>
-        <Text style={styles.small} numberOfLines={1}>
-          {m.said ? m.said.toUpperCase() : ' '}
-        </Text>
+      <View style={[styles.row, { flex: 1 }]}>
+        <Text style={styles.brand} numberOfLines={1}>RODEO GROOVEBOX</Text>
+        <View accessibilityLabel={what} style={[styles.light, { backgroundColor: light, shadowColor: light, shadowOpacity: live ? 0.9 : 0 }]} />
       </View>
       <Pressable onPress={() => gb.selectMain()} hitSlop={8}>
         <Text style={styles.tempo}>{m.values.tempo ?? 120}</Text>
@@ -214,6 +211,7 @@ function Pages({ m, width }: { m: Model; width: number }) {
           </Pressable>
         ))}
       </ScrollView>
+      {page.items[0]?.key === 'phoneout' ? <PhoneOut m={m} /> : (
       <View style={[styles.row, { justifyContent: 'space-between', marginTop: 8 }]}>
         {page.items.map((it) => {
           const p = m.params[it.key];
@@ -239,15 +237,55 @@ function Pages({ m, width }: { m: Model; width: number }) {
           );
         })}
       </View>
+      )}
+    </View>
+  );
+}
+
+const OUTS = [
+  ['off', 'OFF'],
+  ['speaker', 'SPEAKER'],
+  ['headphones', 'HEADPHONES'],
+] as const;
+const OUT_STATES: Record<string, string> = {
+  off: "THE RODEO'S OUTPUTS ONLY",
+  speaker: "THE RODEO'S SOUND IS PLAYING ON THE PHONE'S SPEAKER",
+  headphones: "THE RODEO'S SOUND IS PLAYING ON YOUR HEADPHONES",
+  'no-audio': "NO SOUND FROM THE RODEO: IS ITS USB CABLE IN?",
+  'no-headphones': 'NO HEADPHONES: CONNECT BLUETOOTH ONES (THE RODEO HAS THE PORT)',
+  'no-mic': 'ALLOW THE MICROPHONE IN SETTINGS: IOS COUNTS THE RODEO AS ONE',
+  unsupported: 'NOT ON THIS PHONE YET',
+};
+
+// The Main page's OUTPUT in the app: the Rodeo's sound out of the phone too, its
+// speaker or headphones (the Pi screen has HDMI in this place)
+function PhoneOut({ m }: { m: Model }) {
+  return (
+    <View style={{ marginTop: 14, minHeight: 96 }}>
+      <View style={styles.row}>
+        {OUTS.map(([mode, label]) => {
+          const on = m.out.mode === mode;
+          return (
+            <Pressable
+              key={mode}
+              onPress={() => void setPhoneOut(mode)}
+              style={[styles.patBtn, { paddingVertical: 14, borderColor: on ? MAIN_COLOR : FAINT, backgroundColor: on ? tint(MAIN_COLOR, 0.15) : 'transparent' }]}
+            >
+              <Text style={[styles.tabText, { color: on ? MAIN_COLOR : INK }]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Text style={[styles.small, { marginTop: 10, color: m.out.state === m.out.mode ? DIM : MAIN_COLOR }]}>
+        {OUT_STATES[m.out.state] ?? m.out.state.toUpperCase()}
+      </Text>
     </View>
   );
 }
 
 function Patterns({ m }: { m: Model }) {
   const t = m.track;
-  const bar = meterBar(m.values.meter ?? 0); // LEN steps a bar of the time signature, by ones under a bar
   const color = trackColor(t);
-  const p = m.patterns[t];
   return (
     <View style={{ marginTop: 10 }}>
       <View style={styles.row}>
@@ -265,15 +303,6 @@ function Patterns({ m }: { m: Model }) {
           );
         })}
       </View>
-      <View style={[styles.row, { marginTop: 8, flexWrap: 'wrap' }]}>
-        <Text style={[styles.small, { width: 38 }]}>EDIT</Text>
-        <Chip text="◀" color={color} onPress={() => gb.patternOp(t, 2)} />
-        <Chip text="▶" color={color} onPress={() => gb.patternOp(t, 3)} />
-        <Chip text="LEN−" color={color} onPress={() => p && gb.patternOp(t, 4, Math.max(1, p.len - (p.len > bar ? bar : 1)))} />
-        <Chip text={`${p?.len ?? 16}`} color={color} on onPress={() => {}} />
-        <Chip text="LEN+" color={color} onPress={() => p && gb.patternOp(t, 4, Math.min(64, p.len + (p.len >= bar ? bar : 1)))} />
-        <Chip text="HOLD: CLEAR" color={color} onPress={() => {}} onLongPress={() => gb.patternOp(t, 0)} />
-      </View>
     </View>
   );
 }
@@ -283,6 +312,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: BG },
   row: { flexDirection: 'row', alignItems: 'center' },
   top: { paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: FAINT },
+  light: { width: 9, height: 9, borderRadius: 4.5, marginLeft: 10, shadowRadius: 5, shadowOffset: { width: 0, height: 0 } },
   brand: { fontFamily: MONO, color: INK, fontSize: 15, letterSpacing: 3, fontWeight: '600' },
   small: { fontFamily: MONO, color: DIM, fontSize: 10, letterSpacing: 1.5, marginTop: 2 },
   tempo: { fontFamily: MONO, color: INK, fontSize: 26, fontWeight: '600', textAlign: 'right' },

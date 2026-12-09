@@ -3,6 +3,7 @@
 // has one of the given words in it and passes bytes both ways. It knows nothing of
 // the protocol: the JavaScript side (@dotrodeo/rodeo-host) reassembles SysEx that
 // CoreMIDI splits across packets.
+import AVFoundation
 import CoreMIDI
 import ExpoModulesCore
 
@@ -13,18 +14,23 @@ public class RodeoMidiModule: Module {
   private var source: MIDIEndpointRef = 0
   private var destination: MIDIEndpointRef = 0
   private var connectedName: String?
+  private var engine: AVAudioEngine?
+  private var audioMode = "off"
+  private var routeObserver: NSObjectProtocol?
 
   public func definition() -> ModuleDefinition {
     Name("RodeoMidi")
 
     // onData: { data: base64 bytes }; onDevices: the list changed (plugged in or out)
-    Events("onData", "onDevices")
+    Events("onData", "onDevices", "onAudio")
 
     OnCreate {
       self.setUp()
     }
 
     OnDestroy {
+      self.stopAudio()
+      if let o = self.routeObserver { NotificationCenter.default.removeObserver(o) }
       self.disconnect()
       if self.client != 0 { MIDIClientDispose(self.client) }
     }
@@ -61,6 +67,23 @@ public class RodeoMidiModule: Module {
       self.disconnect()
     }
 
+    /** The Rodeo's sound on the phone: its USB audio (inputs 1 and 2 are its mix)
+     *  played out of the phone's speaker ("speaker") or the headphones it has
+     *  ("headphones": Bluetooth, the USB-C port being the Rodeo's), or not
+     *  ("off"). Returns what's playing now: the mode, or why not ("no-audio": the
+     *  Rodeo's USB audio isn't there, "no-headphones", "no-mic": the microphone
+     *  permission, which iOS asks for to read any input, was refused). */
+    AsyncFunction("audioOut") { (mode: String, promise: Promise) in
+      self.audioMode = mode
+      let start = { DispatchQueue.main.async { promise.resolve(self.startAudio()) } }
+      // Reading the Rodeo's USB input counts as recording: iOS asks once
+      if mode != "off" && AVAudioSession.sharedInstance().recordPermission == .undetermined {
+        AVAudioSession.sharedInstance().requestRecordPermission { _ in start() }
+      } else {
+        start()
+      }
+    }
+
     /** Bytes to the device: whole messages, SysEx of any length included. */
     Function("send") { (bytes: [Int]) -> Bool in
       self.send(bytes.map { UInt8(truncatingIfNeeded: $0) })
@@ -94,6 +117,75 @@ public class RodeoMidiModule: Module {
       }
     }
     MIDIOutputPortCreate(client, "Rodeo out" as CFString, &outPort)
+  }
+
+  // ---- the sound
+
+  private func stopAudio() {
+    engine?.stop()
+    engine = nil
+  }
+
+  private func startAudio() -> String {
+    stopAudio()
+    let session = AVAudioSession.sharedInstance()
+    if audioMode != "speaker" && audioMode != "headphones" {
+      try? session.setActive(false, options: .notifyOthersOnDeactivation)
+      return "off"
+    }
+    if session.recordPermission == .denied { return "no-mic" }
+    do {
+      let speaker = audioMode == "speaker"
+      try session.setCategory(.playAndRecord, mode: .default,
+                              options: speaker ? [.defaultToSpeaker] : [.allowBluetoothA2DP])
+      try session.setPreferredIOBufferDuration(0.005)
+      try session.setActive(true)
+      guard let usb = session.availableInputs?.first(where: { $0.portType == .usbAudio }) else {
+        try? session.setActive(false)
+        return "no-audio"
+      }
+      try session.setPreferredInput(usb)
+      try? session.setPreferredInputNumberOfChannels(2) // the mix: the first two of its four
+      try session.overrideOutputAudioPort(speaker ? .speaker : .none)
+      if !speaker {
+        // Headphones only: never back out of the Rodeo's own USB port (that
+        // would play the Rodeo into itself), nor the phone's earpiece
+        let outs = session.currentRoute.outputs.map { $0.portType }
+        let phones: [AVAudioSession.Port] = [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP, .headphones, .airPlay]
+        if !outs.contains(where: { phones.contains($0) }) {
+          try? session.setActive(false)
+          return "no-headphones"
+        }
+      }
+      let e = AVAudioEngine()
+      let input = e.inputNode
+      let format = input.inputFormat(forBus: 0)
+      guard format.channelCount > 0, format.sampleRate > 0 else { return "no-audio" }
+      let stereo = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: min(2, format.channelCount))
+      e.connect(input, to: e.mainMixerNode, format: stereo)
+      try e.start()
+      engine = e
+      watchRoute()
+      return audioMode
+    } catch {
+      stopAudio()
+      return "no-audio"
+    }
+  }
+
+  // The route changes (the Rodeo unplugged, headphones gone): start again, or
+  // stop, and tell the app
+  private func watchRoute() {
+    if routeObserver != nil { return }
+    routeObserver = NotificationCenter.default.addObserver(
+      forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+    ) { [weak self] note in
+      guard let self = self, self.audioMode != "off" else { return }
+      let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
+        .flatMap { AVAudioSession.RouteChangeReason(rawValue: $0) }
+      guard reason == .newDeviceAvailable || reason == .oldDeviceUnavailable else { return }
+      self.sendEvent("onAudio", ["state": self.startAudio()])
+    }
   }
 
   private func send(_ bytes: [UInt8]) -> Bool {

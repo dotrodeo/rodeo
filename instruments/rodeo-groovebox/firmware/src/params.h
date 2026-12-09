@@ -178,7 +178,7 @@ const insert::Settings& Insert(int track);
 //   PLAY    tempo, swing, meter, bars
 //   SETUP   master, the send effect (its size is on each track's MIX page),
 //           sync, mirror
-//   SCREEN  HDMI audio
+//   OUTPUT  where the sound goes besides the Rodeo: HDMI (the Pi screen)
 
 /** How many pages track t has (6, 8 or 9: the drums 6, the chords 8, bass
  *  and lead 9 with OSC 2). */

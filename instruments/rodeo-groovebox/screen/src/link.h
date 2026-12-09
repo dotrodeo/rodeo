@@ -535,7 +535,7 @@ struct Link
         {
             static const char* main[3][5] = {{"PLAY", "tempo", "swing", "meter", "bars"},
                                              {"SETUP", "master", "fx", "sync", "mirror"},
-                                             {"SCREEN", "hdmi", "", "", ""}};
+                                             {"OUTPUT", "hdmi", "", "", ""}};
             int pg           = model.page >= 0 && model.page < 3 ? model.page : 0;
             model.page_title = main[pg][0];
             for(int k = 0; k < 4; k++)

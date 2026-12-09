@@ -91,7 +91,7 @@ test('pages: as the screen lays them out', () => {
   assert.deepEqual(pagesOf(-1).map((p) => p.items.map((i) => i.label)), [
     ['TEMPO', 'SWING', 'METER', 'BARS'],
     ['MASTER', 'SEND FX', 'SYNC', 'MIRROR'],
-    ['HDMI'],
+    ['PHONE'],
   ]);
 });
 

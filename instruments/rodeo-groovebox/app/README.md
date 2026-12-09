@@ -20,8 +20,15 @@ driver.
   four knobs each, one per encoder. Drag up or down on a knob to turn it; a
   choice moves a notch at a time. Double-tap a knob to put it back to the
   firmware's default.
-- **Patterns:** the track's eight patterns (a dashed one is queued for the next
-  bar), shift earlier or later, length, and clear (hold it).
+- **Patterns:** the track's eight, A to H (a dashed one is queued for the next
+  bar). Shift, length and clear are the Rodeo's encoders' job.
+- **Levels:** each track's tab shows its level and its sound moving under it,
+  as the Pi screen's mixer does; MAIN's shows the master.
+- **Output (Main's OUTPUT page):** the Rodeo's sound out of the phone too, its
+  speaker or Bluetooth headphones (the USB-C port is the Rodeo's). On iOS the
+  module plays the Rodeo's USB audio input (its mix, channels 1 and 2) straight
+  through; iOS calls that recording, so it asks for the microphone once. Where
+  the Pi screen has HDMI in this place, the app has the phone.
 - **Sequencer:** the drum track's eight lanes; the other tracks' steps or piano
   roll (STEPS / ROLL). Tap a cell to put a hit or a note in or take it out, hold
   one to accent it. The chords hold up to three notes a step. It shows bars of

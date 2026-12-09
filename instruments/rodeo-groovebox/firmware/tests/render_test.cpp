@@ -264,8 +264,8 @@ void TestStore()
     params::Set(params::kPage, 0);
     bool play = params::SliderNow(3) == params::kBars && params::Get(params::kBars) == 4;
     params::Set(params::kPage, 2);
-    Check(play && !strcmp(params::PageNow(), "SCREEN") && params::SliderNow(0) == params::kHdmi && params::SliderNow(1) == -1,
-          "params: BARS on Main's PLAY, four to start; HDMI on SCREEN, alone");
+    Check(play && !strcmp(params::PageNow(), "OUTPUT") && params::SliderNow(0) == params::kHdmi && params::SliderNow(1) == -1,
+          "params: BARS on Main's PLAY, four to start; HDMI on OUTPUT, alone");
     params::Set(params::kPage, 0);
     params::Set(params::kMain, 0);
     {

@@ -235,7 +235,7 @@ const SYNTH_PAGES = [
 const MAIN_PAGES = [
   ['PLAY', 'tempo', 'swing', 'meter', 'bars'],
   ['SETUP', 'master', 'fx', 'sync', 'mirror'],
-  ['SCREEN', 'hdmi'], // a page's empty places are left out
+  ['OUTPUT', 'phoneout'], // the phone's own output, not the Pi's HDMI; a page's empty places are left out
 ];
 
 export type PageItem = { key: string; label: string };
@@ -246,7 +246,7 @@ export function pagesOf(track: number): Page[] {
   if (track < 0) {
     return MAIN_PAGES.map(([title, ...keys]) => ({
       title,
-      items: keys.map((k) => ({ key: k, label: k === 'fx' ? 'SEND FX' : label(k) })),
+      items: keys.map((k) => ({ key: k, label: k === 'fx' ? 'SEND FX' : k === 'phoneout' ? 'PHONE' : label(k) })),
     }));
   }
   const rows = track === 0 ? DRUM_PAGES : track === 3 ? SYNTH_PAGES.filter((r) => r[0] !== 'OSC 2') : SYNTH_PAGES;
@@ -364,6 +364,10 @@ export type Model = {
   patterns: (Pattern | null)[]; // each track's playing pattern
   hits: { t: number; note: number; vel: number; at: number }[]; // the last few notes played
   said: string | null;
+  /** The Rodeo's sound out of the phone (the app's OUTPUT page): what was asked
+   *  for, and what's playing ('off', 'speaker', 'headphones', or why not:
+   *  'no-audio', 'no-headphones', 'no-mic', 'unsupported') */
+  out: { mode: 'off' | 'speaker' | 'headphones'; state: string };
 };
 
 export const initialModel = (): Model => ({
@@ -390,6 +394,7 @@ export const initialModel = (): Model => ({
   patterns: [null, null, null, null],
   hits: [],
   said: null,
+  out: { mode: 'off', state: 'off' },
 });
 
 /** A track's step now: (the step since Start - from) % its length. */
