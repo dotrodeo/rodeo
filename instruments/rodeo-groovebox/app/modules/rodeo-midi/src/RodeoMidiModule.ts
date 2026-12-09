@@ -15,6 +15,8 @@ export declare class RodeoMidi extends NativeModule<RodeoMidiEvents> {
   /** iOS only: the Rodeo's sound (its USB audio) out of the phone: 'speaker',
    *  'headphones' or 'off'. Resolves to what's playing now, or why not:
    *  'no-audio', 'no-headphones', 'no-mic'. Missing on Android and the web. */
+  /** iOS only: 'mac' when the iPhone app runs on a Mac, else 'ios'. */
+  platform?(): 'mac' | 'ios';
   audioOut?(mode: 'off' | 'speaker' | 'headphones'): Promise<string>;
 }
 

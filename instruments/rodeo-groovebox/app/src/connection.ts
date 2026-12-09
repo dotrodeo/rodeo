@@ -33,6 +33,10 @@ export function fromBase64(s: string): number[] {
 
 export const groovebox = new Groovebox();
 
+/** Where the app runs: a phone ('ios'), the iPhone app on a Mac ('mac'), or
+ *  elsewhere (Android, the web). */
+export const platform: 'ios' | 'mac' | 'other' = RodeoMidi?.platform?.() ?? 'other';
+
 /** The Rodeo's sound out of the phone's speaker or headphones, or not (iOS: the
  *  module plays its USB audio input through; elsewhere there's no such thing). */
 export async function setPhoneOut(mode: 'off' | 'speaker' | 'headphones') {

@@ -12,7 +12,7 @@ import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
-import { groovebox as gb, setPhoneOut, useGroovebox } from '../connection';
+import { groovebox as gb, platform, setPhoneOut, useGroovebox } from '../connection';
 import { type Model, PATTERNS, TRACKS, denorm, itemLabel, norm, pagesOf, show } from '../groovebox';
 import { Knob } from './Knob';
 import { Sequencer } from './Sequencer';
@@ -242,18 +242,18 @@ function Pages({ m, width }: { m: Model; width: number }) {
   );
 }
 
-const OUTS = [
-  ['off', 'OFF'],
-  ['speaker', 'SPEAKER'],
-  ['headphones', 'HEADPHONES'],
-] as const;
+// On a Mac the one output is the Mac's (whatever its sound settings say)
+const OUTS =
+  platform === 'mac'
+    ? ([['off', 'OFF'], ['speaker', 'THIS MAC']] as const)
+    : ([['off', 'OFF'], ['speaker', 'SPEAKER'], ['headphones', 'HEADPHONES']] as const);
 const OUT_STATES: Record<string, string> = {
   off: "THE RODEO'S OUTPUTS ONLY",
-  speaker: "THE RODEO'S SOUND IS PLAYING ON THE PHONE'S SPEAKER",
+  speaker: platform === 'mac' ? "THE RODEO'S SOUND IS PLAYING ON THIS MAC" : "THE RODEO'S SOUND IS PLAYING ON THE PHONE'S SPEAKER",
   headphones: "THE RODEO'S SOUND IS PLAYING ON YOUR HEADPHONES",
   'no-audio': "NO SOUND FROM THE RODEO: IS ITS USB CABLE IN?",
   'no-headphones': 'NO HEADPHONES: CONNECT BLUETOOTH ONES (THE RODEO HAS THE PORT)',
-  'no-speaker': "IOS WON'T PLAY THE RODEO ON THE SPEAKER WHILE IT'S PLUGGED IN",
+  'no-speaker': "THE SPEAKER ISN'T AVAILABLE RIGHT NOW",
   'no-mic': 'ALLOW THE MICROPHONE IN SETTINGS: IOS COUNTS THE RODEO AS ONE',
   unsupported: 'NOT ON THIS PHONE YET',
 };

@@ -75,6 +75,24 @@ module (without the module the app runs its demo). With a Mac and Xcode,
 `npx expo run:ios --device` builds and installs it. Without one, the build runs
 in the cloud: see [Building without a Mac](#building-without-a-mac).
 
+## On a Mac
+
+The iPhone app runs on an Apple Silicon Mac as it is ("Designed for iPad"):
+build for that destination, then wrap the app the way the Mac runs iPhone apps.
+
+```sh
+cd ios
+xcodebuild -workspace RodeoGroovebox.xcworkspace -scheme RodeoGroovebox -configuration Release \
+  -destination 'platform=macOS,arch=arm64,variant=Designed for iPad' build
+mkdir -p "/Applications/Rodeo Groovebox.app/Wrapper"
+ditto <products>/Release-iphoneos/RodeoGroovebox.app "/Applications/Rodeo Groovebox.app/Wrapper/RodeoGroovebox.app"
+ln -s Wrapper/RodeoGroovebox.app "/Applications/Rodeo Groovebox.app/WrappedBundle"
+```
+
+The first build needs the Mac among the team's devices: run it once from Xcode
+on "My Mac (Designed for iPad)". On a Mac, OUTPUT plays the Rodeo out of the
+Mac's own sound output, whichever the system has.
+
 ## Building without a Mac
 
 Not set up yet. The options: EAS Build (Expo's cloud) or a GitHub Actions macOS

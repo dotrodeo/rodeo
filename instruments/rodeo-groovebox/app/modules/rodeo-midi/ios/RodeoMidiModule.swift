@@ -85,6 +85,12 @@ public class RodeoMidiModule: Module {
       }
     }
 
+    /** "mac" when this is the iPhone app running on a Mac, else "ios": the Mac
+     *  has one output, whatever the system's is, and no speaker of the phone's. */
+    Function("platform") { () -> String in
+      ProcessInfo.processInfo.isiOSAppOnMac ? "mac" : "ios"
+    }
+
     /** Bytes to the device: whole messages, SysEx of any length included. */
     Function("send") { (bytes: [Int]) -> Bool in
       self.send(bytes.map { UInt8(truncatingIfNeeded: $0) })
@@ -136,6 +142,9 @@ public class RodeoMidiModule: Module {
     }
     if session.recordPermission == .denied { return "no-mic" }
     let speaker = audioMode == "speaker"
+    // On a Mac, "speaker" is the Mac's own output, whichever the system has:
+    // only the input is checked, so the Mac's microphone is never played
+    let mac = ProcessInfo.processInfo.isiOSAppOnMac
     let wanted: [AVAudioSession.Port] = speaker
       ? [.builtInSpeaker]
       : [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP, .headphones, .airPlay]
@@ -143,7 +152,7 @@ public class RodeoMidiModule: Module {
     // turn until the route is that (other apps get it; iOS doesn't say which
     // way it takes). The route settles a moment after each ask.
     typealias Way = (opts: AVAudioSession.CategoryOptions, mode: AVAudioSession.Mode, force: Bool)
-    let ways: [Way] = speaker
+    let ways: [Way] = mac ? [([], .default, false)] : speaker
       ? [([], .default, false), ([.defaultToSpeaker], .default, false), ([], .default, true),
          ([.defaultToSpeaker], .measurement, false), ([], .measurement, true), ([.defaultToSpeaker], .videoRecording, false)]
       : [([.allowBluetoothA2DP], .default, false), ([.allowBluetoothA2DP, .allowBluetooth], .default, false)]
@@ -170,7 +179,7 @@ public class RodeoMidiModule: Module {
         // phone's microphone (the room feeds back), never back out of the Rodeo
         let ins = session.currentRoute.inputs.map { $0.portType }
         let outs = session.currentRoute.outputs.map { $0.portType }
-        if ins == [.usbAudio] && outs.contains(where: { wanted.contains($0) }) {
+        if ins == [.usbAudio] && (mac || outs.contains(where: { wanted.contains($0) })) {
           found = true
           break
         }
