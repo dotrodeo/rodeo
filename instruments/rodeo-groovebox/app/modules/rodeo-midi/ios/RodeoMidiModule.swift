@@ -17,6 +17,7 @@ public class RodeoMidiModule: Module {
   private var engine: AVAudioEngine?
   private var audioMode = "off"
   private var routeObserver: NSObjectProtocol?
+  private let audioQueue = DispatchQueue(label: "rodeo.audio") // the route takes a moment to settle: off the main thread
 
   public func definition() -> ModuleDefinition {
     Name("RodeoMidi")
@@ -75,7 +76,7 @@ public class RodeoMidiModule: Module {
      *  permission, which iOS asks for to read any input, was refused). */
     AsyncFunction("audioOut") { (mode: String, promise: Promise) in
       self.audioMode = mode
-      let start = { DispatchQueue.main.async { promise.resolve(self.startAudio()) } }
+      let start = { self.audioQueue.async { promise.resolve(self.startAudio()) } }
       // Reading the Rodeo's USB input counts as recording: iOS asks once
       if mode != "off" && AVAudioSession.sharedInstance().recordPermission == .undetermined {
         AVAudioSession.sharedInstance().requestRecordPermission { _ in start() }
@@ -134,48 +135,57 @@ public class RodeoMidiModule: Module {
       return "off"
     }
     if session.recordPermission == .denied { return "no-mic" }
+    let speaker = audioMode == "speaker"
+    let wanted: [AVAudioSession.Port] = speaker
+      ? [.builtInSpeaker]
+      : [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP, .headphones, .airPlay]
+    // Ways to ask iOS for the Rodeo's input and the phone's output, tried in
+    // turn until the route is that (other apps get it; iOS doesn't say which
+    // way it takes). The route settles a moment after each ask.
+    typealias Way = (opts: AVAudioSession.CategoryOptions, mode: AVAudioSession.Mode, force: Bool)
+    let ways: [Way] = speaker
+      ? [([], .default, false), ([.defaultToSpeaker], .default, false), ([], .default, true),
+         ([.defaultToSpeaker], .measurement, false), ([], .measurement, true), ([.defaultToSpeaker], .videoRecording, false)]
+      : [([.allowBluetoothA2DP], .default, false), ([.allowBluetoothA2DP, .allowBluetooth], .default, false)]
+    var tried: [String] = []
+    var found = false
+    for w in ways {
+      do {
+        try session.setCategory(.playAndRecord, mode: w.mode, options: w.opts)
+        try? session.setPreferredIOBufferDuration(0.005)
+        try session.setActive(true)
+        guard let usb = session.availableInputs?.first(where: { $0.portType == .usbAudio }) else {
+          try? session.setActive(false)
+          return "no-audio"
+        }
+        try session.setPreferredInput(usb)
+        if w.force {
+          try? session.overrideOutputAudioPort(.speaker)
+          Thread.sleep(forTimeInterval: 0.15)
+          try? session.setPreferredInput(usb)
+        }
+        try? session.setPreferredInputNumberOfChannels(2) // the mix: the first two of its four
+        Thread.sleep(forTimeInterval: 0.25)
+        // Play only the Rodeo's input, and only where it was asked: never the
+        // phone's microphone (the room feeds back), never back out of the Rodeo
+        let ins = session.currentRoute.inputs.map { $0.portType }
+        let outs = session.currentRoute.outputs.map { $0.portType }
+        if ins == [.usbAudio] && outs.contains(where: { wanted.contains($0) }) {
+          found = true
+          break
+        }
+        tried.append("\(tried.count + 1): in " + ins.map { $0.rawValue }.joined(separator: "+")
+          + " out " + outs.map { $0.rawValue }.joined(separator: "+"))
+        try? session.overrideOutputAudioPort(.none)
+      } catch {
+        tried.append("\(tried.count + 1): \(error.localizedDescription)")
+      }
+    }
+    if !found {
+      try? session.setActive(false)
+      return (speaker ? "no-speaker:" : "no-headphones:") + tried.joined(separator: " / ")
+    }
     do {
-      let speaker = audioMode == "speaker"
-      // No speaker override and no defaultToSpeaker: either one moves the input
-      // to the phone's own microphone too (iOS: "the built-in speaker and
-      // microphone"), and the speaker then plays the room back into itself
-      try session.setCategory(.playAndRecord, mode: .default, options: speaker ? [] : [.allowBluetoothA2DP])
-      try session.setPreferredIOBufferDuration(0.005)
-      try session.setActive(true)
-      guard let usb = session.availableInputs?.first(where: { $0.portType == .usbAudio }) else {
-        try? session.setActive(false)
-        return "no-audio"
-      }
-      try session.setPreferredInput(usb)
-      try? session.setPreferredInputNumberOfChannels(2) // the mix: the first two of its four
-      if speaker && !session.currentRoute.outputs.contains(where: { $0.portType == .builtInSpeaker }) {
-        // A USB device with outputs takes the whole route, so the sound would go
-        // back to the Rodeo. Force the speaker (which takes the phone's mic as
-        // well), then ask for the Rodeo's input again: the check below stops it
-        // if iOS keeps the mic
-        try? session.overrideOutputAudioPort(.speaker)
-        try? session.setPreferredInput(usb)
-        try? session.setPreferredInputNumberOfChannels(2)
-      }
-      // Whatever iOS settled on, play only the Rodeo's input, and only to where
-      // it was asked for: never the phone's microphone (feedback), never back
-      // out of the Rodeo's own port
-      let ins = session.currentRoute.inputs.map { $0.portType }
-      let outs = session.currentRoute.outputs.map { $0.portType }
-      let route = "in " + ins.map { $0.rawValue }.joined(separator: "+") + ", out " + outs.map { $0.rawValue }.joined(separator: "+")
-      let wanted: [AVAudioSession.Port] = speaker
-        ? [.builtInSpeaker]
-        : [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP, .headphones, .airPlay]
-      if ins != [.usbAudio] {
-        try? session.overrideOutputAudioPort(.none)
-        try? session.setActive(false)
-        return "no-audio:" + route
-      }
-      if !outs.contains(where: { wanted.contains($0) }) {
-        try? session.overrideOutputAudioPort(.none)
-        try? session.setActive(false)
-        return (speaker ? "no-speaker:" : "no-headphones:") + route
-      }
       let e = AVAudioEngine()
       let input = e.inputNode
       let format = input.inputFormat(forBus: 0)
@@ -203,12 +213,14 @@ public class RodeoMidiModule: Module {
       let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
         .flatMap { AVAudioSession.RouteChangeReason(rawValue: $0) }
       if reason == .newDeviceAvailable || reason == .oldDeviceUnavailable {
-        self.sendEvent("onAudio", ["state": self.startAudio()])
+        self.audioQueue.async { self.sendEvent("onAudio", ["state": self.startAudio()]) }
       } else if self.engine != nil
         && AVAudioSession.sharedInstance().currentRoute.inputs.map({ $0.portType }) != [.usbAudio] {
         // The input moved off the Rodeo by itself: stop before the room feeds back
-        self.stopAudio()
-        self.sendEvent("onAudio", ["state": "no-audio"])
+        self.audioQueue.async {
+          self.stopAudio()
+          self.sendEvent("onAudio", ["state": "no-audio"])
+        }
       }
     }
   }
