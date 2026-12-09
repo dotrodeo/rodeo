@@ -163,7 +163,7 @@ public class RodeoMidiModule: Module {
         try session.setCategory(.playAndRecord, mode: w.mode, options: w.opts)
         try? session.setPreferredIOBufferDuration(0.005)
         try session.setActive(true)
-        guard let usb = session.availableInputs?.first(where: { $0.portType == .usbAudio }) else {
+        guard let usb = session.availableInputs?.first(where: RodeoMidiModule.isRodeo) else {
           try? session.setActive(false)
           return "no-audio"
         }
@@ -177,14 +177,14 @@ public class RodeoMidiModule: Module {
         Thread.sleep(forTimeInterval: 0.25)
         // Play only the Rodeo's input, and only where it was asked: never the
         // phone's microphone (the room feeds back), never back out of the Rodeo
-        let ins = session.currentRoute.inputs.map { $0.portType }
+        let rodeoIn = session.currentRoute.inputs.count == 1 && session.currentRoute.inputs.allSatisfy(RodeoMidiModule.isRodeo)
         let outs = session.currentRoute.outputs.map { $0.portType }
-        if ins == [.usbAudio] && (mac || outs.contains(where: { wanted.contains($0) })) {
+        if rodeoIn && (mac || outs.contains(where: { wanted.contains($0) })) {
           found = true
           break
         }
-        tried.append("\(tried.count + 1): in " + ins.map { $0.rawValue }.joined(separator: "+")
-          + " out " + outs.map { $0.rawValue }.joined(separator: "+"))
+        tried.append("\(tried.count + 1): in " + session.currentRoute.inputs.map { $0.portName }.joined(separator: "+")
+          + " out " + session.currentRoute.outputs.map { $0.portName }.joined(separator: "+"))
         try? session.overrideOutputAudioPort(.none)
       } catch {
         tried.append("\(tried.count + 1): \(error.localizedDescription)")
@@ -192,6 +192,7 @@ public class RodeoMidiModule: Module {
     }
     if !found {
       try? session.setActive(false)
+      if mac { return "no-mac-input:" + tried.joined(separator: " / ") }
       return (speaker ? "no-speaker:" : "no-headphones:") + tried.joined(separator: " / ")
     }
     do {
@@ -224,7 +225,7 @@ public class RodeoMidiModule: Module {
       if reason == .newDeviceAvailable || reason == .oldDeviceUnavailable {
         self.audioQueue.async { self.sendEvent("onAudio", ["state": self.startAudio()]) }
       } else if self.engine != nil
-        && AVAudioSession.sharedInstance().currentRoute.inputs.map({ $0.portType }) != [.usbAudio] {
+        && !AVAudioSession.sharedInstance().currentRoute.inputs.allSatisfy(RodeoMidiModule.isRodeo) {
         // The input moved off the Rodeo by itself: stop before the room feeds back
         self.audioQueue.async {
           self.stopAudio()
@@ -260,6 +261,17 @@ public class RodeoMidiModule: Module {
       return n.takeRetainedValue() as String
     }
     return ""
+  }
+
+  /** The Rodeo's own USB audio, by its name, not any USB audio: a USB
+   *  microphone is one too, and playing that would feed back. */
+  private static func isRodeo(_ port: AVAudioSessionPortDescription) -> Bool {
+    guard port.portType == .usbAudio else { return false }
+    if ["rodeo", "groovebox"].contains(where: { port.portName.localizedCaseInsensitiveContains($0) }) { return true }
+    // A phone has one USB-C port, the Rodeo's: there a USB input of another name
+    // is still the Rodeo. A Mac can have several, so there only the name counts
+    return !ProcessInfo.processInfo.isiOSAppOnMac
+      && (AVAudioSession.sharedInstance().availableInputs ?? []).filter { $0.portType == .usbAudio }.count == 1
   }
 
   private static func stillThere(_ endpoint: MIDIEndpointRef) -> Bool {
