@@ -84,6 +84,7 @@ build for that destination, then wrap the app the way the Mac runs iPhone apps.
 cd ios
 xcodebuild -workspace RodeoGroovebox.xcworkspace -scheme RodeoGroovebox -configuration Release \
   -destination 'platform=macOS,arch=arm64,variant=Designed for iPad' build
+rm -rf "/Applications/Rodeo Groovebox.app"   # whole: macOS refuses a wrapper updated in place
 mkdir -p "/Applications/Rodeo Groovebox.app/Wrapper"
 ditto <products>/Release-iphoneos/RodeoGroovebox.app "/Applications/Rodeo Groovebox.app/Wrapper/RodeoGroovebox.app"
 ln -s Wrapper/RodeoGroovebox.app "/Applications/Rodeo Groovebox.app/WrappedBundle"
