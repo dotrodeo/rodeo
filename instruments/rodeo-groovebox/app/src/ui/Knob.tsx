@@ -81,7 +81,7 @@ export function Knob({ label, text, norm, color, choices, size, onTurn, onReset 
         <Circle cx={c} cy={c} r={r - 18} stroke={tint(color, 0.18)} strokeWidth={1} fill="none" />
       </Svg>
       <View style={[StyleSheet.absoluteFill, styles.center, { height: size }]} pointerEvents="none">
-        <Text style={[styles.value, { color: INK, fontSize: size * 0.16 }]} numberOfLines={1}>
+        <Text style={[styles.value, { color: INK, fontSize: size * (text.length > 5 ? 0.13 : text.length > 4 ? 0.145 : 0.16) }]} numberOfLines={1}>
           {text}
         </Text>
       </View>
