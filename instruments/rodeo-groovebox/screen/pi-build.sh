@@ -17,7 +17,6 @@ SUITE=${PI_SUITE:-trixie}
 CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/rodeo-groovebox
 SYSROOT=$CACHE/sysroot-$SUITE
 RAYLIB_TAG=$(sed -n 's/^RAYLIB_TAG *?= *//p' Makefile)
-RAYLIB=$CACHE/raylib-$RAYLIB_TAG-$SUITE
 
 # Debian names some of LLVM's tools only by version (llvm-ar-19)
 tool() { command -v "$1" || compgen -c "$1-" | grep -xE "$1-[0-9]+" | sort -V | tail -1 | grep .; }
@@ -40,6 +39,10 @@ fi
 # The Zero W's core, and the hard-float ABI Raspberry Pi OS uses; a fixed
 # address, like its own compiler (position-independent code is slower on ARMv6)
 ARM="--target=arm-linux-gnueabihf -mcpu=arm1176jzf-s -mfpu=vfp -mfloat-abi=hard -marm -fno-pie --sysroot=$SYSROOT"
+# raylib's Makefile sets no optimization for this platform, and the Zero needs it.
+# Its folder is named for the flags too, so changing them builds it again.
+RAYLIB_CC="$ARM -O2 -I$SYSROOT/usr/include/libdrm"
+RAYLIB=$CACHE/raylib-$RAYLIB_TAG-$SUITE-$(echo "$RAYLIB_CC" | sha256sum | cut -c1-8)
 
 if [ ! -f "$RAYLIB/src/libraylib.a" ]; then
     echo "building raylib $RAYLIB_TAG (once)"
@@ -48,7 +51,7 @@ if [ ! -f "$RAYLIB/src/libraylib.a" ]; then
         https://github.com/raysan5/raylib.git "$RAYLIB.part"
     # its Makefile looks for libdrm in this machine's /usr/include
     make -C "$RAYLIB.part/src" -j"$(nproc)" PLATFORM=PLATFORM_DRM GRAPHICS=GRAPHICS_API_OPENGL_ES2 \
-        CC="$CLANG $ARM -I$SYSROOT/usr/include/libdrm" AR="$AR" >"$CACHE/raylib.log" 2>&1 ||
+        CC="$CLANG $RAYLIB_CC" AR="$AR" >"$CACHE/raylib.log" 2>&1 ||
         { tail -30 "$CACHE/raylib.log"; exit 1; }
     mv "$RAYLIB.part" "$RAYLIB"
 fi
