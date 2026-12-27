@@ -117,8 +117,8 @@ firmware.
 | Clock (`F8`), 24 ppqn | Always while playing; also while stopped if external sync is off, so the screen can animate at tempo |
 | Start, Stop, Continue, Song Position | With the transport |
 
-TRS out mirrors these when a setting says so (off by default, so a TRS cable to a
-synth doesn't get notes it didn't ask for). The host protocol keeps its rule: it
+TRS out sends the clock, or the clock and notes, when `trsout` says so (off by
+default, so a TRS cable to a synth doesn't get notes it didn't ask for). The host protocol keeps its rule: it
 never claims a channel message. These notes and clock are the firmware's own MIDI.
 
 ### MIDI into the Rodeo (TRS, or USB from the Pi)
@@ -144,7 +144,7 @@ ids each and the globals sit above:
 | 24–47 | Track 2 (bass): the synth's shape, cutoff, resonance, envelope amount, attack, decay, sustain, release, glide, level, pan, FX send, … |
 | 48–71 | Track 3 (lead): the same set |
 | 72–95 | Track 4 (chords): the same set, plus the chord shape |
-| 96– | Global: tempo, swing, FX type and time, master level, selected track, selected page, external sync, TRS mirror |
+| 96– | Global: tempo, swing, FX type and time, master level, selected track, selected page, external sync, TRS out |
 
 Each parameter's `pot` stays empty: the pots follow the selected track and page,
 which a fixed `pot` can't say. The console still sees and sets every parameter, so a
@@ -242,7 +242,8 @@ nothing. Each track has its level, pan and a send to the shared chorus and rever
 - **The clock runs in the audio callback,** counting samples: a step triggers its
   voices in the block it falls in, so timing is good to one 16-frame block (0.33 ms)
   whatever the main loop is doing. The callback hands the MIDI it wants sent (notes,
-  clock) to the main loop through a lock-free queue, and the main loop sends it.
+  clock) to the main loop through a lock-free queue, and the main loop sends it over
+  USB; the TRS out it sends itself, a byte a block (`trs_out.h`).
 - **Mute** per track. No probability, ratchets, chaining or song mode in this
   iteration: each is a later step if the demo earns it.
 

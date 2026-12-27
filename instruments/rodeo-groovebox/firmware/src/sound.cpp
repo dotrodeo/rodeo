@@ -11,6 +11,8 @@
 
 namespace sound
 {
+TrsOut trs_out;
+
 namespace
 {
 constexpr size_t kMaxFrames = 64;
@@ -59,24 +61,30 @@ float         track_l[kMaxFrames], track_r[kMaxFrames], send[kMaxFrames];
 
 struct Out : seq::Output
 {
+    // As MIDI, over USB and out of the TRS jack
+    void Send(uint8_t status, uint8_t d1 = 0, uint8_t d2 = 0)
+    {
+        remote::Queue(status, d1, d2);
+        trs_out.Queue(status, d1, d2);
+    }
     void NoteOn(int t, int note, int vel) override
     {
         engines[t].On(params::Synth(t), note, vel);
-        remote::Queue((uint8_t)(0x90 | t), (uint8_t)note, (uint8_t)vel);
+        Send((uint8_t)(0x90 | t), (uint8_t)note, (uint8_t)vel);
     }
     void NoteOff(int t, int note) override
     {
         engines[t].Off(note);
-        remote::Queue((uint8_t)(0x80 | t), (uint8_t)note, 0);
+        Send((uint8_t)(0x80 | t), (uint8_t)note, 0);
     }
-    void Clock() override { remote::Queue(0xF8); }
+    void Clock() override { Send(0xF8); }
     void Start() override
     {
         for(auto& l : lfos) // the LFOs start their cycle with the pattern
             l.Reset();
-        remote::Queue(0xFA);
+        Send(0xFA);
     }
-    void Stop() override { remote::Queue(0xFC); }
+    void Stop() override { Send(0xFC); }
 } out;
 
 void MixInputs(const float* const* in, float* l, float* r, size_t frames)

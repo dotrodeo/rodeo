@@ -13,6 +13,7 @@
 #include <vector>
 #include "lfo.h"
 #include "seq.h"
+#include "trs_out.h"
 
 namespace
 {
@@ -753,6 +754,80 @@ void TestFuzz()
     }
     Check(ok, "fuzz: random patterns, ties, gates, arps and switches leave no note stuck");
 }
+
+// The TRS MIDI out: what reaches the wire, and in what order
+std::vector<int> Wire(TrsOut& o, int most = 100000)
+{
+    std::vector<int> v;
+    uint8_t          b;
+    while((int)v.size() < most && o.Next(b))
+        v.push_back(b);
+    return v;
+}
+
+void TestTrsOut()
+{
+    using V = std::vector<int>;
+    {
+        TrsOut o;
+        o.Queue(0xF8, 0, 0);
+        o.Queue(0x90, 60, 100);
+        Check(Wire(o).empty(), "TRS out: off, nothing");
+        o.SetMode(TrsOut::kClock);
+        o.Queue(0xFA, 0, 0);
+        o.Queue(0xF8, 0, 0);
+        o.Queue(0x90, 60, 100);
+        o.Queue(0x80, 60, 0);
+        o.Queue(0xFC, 0, 0);
+        Check(Wire(o) == V({0xFA, 0xF8, 0xFC}), "TRS out: clock, only Start, clock and Stop, in order");
+    }
+    {
+        TrsOut o;
+        o.SetMode(TrsOut::kAll);
+        o.Queue(0x93, 60, 100);
+        o.Queue(0x93, 64, 90);
+        V a = Wire(o, 1);
+        o.Queue(0xF8, 0, 0);
+        V b = Wire(o);
+        Check(a == V({0x93}) && b == V({0xF8, 60, 100, 0x93, 64, 90}), "TRS out: a clock tick goes ahead of queued notes");
+        // Turned down to clock with one note off half sent and another note sounding
+        o.Queue(0x83, 60, 0);
+        a = Wire(o, 1);
+        o.SetMode(TrsOut::kClock);
+        o.Queue(0x83, 64, 0); // the sequencer's own off, later: already sent
+        b = Wire(o);
+        Check(a == V({0x83}) && b == V({60, 0, 0x83, 64, 0}), "TRS out: leaving all ends the notes, once, message whole");
+    }
+    {
+        // More notes than the wire can take: some are dropped, none is left sounding
+        TrsOut o;
+        o.SetMode(TrsOut::kAll);
+        V wire;
+        for(int i = 0; i < 4000; i++)
+        {
+            int n = rand() % 128, ch = rand() % 4;
+            o.Queue((uint8_t)((rand() % 2 ? 0x90 : 0x80) | ch), (uint8_t)n, 100);
+            for(int b : Wire(o, 1))
+                wire.push_back(b);
+            if(i == 3000)
+                o.SetMode(TrsOut::kClock), o.SetMode(TrsOut::kAll);
+        }
+        o.SetMode(TrsOut::kOff);
+        for(int b : Wire(o))
+            wire.push_back(b);
+        std::map<std::pair<int, int>, bool> on;
+        bool                                whole = wire.size() % 3 == 0;
+        for(size_t i = 0; whole && i < wire.size(); i += 3)
+        {
+            whole = wire[i] >= 0x80 && wire[i + 1] < 0x80 && wire[i + 2] < 0x80;
+            on[{wire[i] & 0x0F, wire[i + 1]}] = (wire[i] & 0xF0) == 0x90;
+        }
+        bool stuck = false;
+        for(auto& k : on)
+            stuck |= k.second;
+        Check(whole && !stuck && wire.size() > 3000, "TRS out: flooded, messages stay whole and no note sticks");
+    }
+}
 } // namespace
 
 int main()
@@ -776,6 +851,7 @@ int main()
     TestLongPatterns();
     TestArp();
     TestFuzz();
+    TestTrsOut();
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;
 }

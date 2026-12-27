@@ -14,9 +14,13 @@
 #include "params.h"
 #include "rodeo_prof.h"
 #include "seq.h"
+#include "trs_out.h"
 
 namespace sound
 {
+/** What the sequencer plays, for the TRS jack: the audio callback sends it. */
+extern TrsOut trs_out;
+
 void Init(float sample_rate);
 
 /** Where the sequencer plays. */

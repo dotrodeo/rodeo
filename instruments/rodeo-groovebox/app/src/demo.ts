@@ -70,7 +70,7 @@ const GLOBAL: Def[] = [
   ['track', 0, 3, 0, '', ['drums', 'bass', 'lead', 'chords']],
   ['page', 0, 6, 0],
   ['sync', 0, 1, 0, '', ['internal', 'midi']],
-  ['mirror', 0, 1, 0, '', ['off', 'on']],
+  ['trsout', 0, 2, 0, '', ['off', 'clock', 'all']],
   ['view', 0, 1, 0, '', ['steps', 'roll']],
   ['meter', 0, 5, 0, '', ['4/4', '3/4', '2/4', '6/8', '5/8', '7/8']],
   ['bars', 1, 4, 4],

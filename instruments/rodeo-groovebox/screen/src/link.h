@@ -566,7 +566,7 @@ struct Link
         if(model.main) // the globals' pages: firmware/src/params.h
         {
             static const char* main[3][5] = {{"PLAY", "tempo", "swing", "meter", "bars"},
-                                             {"SETUP", "master", "fx", "sync", "mirror"},
+                                             {"SETUP", "master", "fx", "sync", "trsout"},
                                              {"OUTPUT", "hdmi", "", "", ""}};
             int pg           = model.page >= 0 && model.page < 3 ? model.page : 0;
             model.page_title = main[pg][0];
@@ -623,6 +623,8 @@ struct Link
             return "SIZE";
         if(n == "osc2")
             return "SHAPE";
+        if(n == "trsout")
+            return "TRS OUT";
         if(n == "fattack" || n == "fdecay" || n == "fsustain" || n == "frelease") // fattack: ATTACK
         {
             std::string s = n.substr(1);

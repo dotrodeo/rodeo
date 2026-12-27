@@ -342,7 +342,7 @@ void Queue(uint8_t status, uint8_t d1, uint8_t d2)
     out_head = out_head + 1;
 }
 
-void Task(int cpu, void (*trs)(const uint8_t* bytes, int n))
+void Task(int cpu)
 {
     uint32_t now = daisy::System::GetNow();
     bool     usb = tud_midi_mounted();
@@ -373,11 +373,6 @@ void Task(int cpu, void (*trs)(const uint8_t* bytes, int n))
                 pk[0] = (uint8_t)(m.status >> 4), pk[1] = m.status, pk[2] = m.d1, pk[3] = m.d2;
             if(!WritePacket(pk))
                 break; // full: next time round
-        }
-        if(trs && params::Get(params::kMirror))
-        {
-            uint8_t bytes[3] = {m.status, m.d1, m.d2};
-            trs(bytes, realtime ? 1 : 3);
         }
         out_tail = out_tail + 1;
     }

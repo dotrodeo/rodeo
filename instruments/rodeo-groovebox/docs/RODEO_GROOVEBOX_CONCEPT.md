@@ -112,7 +112,7 @@ Rodeo stays reachable.
   width with the longest pattern playing, 64 narrow steps or 8 wide ones, the bars
   numbered and the beats and bars spaced apart, so the tracks line up in time.
   Main's pages: PLAY (tempo, swing, meter, bars), SETUP (master, the send effect,
-  sync, mirror), OUTPUT (where else the sound goes: HDMI on the Pi screen, the speaker or headphones in the phone app).
+  sync, TRS out), OUTPUT (where else the sound goes: HDMI on the Pi screen, the speaker or headphones in the phone app).
 
 - **The audio inputs:** IN 1 to 4 on the back go into the mix beside the tracks, each
   with a level, a pan, a send to the shared chorus and reverb, and a mute, saved with
@@ -163,7 +163,11 @@ run the sequencer instead of its tempo.
   what the computer plays comes out of OUT 3/4. USB product "Rodeo Groovebox",
   development IDs `1209:0007`.
 - **MIDI out:** every note the sequencer plays (channel = track) and MIDI clock, Start
-  and Stop. With the `mirror` parameter on, the TRS jack sends them too.
+  and Stop. The TRS jack's out is the
+  `trsout` parameter (TRS OUT on Main's SETUP page): `off`, `clock` (clock,
+  Start and Stop, to sync a drum machine or a sequencer) or `all` (the notes too).
+  It's timed by the audio, so it's as steady with a computer plugged in as without.
+  Clock runs while stopped as well. With `sync` on, it passes the incoming clock on.
 - **The host protocol:** the SDK's, with its parameters in `params.h` (40 ids a track,
   globals from 160, the audio inputs from 180) and the commands in `src/remote.h`: a pattern, set a step, clear,
   copy, shift or set a length, the kits, save, load, play and stop, record, the meters.
@@ -237,8 +241,11 @@ a `B` on it reboots the Rodeo to its bootloader.
   persist (it saves nothing; the Rodeo keeps the patterns), and nothing written on
   the Pi survives a reboot, logs included.
 - **Updating it:** `screen/pi-update.sh`, from a machine with this checkout and the
-  Pi's key, turns the overlay off, reboots, copies and builds, installs the service
-  and the boot splash, restarts the screen, turns the overlay back on and reboots,
-  checking each step. `--stay-rw` stops before the last step, for a session of
-  changes on the Pi; run it again without to protect the card.
+  Pi's key. It builds the screen there (`screen/pi-build.sh` cross-compiles for the
+  Zero W's ARMv6) and never on the Pi. `--test` runs the new screen from the Pi's RAM
+  until the next reboot. Without options it also writes it to the card, under the
+  overlay, with no reboot. When the service, the splash or the boot setup changed, or
+  with `--full`, it turns the overlay off, reboots, installs everything, turns the
+  overlay back on and reboots, checking each step. `--stay-rw` stops before that
+  last step; run it again without to protect the card.
 
