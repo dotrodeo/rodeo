@@ -37,8 +37,9 @@ if [ ! -d "$SYSROOT" ]; then
     ./pi-sysroot.py "$SYSROOT" --suite "$SUITE" ${PI_MIRROR:+--mirror "$PI_MIRROR"}
 fi
 
-# The Zero W's core, and the hard-float ABI Raspberry Pi OS uses
-ARM="--target=arm-linux-gnueabihf -mcpu=arm1176jzf-s -mfpu=vfp -mfloat-abi=hard -marm --sysroot=$SYSROOT"
+# The Zero W's core, and the hard-float ABI Raspberry Pi OS uses; a fixed
+# address, like its own compiler (position-independent code is slower on ARMv6)
+ARM="--target=arm-linux-gnueabihf -mcpu=arm1176jzf-s -mfpu=vfp -mfloat-abi=hard -marm -fno-pie --sysroot=$SYSROOT"
 
 if [ ! -f "$RAYLIB/src/libraylib.a" ]; then
     echo "building raylib $RAYLIB_TAG (once)"
@@ -52,7 +53,7 @@ if [ ! -f "$RAYLIB/src/libraylib.a" ]; then
     mv "$RAYLIB.part" "$RAYLIB"
 fi
 
-make --no-print-directory pi CXX="$CLANGXX $ARM --ld-path=$(command -v "$LLD")" RAYLIB="$RAYLIB" SYSROOT="$SYSROOT"
+make --no-print-directory pi CXX="$CLANGXX $ARM -no-pie --ld-path=$(command -v "$LLD")" RAYLIB="$RAYLIB" SYSROOT="$SYSROOT"
 
 # An ARMv7 object linked in by mistake would only show as a crash on the Pi
 arch=$("$READELF" -A build/groovebox-screen | grep -A3 'TagName: CPU_arch$' | sed -n 's/.*Description: //p' | head -1)

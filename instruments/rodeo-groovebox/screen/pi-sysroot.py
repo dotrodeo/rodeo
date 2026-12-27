@@ -25,7 +25,7 @@ import sys
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-MIRROR = "https://raspbian.raspberrypi.com/raspbian"
+MIRROR = "https://archive.raspbian.org/raspbian"  # raspbian.raspberrypi.com has no HTTPS
 WANT = ["libc6-dev", "libasound2-dev", "libdrm-dev", "libgbm-dev", "libegl-dev", "libgles-dev"]
 
 

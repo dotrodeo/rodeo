@@ -109,13 +109,13 @@ reboot_and_wait() {
 }
 
 screen_running() {
-    # active, and this run of the app has printed its screen size (it got the
+    # active, and this run of the app has printed a real screen size (it got the
     # display), and five seconds on it is still the same run (it didn't crash)
     if pi 'run() { systemctl show -p InvocationID --value groovebox-screen; }
         for _ in $(seq 1 60); do
             id=$(run)
             if systemctl is-active -q groovebox-screen &&
-                journalctl _SYSTEMD_INVOCATION_ID=$id --no-pager -o cat | grep -q "layout scaled"; then
+                journalctl _SYSTEMD_INVOCATION_ID=$id --no-pager -o cat | grep -q "^screen [1-9].*layout scaled"; then
                 sleep 5
                 if systemctl is-active -q groovebox-screen && [ "$(run)" = "$id" ]; then
                     journalctl _SYSTEMD_INVOCATION_ID=$id --no-pager -o cat | grep -v WARNING | tail -4
