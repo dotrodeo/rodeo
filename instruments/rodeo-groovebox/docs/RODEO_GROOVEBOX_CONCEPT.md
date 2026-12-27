@@ -224,8 +224,11 @@ a `B` on it reboots the Rodeo to its bootloader.
   persist (it saves nothing; the Rodeo keeps the patterns), and nothing written on
   the Pi survives a reboot, logs included.
 - **Updating it:** `screen/pi-update.sh`, from a machine with this checkout and the
-  Pi's key, turns the overlay off, reboots, copies and builds, installs the service
-  and the boot splash, restarts the screen, turns the overlay back on and reboots,
-  checking each step. `--stay-rw` stops before the last step, for a session of
-  changes on the Pi; run it again without to protect the card.
+  Pi's key. It builds the screen there (`screen/pi-build.sh` cross-compiles for the
+  Zero W's ARMv6) and never on the Pi. `--test` runs the new screen from the Pi's RAM
+  until the next reboot. Without options it also writes it to the card, under the
+  overlay, with no reboot. When the service, the splash or the boot setup changed, or
+  with `--full`, it turns the overlay off, reboots, installs everything, turns the
+  overlay back on and reboots, checking each step. `--stay-rw` stops before that
+  last step; run it again without to protect the card.
 
