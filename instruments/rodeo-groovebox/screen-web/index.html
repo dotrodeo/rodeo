@@ -1047,7 +1047,7 @@ function drawStep(x, y, t) {
 // Pot bank 2: each track's level, and its sound moving under it; mutes greyed
 // The velocity the step details show: in the roll, the note under the cursor's
 function cursorVel(t, st) {
-  if(model.view === 1 && model.live && (t === 0 || t === 3)) {
+  if(model.view === 1 && model.live) {
     const n = t === 0 ? model.lane : model.pitch;
     if(notesOf(t, st).includes(n)) return noteVel(t, st, n);
   }

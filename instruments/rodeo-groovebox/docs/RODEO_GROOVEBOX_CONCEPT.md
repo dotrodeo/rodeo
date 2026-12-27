@@ -68,9 +68,10 @@ of the rate, then legato). With it on, a step's notes play one at a time at the 
 for as long as the step's gate lasts, instead of together: no keyboard needed, the
 pattern holds the keys. A new step starts the arpeggio again from its first note; a
 tie carries it on, in its place, with the next step's notes. An accented step accents
-its first note. With the arp on, a bass or lead step takes up to three notes in the
-roll, as a chord step does (off, those tracks play a step's first note only); a single
-note arpeggiates over the octaves. MIDI out carries the notes as played.
+its first note. A bass or lead step takes up to three notes in the roll, as a chord
+step does, and E7 and E8 there set the cursor's note's velocity and gate; with the arp
+off, those tracks play a step's first note only. A single note arpeggiates over the
+octaves. MIDI out carries the notes as played.
 
 Every track has a last page, **LFO**: destination (off, cutoff ±3 octaves, pitch ±1
 octave (the drums' tune), level, pan), shape (sine, triangle, saw, square, random),

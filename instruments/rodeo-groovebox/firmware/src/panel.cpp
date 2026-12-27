@@ -339,7 +339,7 @@ void Turn(int e, int steps, bool held, seq::Sequencer& s)
         {
             seq::Step st = StepAt(s, t);
             int       d  = 4 * steps;
-            if(Roll() && t != seq::kBass && t != seq::kLead) // a drum lane, or one note of a chord
+            if(Roll()) // a drum lane, or one note of a step's
             {
                 int value = t == seq::kDrums ? cur.lane : cur.note[t];
                 int notes[8], n = seq::StepNotes(t, st, notes), now = -1;
@@ -373,7 +373,7 @@ void Turn(int e, int steps, bool held, seq::Sequencer& s)
         {
             seq::Step st = StepAt(s, t);
             char      name[24];
-            if(Roll() && t != seq::kBass && t != seq::kLead) // a drum lane, or one note of a chord
+            if(Roll()) // a drum lane, or one note of a step's
             {
                 int value = t == seq::kDrums ? cur.lane : cur.note[t], gate = 0;
                 if(!s.NoteAt(t, s.PatternOf(t), cur.step, value, nullptr, &gate))

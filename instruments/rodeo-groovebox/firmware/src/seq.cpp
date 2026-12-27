@@ -306,15 +306,7 @@ int Sequencer::Toggle(int track, int pattern, int step, int value)
         s.vels[value]  = 0; // a new lane starts at the step's velocity and gate
         s.gates[value] = 0;
     }
-    else if(!Poly(track)) // a mono track: the step is the one note
-    {
-        result = s.note == value ? 0 : 1;
-        s.note = result ? (uint8_t)Clamp(value, 1, 127) : 0;
-        s.more[0] = s.more[1] = 0;
-        for(int i = 1; i < kChordMax; i++)
-            s.vels[i] = 0, s.gates[i] = 0;
-    }
-    else
+    else // up to three notes, whether or not the arp is on to play them
     {
         int notes[kChordMax], vels[kChordMax], gates[kChordMax], n = 0, at = -1, slot = 0;
         for(int x : {(int)s.note, (int)s.more[0], (int)s.more[1]})
