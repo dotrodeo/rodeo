@@ -624,7 +624,7 @@ struct Link
         if(n == "osc2")
             return "SHAPE";
         if(n == "trsout")
-            return "TRS OUT";
+            return "MIDI OUT";
         if(n == "fattack" || n == "fdecay" || n == "fsustain" || n == "frelease") // fattack: ATTACK
         {
             std::string s = n.substr(1);

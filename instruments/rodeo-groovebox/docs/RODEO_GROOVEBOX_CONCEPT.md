@@ -113,7 +113,7 @@ Rodeo stays reachable.
   width with the longest pattern playing, 64 narrow steps or 8 wide ones, the bars
   numbered and the beats and bars spaced apart, so the tracks line up in time.
   Main's pages: PLAY (tempo, swing, meter, bars), SETUP (master, the send effect,
-  sync, TRS out), OUTPUT (where else the sound goes: HDMI on the Pi screen, the speaker or headphones in the phone app).
+  sync, MIDI out), OUTPUT (where else the sound goes: HDMI on the Pi screen, the speaker or headphones in the phone app).
 
 - **The audio inputs:** IN 1 to 4 on the back go into the mix beside the tracks, each
   with a level, a pan, a send to the shared chorus and reverb, and a mute, saved with
@@ -165,7 +165,7 @@ run the sequencer instead of its tempo.
   development IDs `1209:0007`.
 - **MIDI out:** every note the sequencer plays (channel = track) and MIDI clock, Start
   and Stop. The TRS jack's out is the
-  `trsout` parameter (TRS OUT on Main's SETUP page): `off`, `clock` (clock,
+  `trsout` parameter (MIDI OUT on Main's SETUP page): `off`, `clock` (clock,
   Start and Stop, to sync a drum machine or a sequencer) or `all` (the notes too).
   It's timed by the audio, so it's as steady with a computer plugged in as without.
   Clock runs while stopped as well. With `sync` on, it passes the incoming clock on.

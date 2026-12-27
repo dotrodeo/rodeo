@@ -290,7 +290,7 @@ export function pagesOf(track: number): Page[] {
 }
 
 export function label(n: string): string {
-  const special: Record<string, string> = { resonance: 'RES', fxtype: 'TYPE', fxmix: 'MIX', fxtime: 'SIZE', osc2: 'SHAPE', trsout: 'TRS OUT' };
+  const special: Record<string, string> = { resonance: 'RES', fxtype: 'TYPE', fxmix: 'MIX', fxtime: 'SIZE', osc2: 'SHAPE', trsout: 'MIDI OUT' };
   if (special[n]) return special[n];
   if (/^f(attack|decay|sustain|release)$/.test(n)) return n.slice(1).toUpperCase(); // the filter's envelope
   if (n.startsWith('osc2')) return n.slice(4).toUpperCase(); // osc2pitch: PITCH
