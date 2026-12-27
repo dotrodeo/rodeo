@@ -14,7 +14,7 @@ driver.
 ## What it does
 
 - **Tracks:** tap DRUMS, BASS, LEAD or CHORDS to select one; hold one to mute
-  it. MAIN is the global pages (tempo, swing, meter, master; sync, TRS out, send
+  it. MAIN is the global pages (tempo, swing, meter, master; sync, MIDI out, send
   FX, HDMI).
 - **Pages and knobs:** the selected track's pages as the screen lays them out,
   four knobs each, one per encoder. Drag up or down on a knob to turn it; a

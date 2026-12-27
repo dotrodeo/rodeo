@@ -207,8 +207,8 @@ from looping back to it, and lets the screen show what's being played.
 Caveats, all accepted for a demo:
 
 - **No USB keyboard until the Pi has booted** (20–40 s). TRS MIDI works at once.
-- **No computer on the Rodeo's USB-C** while the Pi has it. TRS out (with the mirror
-  on) carries the notes and clock to a computer's MIDI interface instead.
+- **No computer on the Rodeo's USB-C** while the Pi has it. TRS out (with `trsout`
+  on `all`) carries the notes and clock to a computer's MIDI interface instead.
 - **The hub must be powered** if the Rodeo runs on the USB-C, or the Rodeo uses its
   barrel-jack or cell power and the USB-C carries data only.
 
