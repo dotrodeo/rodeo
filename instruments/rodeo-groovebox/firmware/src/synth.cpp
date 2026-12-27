@@ -74,7 +74,7 @@ inline float Wrap(float phase)
 
 struct Voice
 {
-    Oscillator osc[2], sub;
+    Oscillator osc[2], sub, osc2;
     Svf        filter;
     Ladder     ladder;
     Adsr       amp, fenv;
@@ -98,7 +98,7 @@ struct Voice
     float ph[4] = {};
     float tine  = 0.f;
     float vel   = 0.f;
-    float env[7] = {-1.f};
+    float env[8] = {-1.f};
 
     void Init(float rate)
     {
@@ -106,6 +106,7 @@ struct Voice
             o.Init(rate);
         sub.Init(rate);
         sub.SetWaveform(Oscillator::WAVE_SIN);
+        osc2.Init(rate);
         filter.Init(rate);
         filter.SetDrive(0.5f); // the SDK's fix for DaisySP's Svf going to NaN
         amp.Init(rate);
@@ -169,6 +170,18 @@ void SetShape(Voice& v, int shape)
         o.SetWaveform(kWave[shape]);
         o.SetPw(shape == kPulse ? 0.25f : 0.5f);
     }
+}
+
+void SetOsc2(Voice& v, int shape)
+{
+    static const uint8_t kWave[kOsc2Shapes] = {
+        Oscillator::WAVE_SIN, // off: not played
+        Oscillator::WAVE_POLYBLEP_SAW, Oscillator::WAVE_POLYBLEP_SQUARE,
+        Oscillator::WAVE_POLYBLEP_SQUARE, Oscillator::WAVE_POLYBLEP_TRI,
+        Oscillator::WAVE_SIN,
+    };
+    v.osc2.SetWaveform(kWave[shape]);
+    v.osc2.SetPw(shape == kOsc2Pulse ? 0.25f : 0.5f);
 }
 } // namespace
 
@@ -446,8 +459,16 @@ void Engine::Process(const Params& p, float* left, float* right, size_t frames, 
     float glide    = p.glide > 0.f ? expf(-block / p.glide) : 0.f;
     float body_idx = p.env_amount * 0.6f;
     float det_up   = powf(2.f, p.detune / 24.f), det_down = 1.f / det_up; // once a block, not a voice
-    const float env[7] = {p.attack, p.decay, p.sustain, p.release,
-                          p.fattack < 0.f ? p.attack : p.fattack, p.fdecay, p.fsustain};
+    bool  osc2     = p.osc2 > kOsc2Off && p.osc2 < kOsc2Shapes && p.layer != Layer::Sampler;
+    float osc2_by  = osc2 ? powf(2.f, p.osc2_semi / 12.f) : 1.f;
+    // The second oscillator adds to the first, as loud at the top of its level;
+    // the two come down together so a voice keeps about its loudness (the RMS
+    // of two unrelated waves)
+    float osc1_gain = 1.f / sqrtf(1.f + p.osc2_level * p.osc2_level);
+    float osc2_gain = p.osc2_level * osc1_gain;
+    const float env[8] = {p.attack, p.decay, p.sustain, p.release,
+                          p.fattack < 0.f ? p.attack : p.fattack, p.fdecay, p.fsustain,
+                          p.frelease < 0.f ? p.release : p.frelease};
 
     for(int k = 0; k < n_; k++)
     {
@@ -455,6 +476,8 @@ void Engine::Process(const Params& p, float* left, float* right, size_t frames, 
         if(!v.Active())
             continue;
         SetShape(v, p.shape);
+        if(osc2)
+            SetOsc2(v, p.osc2);
         if(memcmp(v.env, env, sizeof env))
         {
             memcpy(v.env, env, sizeof env);
@@ -465,7 +488,7 @@ void Engine::Process(const Params& p, float* left, float* right, size_t frames, 
             v.fenv.SetTime(ADSR_SEG_ATTACK, env[4]);
             v.fenv.SetTime(ADSR_SEG_DECAY, env[5]);
             v.fenv.SetSustainLevel(env[6]);
-            v.fenv.SetTime(ADSR_SEG_RELEASE, env[3]);
+            v.fenv.SetTime(ADSR_SEG_RELEASE, env[7]);
         }
         if(ladder)
         {
@@ -484,6 +507,8 @@ void Engine::Process(const Params& p, float* left, float* right, size_t frames, 
         v.osc[0].SetFreq(f0);
         v.osc[1].SetFreq(f1);
         v.sub.SetFreq(f * 0.5f);
+        if(osc2)
+            v.osc2.SetFreq(f * osc2_by);
         float key_oct = p.keytrack * (v.pitch - 60.f) / 12.f;
         float d0 = f0 / sr_, d1 = f1 / sr_, bidx = body_idx * v.vel;
         float gl = v.level * (1.f - v.pan) * 2.f, gr = v.level * v.pan * 2.f;
@@ -509,6 +534,12 @@ void Engine::Process(const Params& p, float* left, float* right, size_t frames, 
                 if(sub)
                     o = 0.7f * o + 0.5f * v.sub.Process();
                 l = r = o;
+            }
+            if(v.use_osc && osc2)
+            {
+                float o2 = v.osc2.Process();
+                l = l * osc1_gain + o2 * osc2_gain;
+                r = r * osc1_gain + o2 * osc2_gain;
             }
             if(v.use_sample)
             {

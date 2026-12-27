@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks rodeo-demo's MIDI protocol (planning/RODEO_DEMO_MIDI_PROTOCOL.md: the
-SDK's host protocol, version 2, and rodeo-demo's own commands) against a Rodeo
+SDK's host protocol, version 3, and rodeo-demo's own commands) against a Rodeo
 plugged into this computer, the way the console and the phone app use it.
 
     pip3 install mido python-rtmidi
@@ -23,7 +23,7 @@ import time
 
 import mido
 
-HEADER = [0x7D, 0x52, 0x44, 0x02]  # mido leaves out F0 and F7
+HEADER = [0x7D, 0x52, 0x44, 0x03]  # mido leaves out F0 and F7
 
 # rodeo-demo's own commands; a reply is the command plus 0x40
 PRESETS, LOAD, SOUNDS, SAVE, REMOVE = 0x20, 0x21, 0x22, 0x23, 0x24
@@ -156,7 +156,7 @@ def main():
     params = {p['key']: p for p in hello['params']}
     print(f"hello: {hello['fw']} protocol {hello['proto']} build {hello['build']}, "
           f"sdk {hello['sdk']}, {len(params)} parameters")
-    assert hello['proto'] == 2 and hello['fw'] == 'rodeo-demo', hello
+    assert hello['proto'] == 3 and hello['fw'] == 'rodeo-demo', hello
     assert all('def' in p for p in params.values()), 'a parameter without a default'
     assert params['cutoff']['def'] == 600 and params['fx']['def'] == 2, 'defaults: synth.h'
 
@@ -188,8 +188,8 @@ def main():
     send(out, 0x03, [1])
     cut, shape = params['cutoff'], params['shape']
     want_cut, want_shape = 123, (before['shape'] + 1) % (shape['max'] + 1)
-    send(out, 0x04, [cut['id']] + u14(want_cut - cut['min'])
-         + [shape['id']] + u14(want_shape - shape['min']))
+    send(out, 0x04, u14(cut['id']) + u14(want_cut - cut['min'])
+         + u14(shape['id']) + u14(want_shape - shape['min']))
     said, state = [], None
     for cmd, body in replies(inp, timeout=0.5):
         if cmd == 0x43:
@@ -246,7 +246,7 @@ def main():
     restore = []
     for key in ('shape', 'detune'):
         p = params[key]
-        restore += [p['id']] + u14(before[key] - p['min'])
+        restore += u14(p['id']) + u14(before[key] - p['min'])
     send(out, 0x04, restore)
     send(out, 0x03, [0])
     print('put back')

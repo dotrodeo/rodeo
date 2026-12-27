@@ -117,8 +117,8 @@ firmware.
 | Clock (`F8`), 24 ppqn | Always while playing; also while stopped if external sync is off, so the screen can animate at tempo |
 | Start, Stop, Continue, Song Position | With the transport |
 
-TRS out mirrors these when a setting says so (off by default, so a TRS cable to a
-synth doesn't get notes it didn't ask for). The host protocol keeps its rule: it
+TRS out sends the clock, or the clock and notes, when `trsout` says so (off by
+default, so a TRS cable to a synth doesn't get notes it didn't ask for). The host protocol keeps its rule: it
 never claims a channel message. These notes and clock are the firmware's own MIDI.
 
 ### MIDI into the Rodeo (TRS, or USB from the Pi)
@@ -144,7 +144,7 @@ ids each and the globals sit above:
 | 24–47 | Track 2 (bass): the synth's shape, cutoff, resonance, envelope amount, attack, decay, sustain, release, glide, level, pan, FX send, … |
 | 48–71 | Track 3 (lead): the same set |
 | 72–95 | Track 4 (chords): the same set, plus the chord shape |
-| 96– | Global: tempo, swing, FX type and time, master level, selected track, selected page, external sync, TRS mirror |
+| 96– | Global: tempo, swing, FX type and time, master level, selected track, selected page, external sync, TRS out |
 
 Each parameter's `pot` stays empty: the pots follow the selected track and page,
 which a fixed `pot` can't say. The console still sees and sets every parameter, so a
@@ -242,7 +242,8 @@ nothing. Each track has its level, pan and a send to the shared chorus and rever
 - **The clock runs in the audio callback,** counting samples: a step triggers its
   voices in the block it falls in, so timing is good to one 16-frame block (0.33 ms)
   whatever the main loop is doing. The callback hands the MIDI it wants sent (notes,
-  clock) to the main loop through a lock-free queue, and the main loop sends it.
+  clock) to the main loop through a lock-free queue, and the main loop sends it over
+  USB; the TRS out it sends itself, a byte a block (`trs_out.h`).
 - **Mute** per track. No probability, ratchets, chaining or song mode in this
   iteration: each is a later step if the demo earns it.
 
@@ -264,7 +265,7 @@ Pot 1..4  the selected track's page     Pot 5..8  track 1..4 level
           (the four sliders on screen)
 
 Encoder bank 1: play                    Encoder bank 2: the step
-E1 turn  track, then MAIN  tap play/stop E5 turn  step; held, nudge   tap  step on/off
+E1 turn  track, MAIN, MIXER tap play/stop E5 turn  step; held, nudge   tap  step on/off
 E2 turn  tempo; held, swing tap  record E6 turn  note; held, octave   tap  audition
 E3 turn  pattern (queued); held, length E7 turn  velocity             tap  accent
          tap mute; hold 1 s clear       E8 turn  gate                 tap  tie
@@ -274,6 +275,10 @@ E4 turn  page; held, view  hold 1 s save
 - **The Main page** (maintainer, 2026-12-06): E1 turned past CHORDS. Its pages hold the
   globals on the four sliders: PLAY (tempo, swing, meter, master) and SETUP (sync,
   MIDI mirror, the send effect, its size). Saved songs and mixes go there next.
+- **The mixer** (2026-12-27): E1 turned past MAIN. The four audio inputs join the four
+  tracks in the mix, and E4's pages LEVEL, PAN and SEND put that control of the inputs on
+  pot bank 1 and of the tracks on pot bank 2. E5 picks a strip (tap: mute), E6, E7 and E8
+  are its level, pan and send.
 - **Clear and nudge** (2026-12-06): E3 held a second clears the track's pattern, and
   held again while it's still empty brings it back. E5 held and turned moves the
   note at the roll's cursor (in the steps view, the step) a step; in the roll E6

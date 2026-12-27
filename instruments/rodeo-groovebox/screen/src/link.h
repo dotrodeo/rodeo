@@ -135,7 +135,7 @@ struct Link
     bool playing = false;
     bool answered = false; // the Rodeo's state has arrived: the splash can go
     int  pulses  = 0;
-    double last_stream = 0, retry = 0, last_scope = 0;
+    double last_stream = 0, retry = 0, last_scope = 0, last_meters = 0;
     std::vector<unsigned char> sysex;
     bool in_sysex = false;
     unsigned char status = 0; // running status
@@ -206,7 +206,7 @@ struct Link
 
     void Send(int cmd, std::initializer_list<int> data = {})
     {
-        std::vector<unsigned char> m = {0xF0, 0x7D, 0x52, 0x44, 0x02, (unsigned char)cmd};
+        std::vector<unsigned char> m = {0xF0, 0x7D, 0x52, 0x44, 0x03, (unsigned char)cmd}; // protocol 3
         for(int d : data)
             m.push_back((unsigned char)(d & 0x7F));
         m.push_back(0xF7);
@@ -234,7 +234,9 @@ struct Link
         if(it == params.end())
             return;
         int x = v - it->second.min;
-        Send(0x04, {it->second.id, x & 0x7F, (x >> 7) & 0x7F});
+        int id = it->second.id;
+        Send(0x04, {(unsigned char)(id & 0x7F), (unsigned char)((id >> 7) & 0x7F), (unsigned char)(x & 0x7F),
+                    (unsigned char)((x >> 7) & 0x7F)});
     }
 
     // ---- what comes in
@@ -242,7 +244,7 @@ struct Link
     void Reply(const unsigned char* d, size_t n)
     {
         // d: from F0 to F7
-        if(n < 7 || d[1] != 0x7D || d[2] != 0x52 || d[3] != 0x44 || d[4] != 0x02)
+        if(n < 7 || d[1] != 0x7D || d[2] != 0x52 || d[3] != 0x44 || d[4] != 0x03)
             return;
         int         cmd = d[5];
         if(getenv("DEBUG"))
@@ -295,8 +297,11 @@ struct Link
             if(values.count("view")) // an older firmware has no view: the screen keeps its own
                 model.view = values["view"];
             model.chord  = values.count("chords.chord") ? values["chords.chord"] : model.chord;
-            model.main   = values.count("main") && values["main"]; // an older firmware has no Main page
+            model.main   = values.count("main") && values["main"] == 1; // an older firmware has no Main page
+            model.mixer  = values.count("main") && values["main"] == 2; // or mixer
+            model.strip  = values.count("strip") ? values["strip"] : 0;
             model.meter  = values.count("meter") ? values["meter"] : 0;
+            model.bars   = values.count("bars") ? values["bars"] : 4; // a firmware without it: four
             model.hdmi   = values.count("hdmi") ? values["hdmi"] : -1;
             model.rec    = j["rec"].Int() != 0;
             model.cursor = j["cur"].Int(-1);
@@ -312,6 +317,15 @@ struct Link
             }
             if(values.count("master"))
                 model.master = values["master"] / 1000.f;
+            for(int s = 0; s < 8; s++) // the mixer's: the inputs, then the tracks
+            {
+                std::string k = s < 4 ? "in" + std::to_string(s + 1) : tracks[s - 4];
+                Strip&      m = model.strips[s];
+                m.level       = values.count(k + ".level") ? values[k + ".level"] / 1000.f : 0.f;
+                m.pan         = values.count(k + ".pan") ? values[k + ".pan"] / 100.f : 0.f;
+                m.send        = values.count(k + ".send") ? values[k + ".send"] / 1000.f : 0.f;
+                m.mute        = s < 4 ? values.count(k + ".mute") && values[k + ".mute"] : (model.mute >> (s - 4)) & 1;
+            }
             model.kit    = j["kit"].str;
             if(j.Has("pat"))
                 for(int t = 0; t < 4; t++)
@@ -363,6 +377,16 @@ struct Link
             kits.clear();
             for(const Json& k : j["kits"].arr)
                 kits.push_back(k.str);
+        }
+        else if(cmd == 0x6B) // the meters: the highest level on each strip since the last ask
+        {
+            for(int s = 0; s < 4; s++)
+            {
+                model.Meter(s, j["in"][s].Int() / 1000.f);
+                model.Meter(4 + s, j["tr"][s].Int() / 1000.f);
+            }
+            for(int s = 0; s < 2; s++)
+                model.Meter(8 + s, j["out"][s].Int() / 1000.f);
         }
         else if(cmd == 0x67) // the scope: the selected track's own output
         {
@@ -498,39 +522,63 @@ struct Link
         }
         Page();
         // the scope, about 15 times a second, while a page that draws a waveform is up
-        if((model.page_title == "OSC" || model.page_title == "KIT" || model.page_title == "LFO")
+        if((model.page_title == "OSC" || model.page_title == "OSC 2" || model.page_title == "KIT"
+            || model.page_title == "LFO")
            && now - last_scope > 0.066)
         {
             Send(0x27);
             last_scope = now;
+        }
+        if(model.mixer && now - last_meters > 0.05)
+        {
+            Send(0x2B);
+            last_meters = now;
         }
     }
 
     // The selected track's page, from the values
     void Page()
     {
-        static const char* drums[5][5] = {{"KIT", "kit", "tune", "decay", "level"},
-                                          {"FILTER", "cutoff", "resonance", "drive", "send"},
+        // firmware/src/params.cpp's pages
+        static const char* drums[6][5] = {{"KIT", "kit", "tune", "decay", "level"},
+                                          {"FILTER", "cutoff", "resonance", "env", "drive"},
+                                          {"FILTER ENV", "fattack", "fdecay", "fsustain", "frelease"},
                                           {"LFO", "lfodest", "lfoshape", "lforate", "lfodepth"},
                                           {"FX", "fxtype", "fxa", "fxb", "fxmix"},
                                           {"MIX", "level", "pan", "send", "fxtime"}};
-        static const char* synth[7][5] = {{"ENVELOPE", "attack", "decay", "sustain", "release"},
+        // OSC 2 on bass and lead only
+        static const char* synth[9][5] = {{"ENVELOPE", "attack", "decay", "sustain", "release"},
                                           {"FILTER", "cutoff", "resonance", "env", "drive"},
+                                          {"FILTER ENV", "fattack", "fdecay", "fsustain", "frelease"},
                                           {"OSC", "shape", "detune", "octave", "glide"},
+                                          {"OSC 2", "osc2", "osc2pitch", "osc2fine", "osc2level"},
                                           {"ARP", "arpmode", "arprate", "arpoctaves", "arpgate"},
                                           {"LFO", "lfodest", "lfoshape", "lforate", "lfodepth"},
                                           {"FX", "fxtype", "fxa", "fxb", "fxmix"},
                                           {"MIX", "level", "pan", "send", "fxtime"}};
         static const char* names[4]    = {"drums", "bass", "lead", "chords"};
+        if(model.mixer) // drawn from the strips (DrawMixerPanel)
+        {
+            static const char* mixer[3] = {"LEVEL", "PAN", "SEND"};
+            model.page_title            = mixer[model.page >= 0 && model.page < 3 ? model.page : 0];
+            return;
+        }
         if(model.main) // the globals' pages: firmware/src/params.h
         {
-            static const char* main[2][5] = {{"PLAY", "tempo", "swing", "meter", "master"},
-                                             {"SETUP", "sync", "mirror", "fx", "hdmi"}};
-            int pg           = model.page == 1 ? 1 : 0;
+            static const char* main[3][5] = {{"PLAY", "tempo", "swing", "meter", "bars"},
+                                             {"SETUP", "master", "fx", "sync", "trsout"},
+                                             {"OUTPUT", "hdmi", "", "", ""}};
+            int pg           = model.page >= 0 && model.page < 3 ? model.page : 0;
             model.page_title = main[pg][0];
             for(int k = 0; k < 4; k++)
             {
                 std::string key = main[pg][k + 1];
+                if(key.empty()) // no slider here
+                {
+                    model.items[k] = Item();
+                    model.items[k].norm = -1;
+                    continue;
+                }
                 int         v   = values.count(key) ? values[key] : 0;
                 Item&       it  = model.items[k];
                 it.name         = key == "fx" ? "SEND FX" : Label(key);
@@ -540,13 +588,13 @@ struct Link
             }
             return;
         }
-        int t = model.track, pages = t == 0 ? 5 : 7, pg = model.page < pages ? model.page : pages - 1;
-        const char* const* row = t == 0 ? drums[pg] : synth[pg];
+        int t = model.track, pages = t == 0 ? 6 : t == 3 ? 8 : 9, pg = model.page < pages ? model.page : pages - 1;
+        const char* const* row = t == 0 ? drums[pg] : synth[t == 3 && pg >= 4 ? pg + 1 : pg];
         model.page_title       = row[0];
         for(int k = 0; k < 4; k++)
         {
             std::string n = row[k + 1];
-            if(t == 3 && pg == 2 && k == 3)
+            if(t == 3 && pg == 3 && k == 3)
                 n = "chord";
             std::string key = n == "fxtime" ? n : std::string(names[t]) + "." + n; // fxtime is shared
             int         v   = values.count(key) ? values[key] : 0;
@@ -573,6 +621,24 @@ struct Link
             return "MIX";
         if(n == "fxtime")
             return "SIZE";
+        if(n == "osc2")
+            return "SHAPE";
+        if(n == "trsout")
+            return "TRS OUT";
+        if(n == "fattack" || n == "fdecay" || n == "fsustain" || n == "frelease") // fattack: ATTACK
+        {
+            std::string s = n.substr(1);
+            for(char& c : s)
+                c = (char)toupper(c);
+            return s;
+        }
+        if(n.rfind("osc2", 0) == 0) // osc2pitch: PITCH
+        {
+            std::string s = n.substr(4);
+            for(char& c : s)
+                c = (char)toupper(c);
+            return s;
+        }
         std::string s = n.rfind("lfo", 0) == 0 || n.rfind("arp", 0) == 0 ? n.substr(3) : n; // lfodest: DEST
         for(char& c : s)
             c = (char)toupper(c);
@@ -594,7 +660,8 @@ struct Link
         if(it == params.end())
             return 0;
         const Param& p = it->second;
-        if(name == "attack" || name == "decay" || name == "release" || name == "glide")
+        if(name == "attack" || name == "decay" || name == "release" || name == "glide" || name == "fattack"
+           || name == "fdecay" || name == "frelease")
         {
             float lo = (float)std::max(1, p.min), hi = (float)std::max(p.min + 1, p.max);
             return Clamp01(logf(std::max(lo, (float)v) / lo) / logf(hi / lo));
@@ -613,6 +680,10 @@ struct Link
             return v == 0 ? "C" : v < 0 ? "L" + std::to_string(-v) : "R" + std::to_string(v);
         if(key.size() > 8 && key.compare(key.size() - 8, 8, ".arpgate") == 0)
             return v > 100 ? "LEGATO" : std::to_string(v) + "%";
+        if(key.size() > 10 && key.compare(key.size() - 10, 10, ".osc2pitch") == 0)
+            return (v > 0 ? "+" : "") + std::to_string(v) + " ST";
+        if(key.size() > 9 && key.compare(key.size() - 9, 9, ".osc2fine") == 0)
+            return (v > 0 ? "+" : "") + std::to_string(v);
         if(key.size() > 4 && key.compare(key.size() - 4, 4, ".fxa") == 0)
         {
             // the delay's time (as the LFO's rate), or the rate in Hz (insert.cpp's RateHz)
@@ -663,8 +734,10 @@ struct Link
         }
         else if(key == KEY_FIVE)
             SetParam("main", 1);
+        else if(key == KEY_SIX)
+            SetParam("main", 2);
         else if(key == KEY_TAB)
-            SetParam("page", (model.page + 1) % (model.main ? 2 : model.track == 0 ? 5 : 6));
+            SetParam("page", (model.page + 1) % (model.main || model.mixer ? 3 : Pages(model.track)));
         else if(key == KEY_R)
             Send(0x26, {model.rec ? 2 : 3});
         else if(key == KEY_V)

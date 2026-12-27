@@ -41,7 +41,7 @@ const params = Object.fromEntries(TABLE.map((p) => [p.key, p]));
 function snap(p: Record<string, number>, extra: Record<string, unknown> = {}): Snapshot {
   return {
     status: 'ready',
-    hello: { fw: 'rodeo-demo', build: 'test', proto: 2, sdk: '0.3.0', chain: 1, params: TABLE },
+    hello: { fw: 'rodeo-demo', build: 'test', proto: 3, sdk: '0.3.0', chain: 1, params: TABLE },
     params,
     state: { p, hold: 0, cpu: 10, preset: 1, name: 'bass', voices: 3, card: 1, sounds: 4, loaded: 4, samples: 9, panel: 1, ...extra },
     chain: null,

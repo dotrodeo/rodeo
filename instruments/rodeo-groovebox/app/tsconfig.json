@@ -1,0 +1,10 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  },
+  "exclude": ["src/*.test.ts"],
+  "include": ["index.ts", "src", "modules/rodeo-midi/index.ts", "modules/rodeo-midi/src"]
+}

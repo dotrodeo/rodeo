@@ -432,10 +432,19 @@ void Host::Command(const uint8_t* m, size_t n, uint32_t now)
     // m is the whole message, F0 to F7
     if(n < kPrefix + 1 || memcmp(m, kHeader, sizeof kHeader))
         return; // not ours
+    // The bootloader, at whatever version: so a tool of another version can
+    // still flash this firmware
+    if(m[sizeof kHeader + 1] == kDfu)
+    {
+        Begin(kDfu | kReply).Add("{\"dfu\":1}");
+        End();
+        dfu_ = true;
+        return;
+    }
     if(m[sizeof kHeader] != kProtocol)
     {
         if(!version_said_)
-            Error("protocol %d; this Rodeo speaks 2", m[sizeof kHeader]);
+            Error("protocol %d; this Rodeo speaks %d", m[sizeof kHeader], kProtocol);
         version_said_ = true;
         return;
     }
@@ -467,23 +476,19 @@ void Host::Command(const uint8_t* m, size_t n, uint32_t now)
             break;
         }
         case kSet:
-            for(size_t i = 0; i + 3 <= len; i += 3)
+            for(size_t i = 0; i + 4 <= len; i += 4)
             {
-                const HostParam* p = Find(data[i]);
+                int              id = data[i] | (data[i + 1] << 7);
+                const HostParam* p  = Find(id);
                 if(!p)
                 {
-                    Error("no parameter %d", data[i]);
+                    Error("no parameter %d", id);
                     continue;
                 }
-                int v  = p->min + (data[i + 1] | (data[i + 2] << 7));
+                int v  = p->min + (data[i + 2] | (data[i + 3] << 7));
                 int hi = cfg_.app->Max(*p);
                 cfg_.app->Set(*p, v > hi ? hi : v);
             }
-            break;
-        case kDfu:
-            Begin(kDfu | kReply).Add("{\"dfu\":1}");
-            End();
-            dfu_ = true;
             break;
         default:
             if(cmd < kAppFirst || cmd > kAppLast

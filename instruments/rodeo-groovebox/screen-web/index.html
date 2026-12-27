@@ -49,7 +49,7 @@ const TRACKS = [
 ];
 const tint = (t, a) => TRACKS[t].color + Math.round(Math.max(0, Math.min(1, a)) * 255).toString(16).padStart(2, '0');
 
-const W = 1280, H = 720, STEPS = 16;
+const W = 1280, H = 720, STEPS = 16, MAXSTEPS = 64; // the demo's pattern: a bar; a pattern's most: four bars
 
 // ------------------------------------------------------------------ the model
 // What the screen draws. The demo or the Rodeo writes it; drawing only reads.
@@ -80,7 +80,7 @@ const model = {
 let squash = 1;          // the world's height: 1 in the steps, less in the roll, eased
 
 const energy = [0, 0, 0, 0];
-const flash = Array.from({ length: 4 }, () => new Float32Array(STEPS));
+const flash = Array.from({ length: 4 }, () => new Float32Array(MAXSTEPS));
 
 // ------------------------------------------------------------------ the parameters
 // Mirrors firmware/src/params.cpp: the pages, and how a value shows
@@ -89,14 +89,19 @@ const LFO_PAGE = ['LFO', ['lfodest', 'lfoshape', 'lforate', 'lfodepth']];
 const FX_PAGE = ['FX', ['fxtype', 'fxa', 'fxb', 'fxmix']]; // firmware/src/insert.h
 const MIX_PAGE = ['MIX', ['level', 'pan', 'send', 'fxtime']]; // fxtime: the shared reverb's size
 const ARP_PAGE = ['ARP', ['arpmode', 'arprate', 'arpoctaves', 'arpgate']]; // firmware/src/seq.h's Arp
+const FILTER_PAGE = ['FILTER', ['cutoff', 'resonance', 'env', 'drive']];
+const FENV_PAGE = ['FILTER ENV', ['fattack', 'fdecay', 'fsustain', 'frelease']]; // its own envelope, every track
 const PAGES = {
-  drums:  [['KIT', ['kit', 'tune', 'decay', 'level']], ['FILTER', ['cutoff', 'resonance', 'drive', 'send']], LFO_PAGE, FX_PAGE, MIX_PAGE],
-  synth:  [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'glide']], ARP_PAGE, LFO_PAGE, FX_PAGE, MIX_PAGE],
-  chords: [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], ['FILTER', ['cutoff', 'resonance', 'env', 'drive']], ['OSC', ['shape', 'detune', 'octave', 'chord']], ARP_PAGE, LFO_PAGE, FX_PAGE, MIX_PAGE],
+  drums:  [['KIT', ['kit', 'tune', 'decay', 'level']], FILTER_PAGE, FENV_PAGE, LFO_PAGE, FX_PAGE, MIX_PAGE],
+  synth:  [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], FILTER_PAGE, FENV_PAGE, ['OSC', ['shape', 'detune', 'octave', 'glide']],
+           /* bass and lead only: */ ['OSC 2', ['osc2', 'osc2pitch', 'osc2fine', 'osc2level']], ARP_PAGE, LFO_PAGE, FX_PAGE, MIX_PAGE],
+  chords: [['ENVELOPE', ['attack', 'decay', 'sustain', 'release']], FILTER_PAGE, FENV_PAGE, ['OSC', ['shape', 'detune', 'octave', 'chord']], ARP_PAGE, LFO_PAGE, FX_PAGE, MIX_PAGE],
 };
 const LABEL = { resonance: 'RES', lfodest: 'DEST', lfoshape: 'SHAPE', lforate: 'RATE', lfodepth: 'DEPTH',
                 fxtype: 'TYPE', fxa: 'RATE', fxb: 'DEPTH', fxmix: 'MIX', fxtime: 'SIZE',
-                arpmode: 'MODE', arprate: 'RATE', arpoctaves: 'OCTAVES', arpgate: 'GATE' };
+                arpmode: 'MODE', arprate: 'RATE', arpoctaves: 'OCTAVES', arpgate: 'GATE',
+                fattack: 'ATTACK', fdecay: 'DECAY', fsustain: 'SUSTAIN', frelease: 'RELEASE',
+                osc2: 'SHAPE', osc2pitch: 'PITCH', osc2fine: 'FINE', osc2level: 'LEVEL' };
 const fxRateHz = a => 0.05 * Math.pow(100, Math.max(0, Math.min(1000, a)) / 1000); // insert.cpp's RateHz
 const label = n => LABEL[n] || n.toUpperCase();
 // firmware/src/lfo.cpp's rates: a cycle's length in beats at each division, and
@@ -109,7 +114,7 @@ const lfoBeatsAt = r => {
   return i >= 10 ? LFO_BEATS[10] : LFO_BEATS[i] * Math.pow(LFO_BEATS[i + 1] / LFO_BEATS[i], f);
 };
 const pagesOf = t => t === 0 ? PAGES.drums : t === 3 ? PAGES.chords : PAGES.synth;
-const EXP = new Set(['attack', 'decay', 'release', 'glide']);
+const EXP = new Set(['attack', 'decay', 'release', 'glide', 'fattack', 'fdecay', 'frelease']);
 
 let params = {};   // key -> { id, min, max, unit, names }
 let values = {};   // key -> value
@@ -137,6 +142,8 @@ function show(key, v) {
     return `${fxRateHz(v).toFixed(2)}HZ`;
   }
   if(key.endsWith('.arpgate')) return v > 100 ? 'LEGATO' : `${v}%`;
+  if(key.endsWith('.osc2pitch')) return `${v > 0 ? '+' : ''}${v} ST`;
+  if(key.endsWith('.osc2fine')) return `${v > 0 ? '+' : ''}${v}`;
   if(key.endsWith('.lforate'))   // a division by name, between them Hz at the tempo
     return v % 100 === 0 ? LFO_NAMES[v / 100] : `${(model.bpm / 60 / lfoBeatsAt(v)).toFixed(2)}HZ`;
   if(p.names) return (p.names[v - p.min] || '').toUpperCase().slice(0, 6);
@@ -243,7 +250,7 @@ const demo = (() => {
       for(let k = 0; k < 4; k++) vals[k] += (targets[k] - vals[k]) * Math.min(1, dt * 3);
       const pages = pagesOf(model.track), pg = pages[Math.min(model.page, pages.length - 1)];
       model.page4 = { title: pg[0], items: pg[1].map((n, k) => ({ name: label(n), norm: vals[k], text: String(Math.round(vals[k] * 100)), value: pg[0] === 'ARP' ? [1 + Math.round(vals[k] * 5), Math.round(vals[k] * 6), 1 + Math.round(vals[k] * 3), 20 + Math.round(vals[k] * 80)][k]
-                                                                                                                    : Math.round(vals[k] * (k === 2 ? 1000 : pg[0] === 'OSC' && k === 0 ? 6 : 4)) })) };
+                                                                                                                    : Math.round(vals[k] * (k === 2 ? 1000 : pg[0] === 'OSC' && k === 0 ? 6 : pg[0] === 'OSC 2' && k === 0 ? 5 : 4)) })) };
       if(!model.playing) return;
       phase += dt / (60 / model.bpm / 4);
       while(phase >= 1 || model.step < 0) {
@@ -270,7 +277,7 @@ const demo = (() => {
 // ------------------------------------------------------------------ the Rodeo, over Web MIDI
 
 const rodeo = (() => {
-  const HEADER = [0xF0, 0x7D, 0x52, 0x44, 0x02];
+  const HEADER = [0xF0, 0x7D, 0x52, 0x44, 0x03]; // the host protocol, version 3
   let lastScope = 0;
   let input = null, output = null, lastStream = 0, rev = [-1, -1, -1, -1], pulses = 0, playing = false, lastPulseAt = 0, pulseGap = 0.02;
 
@@ -296,6 +303,8 @@ const rodeo = (() => {
       model.page = values.page ?? model.page;
       model.view = values.view ?? model.view; // an older firmware has no view: keep the screen's own
       model.chord = values['chords.chord'] ?? model.chord;
+      model.meter = values.meter ?? 0;
+      model.bars = values.bars ?? 4; // the Main page's BARS
       model.rec = !!body.rec;
       model.cursor = body.cur ?? -1;
       model.lane = body.lane ?? 0;
@@ -376,13 +385,13 @@ const rodeo = (() => {
       }
       model.page4 = livePage();
       // the scope, about 15 times a second, while a page that draws a waveform is up
-      if(['OSC', 'KIT', 'LFO'].includes(model.page4.title) && now - lastScope > 66) {
+      if(['OSC', 'OSC 2', 'KIT', 'LFO'].includes(model.page4.title) && now - lastScope > 66) {
         send(0x27); lastScope = now;
       }
       model.stepPhase = playing && lastPulseAt ? Math.min(1, ((pulses - 1) % 6 + (now - lastPulseAt) / 1000 / pulseGap) / 6) : 0;
     },
     key(e) {
-      const set = (key, v) => { const p = params[key]; if(p) send(0x04, [p.id, (v - p.min) & 0x7F, ((v - p.min) >> 7) & 0x7F]); };
+      const set = (key, v) => { const p = params[key]; if(p) send(0x04, [p.id & 0x7F, p.id >> 7, (v - p.min) & 0x7F, ((v - p.min) >> 7) & 0x7F]); };
       if(e.code === 'Space') send(0x26, [model.playing ? 0 : 1]);
       else if(e.key >= '1' && e.key <= '4') set('track', +e.key - 1);
       else if(e.code === 'Tab') set('page', (model.page + 1) % pagesOf(model.track).length);
@@ -582,11 +591,32 @@ function drawTop() {
 
 // ------------------------------------------------------------------ the sequencer
 
-const SEQ = { x: 40, y: 488, rowH: 50, stepX: 160, stepW: 36, gap: 7 };
-const stepX = i => SEQ.stepX + i * (SEQ.stepW + SEQ.gap) + Math.floor(i / 4) * 10;
+// Four bars across, whatever the time signature (firmware/src/seq.cpp's bars and
+// beats, in steps): grouped by the beat, and further by the bar. As the Pi's.
+const METER_BAR = [16, 12, 8, 12, 10, 14], METER_BEAT = [4, 4, 4, 6, 2, 2], VIEW_BARS = 4;
+const meterBar = () => METER_BAR[model.meter | 0] || 16, meterBeat = () => METER_BEAT[model.meter | 0] || 4;
+// As many steps as the longest pattern playing has, filling the width (as the Pi's)
+const view = () => Math.max(1, ...model.steps.map(p => Math.min(MAXSTEPS, p.len || 0)));
+const viewBars = () => Math.ceil(view() / meterBar());
+const SEQ = { x: 40, y: 488, rowH: 50, stepX: 160, end: 872, beatGap: 2, barGap: 10 }; // the page's sliders from 890
+const stepPitch = () => {
+  const v = view(), beatGaps = Math.floor((v - 1) / meterBeat()), barGaps = Math.floor((v - 1) / meterBar());
+  return (SEQ.end - SEQ.stepX - (beatGaps - barGaps) * SEQ.beatGap - barGaps * SEQ.barGap) / v;
+};
+const stepWidth = () => stepPitch() - Math.min(10, stepPitch() * 0.22);
+const stepX = i => SEQ.stepX + i * stepPitch() + (Math.floor(i / meterBeat()) - Math.floor(i / meterBar())) * SEQ.beatGap
+                 + Math.floor(i / meterBar()) * SEQ.barGap;
+// The first step showing: the four bars the cursor (or the playhead) is in
+const windowStart = p => {
+  const at = Math.min(model.live && model.cursor >= 0 ? model.cursor : Math.max(0, model.step >= 0 ? model.step % p.len : 0), Math.max(0, p.len - 1));
+  return Math.floor(at / view()) * view();
+};
+const viewLabel = (w0, len) => `BARS ${w0 / meterBar() + 1}-${Math.ceil(Math.min(w0 + view(), len) / meterBar())} / ${Math.ceil(len / meterBar())}`;
 
 function drawSequencer(dt) {
   if(model.view === 1) return drawRoll(dt);
+  const w0 = windowStart(model.steps[model.track]), sw = stepWidth(), gap = stepPitch() - sw;
+  for(let b = 0; b < viewBars(); b++) text(String(w0 / meterBar() + b + 1), stepX(b * meterBar()), SEQ.y - 4, 9, DIM, 'left', 600, 1);
   for(let t = 0; t < 4; t++) {
     const y = SEQ.y + t * SEQ.rowH;
     const sel = t === model.track, muted = model.mute & (1 << t);
@@ -597,27 +627,28 @@ function drawSequencer(dt) {
     ctx.fillStyle = tint(t, 0.8);
     ctx.fillRect(SEQ.x + 100, y + 18, 3, 12 * Math.min(1, energy[t]) + 1);
 
-    const here = model.step >= 0 ? model.step % p.len : -1;
-    for(let i = 0; i < STEPS; i++) {
-      const x = stepX(i), st = p.s[i] || [0], on = st[0] > 0 && i < p.len;
+    const here = model.step >= 0 ? model.step % p.len - w0 : -1;
+    if(p.len > view()) text(viewLabel(w0, p.len), SEQ.x, y + 46, 9, DIM, 'left', 600, 1);
+    for(let j = 0; j < view() && w0 + j < MAXSTEPS; j++) {
+      const i = w0 + j, x = stepX(j), st = p.s[i] || [0], on = st[0] > 0 && i < p.len;
       const f = flash[t][i];
-      const size = SEQ.stepW - 6 + 6 * f;
-      const cx = x + SEQ.stepW / 2, cy = y + 22;
-      const bx = cx - size / 2, by = cy - size / 2 + 4, bw = size, bh = size - 8;
+      const bw = sw * (0.85 + 0.15 * f), bh = 26 + 4 * f;
+      const cx = x + sw / 2, cy = y + 22;
+      const bx = cx - bw / 2, by = cy - bh / 2 + 4;
       const a = muted ? 0.35 : 1;
       ctx.beginPath(); ctx.rect(bx, by, bw, bh);
       if(i >= p.len) {
         stroke(tint(t, 0.06), 1);
       } else if(on) {
         stroke(tint(t, a), 2);
-        const vh = (bh - 8) * (0.3 + 0.7 * (st[1] || 100) / 127);
+        const pad = Math.max(1.5, bw * 0.18), vh = (bh - 2 * pad) * (0.3 + 0.7 * (st[1] || 100) / 127);
         ctx.fillStyle = tint(t, a);
-        ctx.fillRect(bx + 4, by + bh - 4 - vh, bw - 8, vh);
+        ctx.fillRect(bx + pad, by + bh - pad - vh, bw - 2 * pad, vh);
         if(f > 0.05) { ctx.fillStyle = tint(t, f * a); ctx.fillRect(bx, by, bw, bh); }
         if(st[3] & 1) { ctx.fillStyle = INK; ctx.fillRect(bx + bw / 2 - 2, by - 6, 4, 3); }  // accent
-        if((st[3] & 2) && t !== 0) { ctx.fillStyle = tint(t, a); ctx.fillRect(bx + bw, by + bh / 2 - 1, SEQ.gap + 4, 2); } // tie
+        if((st[3] & 2) && t !== 0) { ctx.fillStyle = tint(t, a); ctx.fillRect(bx + bw, by + bh / 2 - 1, gap + 4, 2); } // tie
       } else {
-        stroke(model.playing && i === here ? tint(t, 0.6) : tint(t, 0.18), 1.5);
+        stroke(model.playing && j === here ? tint(t, 0.6) : tint(t, 0.18), 1.5);
       }
       // the drum lane the cursor is on: a dot where it hits
       if(t === 0 && sel && model.live && (st[0] & (1 << model.lane))) {
@@ -626,15 +657,15 @@ function drawSequencer(dt) {
       flash[t][i] *= Math.pow(0.03, dt);
     }
     // the playhead: a line under the step playing
-    if(model.playing && here >= 0) {
+    if(model.playing && here >= 0 && here < view()) {
       ctx.fillStyle = tint(t, 0.9);
-      ctx.fillRect(stepX(here) + 4, y + 42, SEQ.stepW - 8, 2);
+      ctx.fillRect(stepX(here), y + 42, sw, 2);
     }
   }
   // the panel's step cursor, on the selected track
   if(model.live && model.cursor >= 0) {
-    const y = SEQ.y + model.track * SEQ.rowH, x = stepX(model.cursor);
-    ctx.beginPath(); ctx.rect(x - 3, y + 2, SEQ.stepW + 6, 38);
+    const y = SEQ.y + model.track * SEQ.rowH, x = stepX(model.cursor - w0);
+    ctx.beginPath(); ctx.rect(x - 2, y + 2, sw + 4, 38);
     stroke(INK, 1.5);
     if(model.track === 0) text(`LANE ${model.lane + 1}`, SEQ.x + 100, y + 46, 10, DIM, 'right', 600, 1);
   }
@@ -650,7 +681,6 @@ const CHORDS = [[0, 4, 7], [0, 3, 7], [0, 2, 7], [0, 5, 7], [0, 4, 11], [0, 3, 1
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const ROLL_SQUASH = 0.5;
 const ROLL = { strip: 14 };
-const stepW = SEQ.stepW + SEQ.gap;
 
 function notesOf(t, st) {
   if(!st[0]) return [];
@@ -671,15 +701,16 @@ function drawRoll(dt) {
   const t = model.track, p = model.steps[t], col = TRACKS[t].color;
   const top = WORLD.y + WORLD.h * squash + 26, bot = H - 16 - 3 * ROLL.strip - 10;
   ROLL.h = bot - top;
-  const x0 = stepX(0), x1 = stepX(15) + SEQ.stepW;
-  const here = model.step >= 0 ? model.step % p.len : -1;
+  const VIEW = view(), w0 = windowStart(p), sw = stepWidth(), pitch = stepPitch(), gap = pitch - sw;
+  const x0 = stepX(0), x1 = stepX(VIEW - 1) + sw;
+  const here = model.step >= 0 ? model.step % p.len - w0 : -1;
 
   // the rows: eight lanes for drums, else the pattern's range of pitches, an octave at least
   let lo, hi;
   if(t === 0) { lo = 0; hi = 7; }
   else {
     const all = [];
-    for(let i = 0; i < p.len; i++) all.push(...notesOf(t, p.s[i] || [0]));
+    for(let i = w0; i < Math.min(p.len, w0 + VIEW); i++) all.push(...notesOf(t, p.s[i] || [0])); // the bars showing's
     if(!all.length) all.push(t === 1 ? 36 : 60);
     if(model.live) all.push(model.pitch);      // the cursor's row is always in view
     lo = Math.min(...all) - 2; hi = Math.max(...all) + 2;
@@ -701,33 +732,37 @@ function drawRoll(dt) {
     if((c && rh * (t === 0 ? 1 : 12) >= 10) || rh >= 18) // every row's name once there's room
       text(t === 0 ? `L${n + 1}` : `${NOTE_NAMES[n % 12]}${Math.floor(n / 12) - 1}`, x0 - 10, y + rh / 2 + 4, 10, (t === 0 && n === model.lane && model.live) ? INK : c ? DIM : FAINT, 'right', 600, 1);
   }
-  for(let i = 0; i <= 16; i += 4) {           // the beats
-    const x = i < 16 ? stepX(i) - 5 : x1 + 4;
-    ctx.fillStyle = FAINT; ctx.fillRect(x, top, 1, ROLL.h);
+  for(let i = 0; i <= VIEW; i += meterBeat()) { // the beats, and brighter the bars, numbered
+    const bar = i % meterBar() === 0;
+    const x = i < VIEW ? stepX(i) - (bar ? SEQ.barGap : SEQ.beatGap) / 2 - gap / 2 : x1 + 4;
+    ctx.fillStyle = bar ? DIM : FAINT; ctx.fillRect(x, top, 1, ROLL.h);
+    if(bar && i < VIEW) text(String((w0 + i) / meterBar() + 1), stepX(i), top - 4, 9, DIM, 'left', 600, 1);
   }
-  if(p.len < 16) { ctx.fillStyle = '#000000b0'; ctx.fillRect(stepX(p.len) - 4, top, x1 - stepX(p.len) + 8, ROLL.h); }
+  if(p.len - w0 < VIEW) { ctx.fillStyle = '#000000b0'; ctx.fillRect(stepX(p.len - w0) - 4, top, x1 - stepX(p.len - w0) + 8, ROLL.h); }
+  if(p.len > VIEW) text(viewLabel(w0, p.len), SEQ.x, top + 58, 10, DIM, 'left', 600, 2);
 
   // the cursor's column, and the playhead
   // the cursor: its row and column faint, its cell outlined
   if(model.live && model.cursor >= 0) {
-    const cy = rowY(t === 0 ? model.lane : model.pitch), cx = stepX(model.cursor);
+    const cy = rowY(t === 0 ? model.lane : model.pitch), cx = stepX(model.cursor - w0);
     ctx.fillStyle = '#ffffff0d';
     ctx.fillRect(x0, cy, x1 - x0, rh);
-    ctx.fillRect(cx - 3, top, SEQ.stepW + 6, ROLL.h);
-    ctx.beginPath(); ctx.rect(cx - 3, cy - 1, SEQ.stepW + 6, rh + 2); stroke(INK, 2);
+    ctx.fillRect(cx - 2, top, sw + 4, ROLL.h);
+    ctx.beginPath(); ctx.rect(cx - 2, cy - 1, sw + 4, rh + 2); stroke(INK, 2);
     if(t !== 0) text(`${NOTE_NAMES[model.pitch % 12]}${Math.floor(model.pitch / 12) - 1}`, x1 + 8, cy + rh / 2 + 4, 11, INK, 'left', 700, 1);
   }
-  if(model.playing && here >= 0) { ctx.fillStyle = tint(t, 0.35); ctx.fillRect(stepX(here) + SEQ.stepW / 2 - 1, top, 2, ROLL.h); }
+  if(model.playing && here >= 0 && here < VIEW) { ctx.fillStyle = tint(t, 0.35); ctx.fillRect(stepX(here) + sw / 2 - 1, top, 2, ROLL.h); }
 
   // the notes
-  for(let i = 0; i < p.len; i++) {
+  for(let i = w0; i < Math.min(p.len, w0 + VIEW); i++) {
     const st = p.s[i] || [0], f = flash[t][i];
     const tie = (st[3] & 2) && t !== 0;
-    let w = t === 0 ? SEQ.stepW : Math.max(6, (st[2] || 4) / 8 * stepW - SEQ.gap);
-    if(tie) w = Math.max(w, stepW + 2);
+    let w = t === 0 ? sw : Math.max(4, (st[2] || 4) / 8 * pitch - gap);
+    if(tie) w = Math.max(w, pitch + 2);
+    w = Math.min(w, x1 + 4 - stepX(i - w0));
     for(const n of notesOf(t, st)) {
       if(n < lo || n > hi) continue;
-      const x = stepX(i), y = rowY(n) + 1.5, h = Math.max(3, rh - 3), nv = noteVel(t, st, n) / 127;
+      const x = stepX(i - w0), y = rowY(n) + 1.5, h = Math.max(3, rh - 3), nv = noteVel(t, st, n) / 127;
       ctx.fillStyle = tint(t, 0.1 + 0.8 * nv + 0.4 * f); ctx.fillRect(x, y, w, h);
       ctx.beginPath(); ctx.rect(x, y, w, h); stroke(col, 1.5);
       if(st[3] & 1) { ctx.fillStyle = INK; ctx.fillRect(x, y - 3, 6, 2); }
@@ -740,13 +775,13 @@ function drawRoll(dt) {
   for(let o = 0; o < 4; o++) {
     if(o === t) continue;
     const y = bot + 10 + k++ * ROLL.strip, q = model.steps[o], muted = model.mute & (1 << o);
-    const h2 = q.len ? model.step % q.len : -1;
+    const h2 = q.len && model.step >= 0 ? model.step % q.len - w0 : -1;
     text(TRACKS[o].name, SEQ.x, y + 10, 10, muted ? FAINT : DIM, 'left', 700, 2);
-    for(let i = 0; i < 16; i++) {
-      const on = i < q.len && (q.s[i] || [0])[0] > 0, ff = flash[o][i];
+    for(let j = 0; j < VIEW && w0 + j < MAXSTEPS; j++) {
+      const i = w0 + j, on = i < q.len && (q.s[i] || [0])[0] > 0, ff = flash[o][i];
       ctx.fillStyle = !on ? tint(o, i < q.len ? 0.08 : 0.03) : tint(o, (muted ? 0.3 : 0.75) + 0.25 * ff);
-      ctx.fillRect(stepX(i), y + 3, SEQ.stepW, 6);
-      if(model.playing && model.step >= 0 && i === h2) { ctx.fillStyle = INK; ctx.fillRect(stepX(i), y + 10, SEQ.stepW, 1.5); }
+      ctx.fillRect(stepX(j), y + 3, sw, 6);
+      if(model.playing && j === h2) { ctx.fillStyle = INK; ctx.fillRect(stepX(j), y + 10, sw, 1.5); }
       flash[o][i] *= Math.pow(0.03, dt);
     }
   }
@@ -759,7 +794,7 @@ function drawGraph(x, y, w, h, t, title, items) {
   const v = k => items[k] ? items[k].norm : 0;
   ctx.beginPath(); ctx.moveTo(x, y + h); ctx.lineTo(x + w, y + h); stroke(FAINT, 1.5);
   ctx.beginPath();
-  if(title === 'ENVELOPE') {
+  if(title === 'ENVELOPE' || title === 'FILTER ENV') {
     const [a, d, s, r] = [v(0), v(1), v(2), v(3)];
     const xa = x + 10 + a * 70, xd = xa + 20 + d * 80, xs = xd + 60, xr = Math.min(x + w - 8, xs + 20 + r * 100);
     const top = y + 10, sy = y + h - (h - 10) * s;
@@ -937,7 +972,7 @@ function drawGraph(x, y, w, h, t, title, items) {
     ctx.fillStyle = dest ? INK : DIM;
     ctx.beginPath(); ctx.arc(x + ph / 2 * w, yOf(wave(ph)), 5 + 2 * e, 0, Math.PI * 2); ctx.fill();
     return;
-  } else if(title === 'OSC' || title === 'KIT') {
+  } else if(title === 'OSC' || title === 'OSC 2' || title === 'KIT') {
     // the track as it sounds, when it does; else a preview of its shape
     const sc = model.scope, fresh = model.live && sc && model.scopeTrack === t && performance.now() - model.scopeAt < 400;
     const peak = fresh ? Math.max(...sc.map(Math.abs)) : 0;
@@ -963,9 +998,11 @@ function drawGraph(x, y, w, h, t, title, items) {
       }
     } else {
       // two cycles of the shape chosen (firmware/src/synth.h's Shape)
-      const shape = items[0].value | 0, tau = Math.PI * 2;
+      // (on OSC 2, its Osc2Shape: off, saw, square, pulse, triangle, sine)
+      const shape = items[0].value | 0, tau = Math.PI * 2, osc2 = title === 'OSC 2';
       const wave = (ph, f) => {
         const saw = 1 - 2 * ph, sq = ph < 0.5 ? 1 : -1;
+        if(osc2) return [0, saw, sq, ph < 0.25 ? 1 : -1, ph < 0.25 ? 4 * ph : ph < 0.75 ? 2 - 4 * ph : 4 * ph - 4, Math.sin(tau * ph)][Math.max(0, Math.min(5, shape))];
         switch(shape) {
           case 0: return saw;
           case 1: return sq;

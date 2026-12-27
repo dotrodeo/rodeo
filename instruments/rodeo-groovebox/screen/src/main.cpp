@@ -17,8 +17,9 @@
 //   NOAUDIO=1                     don't capture the Rodeo's sound (audio.h)
 //   HDMI_AUDIO=1                  play the Rodeo's sound out of HDMI too (audio.h; H flips it)
 //   VIEW=1, MAIN=n                the demo in the roll; on the Main page, in meter n
+//   MIXER=n                       the demo in the mixer, on its page n
 //
-// Keys: space plays and stops, 1-4 select a track, 5 the Main page, Tab the next page, R record,
+// Keys: space plays and stops, 1-4 select a track, 5 the Main page, 6 the mixer, Tab the next page, R record,
 // V the piano roll
 // (with a Rodeo they go to it), H the Rodeo's sound on HDMI, Esc quits.
 #include <algorithm>
@@ -59,7 +60,7 @@
 
 namespace
 {
-constexpr int   W = 1280, H = 720, STEPS = 16; // steps shown: a bar
+constexpr int   W = 1280, H = 720, STEPS = 16; // the demo's pattern: a bar
 constexpr int   MAXSTEPS = 64;                 // a pattern's most: four bars
 constexpr float PI2 = 6.283185307f;
 
@@ -76,6 +77,7 @@ const Color INK   = Hex(0xe9e6f2);
 const Color DIM   = Hex(0x5d5a6c);
 const Color FAINT = Hex(0x2a2833);
 const Color TICK  = Hex(0x34313f);
+const unsigned kInputRgb = 0xffb8de; // the mixer's audio inputs
 const unsigned kTrackRgb[4] = {0xffb3a1, 0x9ee6c8, 0xd2b8ff, 0x9fd0ff};
 const char*    kTrackName[4] = {"DRUMS", "BASS", "LEAD", "CHORDS"};
 Color Tint(int t, float a) { return Hex(kTrackRgb[t], a); }
@@ -424,6 +426,11 @@ struct Item
     float       norm  = 0.f;
     int         value = 0; // the parameter's own value (the LFO page reads its choices)
 };
+struct Strip // the mixer's: an audio input or a track
+{
+    float level = 0.f, pan = 0.f, send = 0.f; // 0..1; the pan -1..1
+    bool  mute = false;
+};
 struct Model
 {
     bool    live = false, playing = true, rec = false;
@@ -433,7 +440,19 @@ struct Model
     int     mute = 0, cursor = -1, lane = 0, step = -1;
     int     view = 0, chord = 1; // the sequencer: 0 steps, 1 the piano roll; the chord track's shape
     bool    main = false;        // the Main page is up, not the track's
+    bool    mixer = false;       // the mixer is
+    int     strip = 0;           // its strip the encoders work: IN 1..4, the tracks, the master
+    Strip   strips[8];           // IN 1..4, then the tracks (link.h)
+    float   meters[10] = {};     // the strips' levels now and the mix's left and right, 1 full scale
+    double  clipped[4] = {-10, -10, -10, -10}; // when each input last hit full scale
+    void    Meter(int s, float peak)
+    {
+        meters[s] = std::max(meters[s], peak); // DrawMixerPanel lets them fall
+        if(s < 4 && peak > 0.98f)
+            clipped[s] = GetTime();
+    }
     int     meter = 0;           // the time signature, as firmware/src/seq.h's Meter
+    int     bars  = 4;           // the patterns' length and the view's, in bars (the Main page's BARS)
     int     hdmi  = -1;          // the Rodeo's `hdmi` setting: sound out of HDMI too; -1 none (audio.h's own)
     int     pitch = 60;          // the panel's cursor row in the roll
     float   levels[4] = {0.8f, 0.8f, 0.8f, 0.8f}; // pot bank 2, 0..1 (link.h)
@@ -462,27 +481,46 @@ int Here(int t)
     return ((k % len) + len) % len;
 }
 
-// The first of the 16 steps showing: the bar the cursor is in (or, with no
-// cursor, the one playing on the selected track)
+int MeterBar();
+int MeterBeat();
+constexpr int VIEW_BARS = 4;
+// The steps showing: as many as the longest pattern playing has, filling the
+// width whatever that is (64 small steps, or 8 wide ones), so the tracks' steps
+// line up in time
+int View()
+{
+    int n = 1;
+    for(const Pattern& p : model.steps)
+        n = std::max(n, std::min(MAXSTEPS, p.len));
+    return n;
+}
+int ViewBars() { return (View() + MeterBar() - 1) / std::max(1, MeterBar()); } // a part bar counts
+
+// The first of the steps showing: the four bars the cursor is in (or, with no
+// cursor, the ones playing on the selected track). Only a pattern longer than
+// four bars (64 steps in 3/4) has more than one view.
 int Window()
 {
     int t = model.track, len = model.steps[t].len;
     int at = model.live && model.cursor >= 0 ? model.cursor : std::max(0, Here(t));
     at     = std::min(at, std::max(0, len - 1));
-    return at / STEPS * STEPS;
+    return at / View() * View();
 }
 
-const char* kDrumPages[5][5]  = {{"KIT", "KIT", "TUNE", "DECAY", "LEVEL"}, {"FILTER", "CUTOFF", "RES", "DRIVE", "SEND"},
+const char* kDrumPages[6][5]  = {{"KIT", "KIT", "TUNE", "DECAY", "LEVEL"}, {"FILTER", "CUTOFF", "RES", "ENV", "DRIVE"},
+                                 {"FILTER ENV", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
                                  {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"}, {"FX", "TYPE", "TIME", "FEEDBK", "MIX"},
                                  {"MIX", "LEVEL", "PAN", "SEND", "SIZE"}};
-const char* kSynthPages[7][5] = {{"ENVELOPE", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
+const char* kSynthPages[9][5] = {{"ENVELOPE", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
                                  {"FILTER", "CUTOFF", "RES", "ENV", "DRIVE"},
+                                 {"FILTER ENV", "ATTACK", "DECAY", "SUSTAIN", "RELEASE"},
                                  {"OSC", "SHAPE", "DETUNE", "OCTAVE", "GLIDE"},
+                                 {"OSC 2", "SHAPE", "PITCH", "FINE", "LEVEL"}, // bass and lead only
                                  {"ARP", "MODE", "RATE", "OCTAVES", "GATE"},
                                  {"LFO", "DEST", "SHAPE", "RATE", "DEPTH"},
                                  {"FX", "TYPE", "TIME", "FEEDBK", "MIX"},
                                  {"MIX", "LEVEL", "PAN", "SEND", "SIZE"}};
-int Pages(int t) { return t == 0 ? 5 : 7; }
+int Pages(int t) { return t == 0 ? 6 : t == 3 ? 8 : 9; }
 
 // The time signature (firmware/src/seq.h): the bar and the beat, in steps
 const char* kMeterNames[6] = {"4/4", "3/4", "2/4", "6/8", "5/8", "7/8"};
@@ -505,7 +543,10 @@ std::string GateText(int g)
         snprintf(buf, sizeof buf, "%d+%d/8", g / 8, g % 8);
     return buf;
 }
-const char* const* PageNames(int t, int page) { return t == 0 ? kDrumPages[page] : kSynthPages[page]; }
+const char* const* PageNames(int t, int page)
+{
+    return t == 0 ? kDrumPages[page] : kSynthPages[t == 3 && page >= 4 ? page + 1 : page]; // the chords: no OSC 2
+}
 
 // ------------------------------------------------------------------ the world
 
@@ -711,19 +752,30 @@ struct Demo
         for(int k = 0; k < 4; k++)
             vals[k] += (targets[k] - vals[k]) * fminf(1.f, dt * 3);
         static const char* const kMain[5] = {"PLAY", "TEMPO", "SWING", "METER", "MASTER"};
-        const char* const* names = model.main ? kMain : PageNames(model.track, model.page);
+        const char* const* names = model.main ? kMain : PageNames(model.track, model.mixer ? 0 : model.page);
         model.page_title         = names[0];
         for(int k = 0; k < 4; k++)
         {
             model.items[k].name = names[k + 1];
             model.items[k].norm = vals[k];
             model.items[k].text  = std::to_string((int)lroundf(vals[k] * 100));
-            model.items[k].value = (int)lroundf(vals[k] * (k == 2 ? 1000 : model.page_title == "OSC" && k == 0 ? 6 : 4));
+            model.items[k].value = (int)lroundf(vals[k] * (k == 2 ? 1000 : model.page_title == "OSC" && k == 0 ? 6 : model.page_title == "OSC 2" && k == 0 ? 5 : 4));
             if(model.page_title == "ARP") // mode (not off), rate, octaves, gate
             {
                 const int lo[4] = {1, 0, 1, 20}, span[4] = {5, 6, 3, 80};
                 model.items[k].value = lo[k] + (int)lroundf(vals[k] * span[k]);
             }
+        }
+        if(model.mixer) // the inputs up and playing, the meters following the demo's notes
+        {
+            static const char* const kPages[3] = {"LEVEL", "PAN", "SEND"};
+            model.page_title                   = kPages[model.page % 3];
+            for(int s = 0; s < 8; s++)
+            {
+                float in = 0.35f + 0.25f * sinf(clk * (3 + s)) * sinf(clk * 1.3f + s);
+                model.Meter(s, s < 4 ? (s < 2 ? in : 0) : 0.6f * fminf(1, energy[s - 4]));
+            }
+            model.Meter(8, 0.7f * fminf(1, energy[0] + 0.3f)), model.Meter(9, 0.6f * fminf(1, energy[0] + 0.3f));
         }
         if(!model.playing)
             return;
@@ -735,7 +787,7 @@ struct Demo
             if(model.step % 16 == 0 && model.step > 0)
             {
                 bars++;
-                if(bars % 2 == 0)
+                if(bars % 2 == 0 && !model.mixer)
                 {
                     model.track = (model.track + 1) % 4;
                     model.page  = (model.page + 1) % Pages(model.track);
@@ -892,8 +944,8 @@ float           squash      = 1;
 void DrawWorld(float dt)
 {
     T0
-    // in the roll the world gives up height: squashed, not cropped
-    squash += ((model.view == 1 ? kRollSquash : 1.f) - squash) * fminf(1, dt * 6);
+    // in the roll and the mixer the world gives up height: squashed, not cropped
+    squash += ((model.view == 1 || model.mixer ? kRollSquash : 1.f) - squash) * fminf(1, dt * 6);
     y_base = WORLD.y, y_scale = squash;
     BeginScissorMode((int)(view.offset.x + WORLD.x * view.zoom), (int)(view.offset.y + WORLD.y * view.zoom),
                      (int)(WORLD.width * view.zoom), (int)(WORLD.height * squash * view.zoom));
@@ -963,20 +1015,47 @@ void DrawTop()
 
 // ------------------------------------------------------------------ the sequencer
 
-const float SEQ_X = 40, SEQ_Y = 488, ROW_H = 50, STEP_X = 160, STEP_W = 36, GAP = 7;
-// The steps grouped by the meter's beat, a little apart
-float StepX(int i) { int b = MeterBeat(); return STEP_X + i * (STEP_W + GAP) + (i / b) * 10.f * b / 4; }
+const float SEQ_X = 40, SEQ_Y = 488, ROW_H = 50, STEP_X = 160, STEP_END = 872; // the page's sliders from 890
+const float BEAT_GAP = 2, BAR_GAP = 10;
+// Four bars across, whatever the time signature: a step's pitch, its width and
+// the gap after it. The steps are grouped by the beat, and further by the bar.
+float StepPitch()
+{
+    int view = View(), beat = std::max(1, MeterBeat()), bar = std::max(1, MeterBar());
+    int beat_gaps = (view - 1) / beat, bar_gaps = (view - 1) / bar; // the gaps inside the view
+    return (STEP_END - STEP_X - (beat_gaps - bar_gaps) * BEAT_GAP - bar_gaps * BAR_GAP) / view;
+}
+float StepW() { return StepPitch() - std::min(10.f, StepPitch() * 0.22f); }
+float Gap() { return StepPitch() - StepW(); }
+float StepX(int i)
+{
+    int beat = std::max(1, MeterBeat()), bar = std::max(1, MeterBar());
+    return STEP_X + i * StepPitch() + (i / beat - i / bar) * BEAT_GAP + (i / bar) * BAR_GAP;
+}
+// "BARS 5-8 / 6", over a pattern longer than the four bars showing
+std::string ViewLabel(int w0, int len)
+{
+    int bar = std::max(1, MeterBar()), first = w0 / bar + 1, last = std::min(w0 + View(), len);
+    return "BARS " + std::to_string(first) + "-" + std::to_string((last + bar - 1) / bar) + " / "
+           + std::to_string((len + bar - 1) / bar);
+}
 
 void DrawRoll(float dt);
+void DrawMixerPanel(float dt);
 
 void DrawSequencer(float dt)
 {
     for(auto& track : flash)
         for(float& f : track)
             f *= powf(0.03f, dt);
+    if(model.mixer)
+        return DrawMixerPanel(dt);
     if(model.view == 1)
         return DrawRoll(dt);
     int w0 = Window();
+    for(int b = 0; b < ViewBars(); b++) // the bars' numbers over their first steps
+        Text(std::to_string(w0 / std::max(1, MeterBar()) + b + 1).c_str(), StepX(b * MeterBar()), SEQ_Y - 4, 9,
+             DIM, 0, 1);
     for(int t = 0; t < 4; t++)
     {
         float y = SEQ_Y + t * ROW_H;
@@ -987,38 +1066,38 @@ void DrawSequencer(float dt)
             Fill(SEQ_X, y + 34, 22, 2, Col(t));
         Fill(SEQ_X + 100, y + 18, 3, 12 * fminf(1, energy[t]) + 1, Tint(t, 0.8f));
         int here = Here(t) - w0;
-        if(p.len > STEPS) // which of its bars is showing
-            Text(("BAR " + std::to_string(w0 / STEPS + 1) + "/" + std::to_string((p.len + STEPS - 1) / STEPS)).c_str(),
-                 SEQ_X, y + 46, 9, w0 < p.len ? DIM : FAINT, 0, 1);
-        for(int i = 0; i < STEPS; i++)
+        if(p.len > View()) // which of its bars are showing
+            Text(ViewLabel(w0, p.len).c_str(), SEQ_X, y + 46, 9, w0 < p.len ? DIM : FAINT, 0, 1);
+        int shown = std::min(View(), MAXSTEPS - w0);
+        for(int i = 0; i < shown; i++)
         {
             const Step& st = p.s[w0 + i];
             bool  on = st.note > 0 && w0 + i < p.len;
-            float f = flash[t][w0 + i], size = STEP_W - 6 + 6 * f;
-            float cx = StepX(i) + STEP_W / 2, cy = y + 22;
-            float bx = cx - size / 2, by = cy - size / 2 + 4, bw = size, bh = size - 8;
+            float f = flash[t][w0 + i], bw = StepW() * (0.85f + 0.15f * f), bh = 26 + 4 * f;
+            float cx = StepX(i) + StepW() / 2, cy = y + 22;
+            float bx = cx - bw / 2, by = cy - bh / 2 + 4;
             float a = muted ? 0.35f : 1.f;
             if(w0 + i >= p.len)
                 RectLines(bx, by, bw, bh, Tint(t, 0.06f), 1);
             else if(on)
             {
                 RectLines(bx, by, bw, bh, Tint(t, a), 2);
-                float vh = (bh - 8) * (0.3f + 0.7f * st.vel / 127.f);
-                Fill(bx + 4, by + bh - 4 - vh, bw - 8, vh, Tint(t, a));
+                float in = std::max(1.5f, bw * 0.18f), vh = (bh - 2 * in) * (0.3f + 0.7f * st.vel / 127.f);
+                Fill(bx + in, by + bh - in - vh, bw - 2 * in, vh, Tint(t, a));
                 if(f > 0.05f)
                     Fill(bx, by, bw, bh, Tint(t, f * a));
                 if(st.flags & 1)
                     Fill(bx + bw / 2 - 2, by - 6, 4, 3, INK); // accent
                 if((st.flags & 2) && t != 0)
-                    Fill(bx + bw, by + bh / 2 - 1, GAP + 4, 2, Tint(t, a)); // tie
+                    Fill(bx + bw, by + bh / 2 - 1, Gap() + 4, 2, Tint(t, a)); // tie
                 if(t == 0 && sel && model.live && (st.note & (1 << model.lane)))
                     Disc(cx, by + bh + 6, 2.5f, INK); // the cursor's drum lane
             }
             else
                 RectLines(bx, by, bw, bh, model.playing && i == here ? Tint(t, 0.6f) : Tint(t, 0.18f), 1.5f);
         }
-        if(model.playing && here >= 0 && here < STEPS)
-            Fill(StepX(here) + 4, y + 42, STEP_W - 8, 2, Tint(t, 0.9f));
+        if(model.playing && here >= 0 && here < View())
+            Fill(StepX(here), y + 42, StepW(), 2, Tint(t, 0.9f));
         if(muted)
             Fill(SEQ_X, y + 22, 72, 1.5f, DIM);
     }
@@ -1026,7 +1105,7 @@ void DrawSequencer(float dt)
     if(model.live && model.cursor >= 0)
     {
         float y = SEQ_Y + model.track * ROW_H;
-        RectLines(StepX(model.cursor - w0) - 3, y + 2, STEP_W + 6, 38, INK, 1.5f);
+        RectLines(StepX(model.cursor - w0) - 2, y + 2, StepW() + 4, 38, INK, 1.5f);
         if(model.track == 0)
             Text(("LANE " + std::to_string(model.lane + 1)).c_str(), SEQ_X + 100, y + 46, 10, DIM, 2, 1);
     }
@@ -1094,20 +1173,21 @@ int NotesOf(int t, const Step& st, int* out)
 
 void DrawRoll(float dt)
 {
-    const float STRIP = 14, STEP_PITCH = STEP_W + GAP;
+    const float STRIP = 14, STEP_PITCH = StepPitch(), STEP_W = StepW(), GAP = Gap();
+    const int   VIEW = View();
     const float ROLL_Y = WORLD.y + WORLD.height * squash + 26, ROLL_H = H - 16 - 3 * STRIP - 10 - ROLL_Y;
     int         t = model.track;
     const Pattern& p = model.steps[t];
     Color col = Col(t);
-    float x0 = StepX(0), x1 = StepX(15) + STEP_W, top = ROLL_Y, bot = ROLL_Y + ROLL_H;
-    int   w0 = Window(), here = Here(t) - w0; // the bar showing, and the playhead in it
+    float x0 = StepX(0), x1 = StepX(VIEW - 1) + STEP_W, top = ROLL_Y, bot = ROLL_Y + ROLL_H;
+    int   w0 = Window(), here = Here(t) - w0; // the bars showing, and the playhead in them
     int   buf[8];
 
     int lo = 0, hi = 7;
     if(t != 0)
     {
         lo = 127, hi = 0;
-        for(int i = w0; i < std::min(p.len, w0 + STEPS); i++) // the bar showing's
+        for(int i = w0; i < std::min(p.len, w0 + VIEW); i++) // the bars showing's
         {
             int n = NotesOf(t, p.s[i], buf);
             for(int k = 0; k < n; k++)
@@ -1152,15 +1232,18 @@ void DrawRoll(float dt)
                  (t == 0 && n == model.lane && model.live) ? INK : c ? DIM : FAINT, 2, 1);
         }
     }
-    for(int i = 0; i <= 16; i += MeterBeat()) // the beats, and brighter the bar
-        Fill(i < 16 ? StepX(i) - 5 : x1 + 4, top, 1, ROLL_H, i % MeterBar() == 0 && i < 16 ? DIM : FAINT);
-    if(MeterBar() < 16)
-        Fill(StepX(MeterBar()) - 5, top, 1, ROLL_H, DIM);
-    if(p.len - w0 < 16)
+    for(int i = 0; i <= VIEW; i += std::max(1, MeterBeat())) // the beats, and brighter the bars, numbered
+    {
+        bool  bar = i % MeterBar() == 0;
+        float x   = i < VIEW ? StepX(i) - (bar ? BAR_GAP : BEAT_GAP) / 2 - GAP / 2 : x1 + 4;
+        Fill(x, top, 1, ROLL_H, bar ? DIM : FAINT);
+        if(bar && i < VIEW)
+            Text(std::to_string((w0 + i) / MeterBar() + 1).c_str(), StepX(i), top - 4, 9, DIM, 0, 1);
+    }
+    if(p.len - w0 < VIEW)
         Fill(StepX(p.len - w0) - 4, top, x1 - StepX(p.len - w0) + 8, ROLL_H, Color{0, 0, 0, 176});
-    if(p.len > STEPS)
-        Text(("BAR " + std::to_string(w0 / STEPS + 1) + "/" + std::to_string((p.len + STEPS - 1) / STEPS)).c_str(),
-             SEQ_X, top + 58, 10, DIM, 0, 2);
+    if(p.len > VIEW)
+        Text(ViewLabel(w0, p.len).c_str(), SEQ_X, top + 58, 10, DIM, 0, 2);
 
     float cur_x = 0, cur_y = 0;
     bool  cursor = model.live && model.cursor >= 0;
@@ -1170,12 +1253,12 @@ void DrawRoll(float dt)
         Fill(x0, cur_y, x1 - x0, rh, Color{255, 255, 255, 13});
         Fill(cur_x - 3, top, STEP_W + 6, ROLL_H, Color{255, 255, 255, 13});
     }
-    if(model.playing && here >= 0 && here < STEPS)
+    if(model.playing && here >= 0 && here < VIEW)
         Fill(StepX(here) + STEP_W / 2 - 1, top, 2, ROLL_H, Tint(t, 0.35f));
 
     // Every note sounding in the bar showing: those starting in it, and those
     // from earlier bars still held into it
-    for(int i = 0; i < std::min(p.len, w0 + STEPS); i++)
+    for(int i = 0; i < std::min(p.len, w0 + VIEW); i++)
     {
         const Step& st = p.s[i];
         float f = flash[t][i];
@@ -1232,7 +1315,7 @@ void DrawRoll(float dt)
         bool muted = model.mute & (1 << o);
         int  h2 = Here(o) - w0;
         Text(kTrackName[o], SEQ_X, y + 10, 10, muted ? FAINT : DIM, 0, 2);
-        for(int i = 0; i < 16; i++)
+        for(int i = 0; i < VIEW && w0 + i < MAXSTEPS; i++)
         {
             int  j  = w0 + i;
             bool on = j < q.len && q.s[j].note > 0;
@@ -1256,7 +1339,7 @@ void DrawGraph(float x, float y, float w, float h, int t)
     Line(x, y + h, x + w, y + h, 1.5f, FAINT);
     Begin();
     const std::string& title = model.page_title;
-    if(title == "ENVELOPE")
+    if(title == "ENVELOPE" || title == "FILTER ENV")
     {
         float xa = x + 10 + v(0) * 70, xd = xa + 20 + v(1) * 80, xs = xd + 60;
         float xr = fminf(x + w - 8, xs + 20 + v(3) * 100), top = y + 10, sy = y + h - (h - 10) * v(2);
@@ -1520,10 +1603,15 @@ void DrawGraph(float x, float y, float w, float h, int t)
         }
         else
         {
-            // two cycles of the shape chosen (firmware/src/synth.h's Shape)
+            // two cycles of the shape chosen (firmware/src/synth.h's Shape; on OSC 2,
+            // its Osc2Shape: off, saw, square, pulse, triangle, sine)
             int  shape = model.items[0].value;
+            bool osc2  = title == "OSC 2";
             auto wave  = [&](float ph, float f) {
                 float saw = 1 - 2 * ph, sq = ph < 0.5f ? 1.f : -1.f;
+                if(osc2)
+                    return shape <= 0 ? 0.f : shape >= 5 ? sinf(PI2 * ph) : shape == 1 ? saw : shape == 2 ? sq
+                         : shape == 3 ? (ph < 0.25f ? 1.f : -1.f) : ph < 0.25f ? 4 * ph : ph < 0.75f ? 2 - 4 * ph : 4 * ph - 4;
                 switch(shape)
                 {
                     case 0: return saw;
@@ -1633,6 +1721,96 @@ void DrawMixer(float x, float y)
     }
 }
 
+// ------------------------------------------------------------------ the mixer
+// A strip for each audio input, each track and the master, in the pots' order:
+// the level a fader with its meter beside it, the pan and the send under it. The
+// page's control, the one the pots work, is bright and the other two dim; the
+// encoders' strip is framed. The meters are before the levels (what comes in),
+// in dB over 48, dim on a strip that's down or muted.
+
+Color StripCol(int s, float a) { return s < 4 ? Hex(kInputRgb, a) : s < 8 ? Tint(s - 4, a) : Hex(0xe9e6f2, a); }
+std::string StripName(int s) { return s < 4 ? "IN " + std::to_string(s + 1) : s < 8 ? kTrackName[s - 4] : "MASTER"; }
+std::string PanText(float pan)
+{
+    int v = (int)lroundf(pan * 100);
+    return v == 0 ? "C" : (v < 0 ? "L" : "R") + std::to_string(std::abs(v));
+}
+std::string Percent(float x) { return std::to_string((int)lroundf(x * 100)); }
+float       MeterNorm(float peak) { return peak < 0.004f ? 0.f : Clamp01(1.f + 20.f * log10f(peak) / 48.f); }
+
+void DrawMixerPanel(float dt)
+{
+    const float X = 40, SW = 1200 / 9.f, top = 372, bot = 590;
+    int         page = model.page >= 0 && model.page < 3 ? model.page : 0;
+    for(int s = 0; s < 9; s++)
+    {
+        bool         master = s == 8, picked = s == model.strip;
+        const Strip  none;
+        const Strip& st    = master ? none : model.strips[s];
+        float        level = master ? model.master : st.level, x = X + s * SW, cx = x + SW / 2;
+        float        a     = st.mute ? 0.3f : 1.f;
+        auto         on    = [&](int p) { return page == p ? 1.f : 0.45f; }; // the page's control, or another
+        if(picked)
+            RectLines(x + 4, 318, SW - 8, 386, StripCol(s, 0.8f), 1.5f);
+        Text(StripName(s).c_str(), cx, 344, 16, StripCol(s, a), 1, 2);
+        if(st.mute)
+            Text("MUTED", cx, 361, 11, INK, 1, 2);
+        else if(s < 4 && GetTime() - model.clipped[s] < 1.5)
+            Text("CLIP", cx, 361, 11, INK, 1, 2);
+
+        // the fader
+        float fx = cx - 14, y = bot - (bot - top) * level;
+        for(int m = 0; m <= 8; m++)
+            Fill(fx - 7, bot - (bot - top) * m / 8 - 1, 14, 2, TICK);
+        Fill(fx - 2, y, 4, bot - y, StripCol(s, 0.45f * a * on(0)));
+        Fill(fx - 18, y - 3, 36, 6, StripCol(s, a * on(0)));
+        // the meter: a strip's, or the mix's two sides
+        for(int side = 0; side < (master ? 2 : 1); side++)
+        {
+            float w = master ? 5 : 8, mx = cx + 20 + side * 8, h = (bot - top) * MeterNorm(model.meters[s + side]);
+            Fill(mx, top, w, bot - top, FAINT);
+            Fill(mx, bot - h, w, h, StripCol(s, st.mute || level <= 0 ? 0.35f : 0.9f));
+        }
+        Text(Percent(level).c_str(), cx, bot + 26, 18, page == 0 ? INK : DIM, 1);
+        if(master)
+            continue;
+
+        // the pan, from the middle, and the send
+        float w = SW - 44, px = cx + st.pan * w / 2, py = bot + 44;
+        Fill(cx - w / 2, py, w, 2, FAINT);
+        Fill(cx - 0.5f, py - 4, 1, 10, DIM);
+        Fill(std::min(cx, px), py, fabsf(px - cx), 2, StripCol(s, 0.6f * a * on(1)));
+        Fill(px - 2, py - 6, 4, 14, StripCol(s, a * on(1)));
+        Text(PanText(st.pan).c_str(), cx, py + 22, 13, page == 1 ? INK : DIM, 1);
+        float sy = py + 38, sx = cx - w / 2;
+        Fill(sx, sy, w, 2, FAINT);
+        Fill(sx, sy, w * st.send, 2, StripCol(s, 0.6f * a * on(2)));
+        Fill(sx + w * st.send - 2, sy - 6, 4, 14, StripCol(s, a * on(2)));
+        Text(("SEND " + Percent(st.send)).c_str(), cx, sy + 22, 13, page == 2 ? INK : DIM, 1);
+    }
+    for(float& m : model.meters) // they fall 24 dB a second
+        m *= powf(0.063f, dt);
+}
+
+// Beside the world: which page of the mixer, and the encoders' strip in full
+void DrawMixerTitle(float x, float y, float w)
+{
+    int s = std::clamp(model.strip, 0, 8);
+    Text("MIXER", x, y + 34, 40, INK, 0, 4);
+    Text(model.page_title.c_str(), x + w, y + 32, 20, INK, 2, 3);
+    Text(StripName(s).c_str(), x, y + 92, 26, StripCol(s, 1), 0, 3);
+    if(s < 8 && model.strips[s].mute)
+        Text("MUTED", x + w, y + 92, 16, INK, 2, 2);
+    std::string cells[3][2] = {{Percent(s < 8 ? model.strips[s].level : model.master), "LEVEL"},
+                               {s < 8 ? PanText(model.strips[s].pan) : "-", "PAN"},
+                               {s < 8 ? Percent(model.strips[s].send) : "-", "SEND"}};
+    for(int k = 0; k < 3; k++)
+    {
+        Text(cells[k][0].c_str(), x + k * 120, y + 146, 30, INK);
+        Text(cells[k][1].c_str(), x + k * 120, y + 168, 12, DIM, 0, 2);
+    }
+}
+
 // The Main page's picture: a bar of the meter, a cell a step grouped by its
 // beats, the playhead lighting them; under it, the tempo
 void DrawBar(float x, float y, float w, float h)
@@ -1656,6 +1834,8 @@ void DrawBar(float x, float y, float w, float h)
 void DrawPage(float dt)
 {
     float x = 900, y = 96, w = 340;
+    if(model.mixer)
+        return DrawMixerTitle(x, y, w);
     int   t = model.track;
     bool  main = model.main;
     Color c = main ? INK : Col(t), c2 = main ? Hex(0xe9e6f2, 0.45f) : Tint(t, 0.45f);
@@ -1668,6 +1848,8 @@ void DrawPage(float dt)
     for(int k = 0; k < 4; k++)
     {
         const Item& it = model.items[k];
+        if(it.norm < 0) // no slider in this place on the page
+            continue;
         shown[k] += (it.norm - shown[k]) * fminf(1, dt * 10);
         float sx = x + 30 + k * 88, top = y + 230, bot = y + 380;
         for(int m = 0; m <= 8; m++)
@@ -1880,6 +2062,13 @@ int main()
         model.view = atoi(getenv("VIEW")); // a bench check of the roll
     if(getenv("MAIN")) // and of the Main page, in a meter (seq.h's: 0 4/4 .. 5 7/8)
         model.main = true, model.meter = atoi(getenv("MAIN")) % 6;
+    if(getenv("MIXER")) // and of the mixer
+    {
+        model.mixer = true, model.page = atoi(getenv("MIXER")) % 3, model.strip = 1;
+        const Strip strips[8] = {{0.72f, -1, 0.1f}, {0.72f, 1, 0.1f}, {0, -1, 0}, {0.5f, 0.4f, 0.3f, true},
+                                 {0.85f, 0, 0.08f}, {0.8f, 0, 0.04f}, {0.65f, 0.15f, 0.3f}, {0.75f, -0.15f, 0.45f}};
+        std::copy(strips, strips + 8, model.strips);
+    }
     link_.OnLost = [] { demo.Start(); };
     audio.Start();
     if(getenv("SPLASH") && !strcmp(getenv("SPLASH"), "0"))
@@ -1908,7 +2097,7 @@ int main()
         }
         if(model.live)
         {
-            for(int key : {KEY_SPACE, KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_FIVE, KEY_TAB, KEY_R, KEY_V})
+            for(int key : {KEY_SPACE, KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_FIVE, KEY_SIX, KEY_TAB, KEY_R, KEY_V})
                 if(IsKeyPressed(key))
                     link_.Key(key);
         }
@@ -1924,7 +2113,7 @@ int main()
                 if(IsKeyPressed(KEY_ONE + k))
                     model.track = k;
             if(IsKeyPressed(KEY_TAB))
-                model.page = (model.page + 1) % Pages(model.track);
+                model.page = (model.page + 1) % (model.mixer ? 3 : Pages(model.track));
             if(IsKeyPressed(KEY_V))
                 model.view = !model.view;
         }

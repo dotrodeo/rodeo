@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android", "web"],
+  "apple": { "modules": ["RodeoMidiModule"] },
+  "android": { "modules": ["rodeo.midi.RodeoMidiModule"] }
+}

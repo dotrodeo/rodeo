@@ -86,6 +86,7 @@ export class RodeoClient {
   private flushTimer: unknown = null;
   private held = new Set<number>(); // notes we've sent on and not off
   private ready = new Set<(hello: Hello) => void>();
+  private raw = new Set<(m: number[]) => void>();
   private streamBits: number = Stream.state;
   private readonly timers: Timers;
 
@@ -125,6 +126,14 @@ export class RodeoClient {
     this.ready.add(f);
     if (this.snap.hello && this.snap.status === 'ready') f(this.snap.hello);
     return () => this.ready.delete(f);
+  }
+
+  /** Every whole message that arrives, before the client reads it: clock, notes,
+   *  and a firmware's replies one by one (snapshot.replies keeps only the latest
+   *  of each). Returns a function that stops it. */
+  listen(f: (message: number[]) => void): () => void {
+    this.raw.add(f);
+    return () => this.raw.delete(f);
   }
 
   /** Stream the chain too (true), or only the state. */
@@ -210,6 +219,7 @@ export class RodeoClient {
     this.stopTimers();
     this.listeners.clear();
     this.ready.clear();
+    this.raw.clear();
   }
 
   // ---- inside
@@ -224,6 +234,7 @@ export class RodeoClient {
   }
 
   private message(m: number[]) {
+    for (const f of this.raw) f(m);
     const reply = parseReply(m);
     if (!reply) return;
     const body = reply.body as never;

@@ -1,6 +1,6 @@
 # rodeo-groovebox on the host, no board:
 #   seq_test.cpp     the sequencer: clock, timing, swing, gates and ties, patterns,
-#                    lengths, mutes, drum lanes, chords, recording, MIDI clock in;
+#                    lengths, mutes, drum lanes, chords, recording, MIDI clock in, the TRS out;
 #                    and the LFO's shapes and rates
 #   render_test.cpp  the starter patterns through the sequencer, the four engines
 #                    and the mix, with real DaisySP: levels, each track, MIDI out,
@@ -34,7 +34,7 @@ test: $(BUILD)/seq_test $(BUILD)/render_test
 	./$(BUILD)/seq_test
 	./$(BUILD)/render_test
 
-$(BUILD)/seq_test: seq_test.cpp $(SRC)/seq.cpp $(SRC)/seq.h $(SRC)/lfo.cpp $(SRC)/lfo.h
+$(BUILD)/seq_test: seq_test.cpp $(SRC)/seq.cpp $(SRC)/seq.h $(SRC)/lfo.cpp $(SRC)/lfo.h $(SRC)/trs_out.h
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) -Wextra -I $(SRC) seq_test.cpp $(SRC)/seq.cpp $(SRC)/lfo.cpp -o $@
 

@@ -16,6 +16,8 @@ inline void Load(seq::Sequencer& sequencer)
         s.flags = (uint8_t)flags;
         sequencer.SetStep(t, 0, i, s);
     };
+    for(int t = 0; t < seq::kTracks; t++) // a bar each, looped
+        sequencer.SetLength(t, 0, seq::kBarSteps);
     // drums: lanes 0 kick, 1 snare, 2 closed hat, 3 open hat (a kit's first four files)
     const char* drums = "k.h.s.hkk.h.s.ho";
     for(int i = 0; i < 16; i++)

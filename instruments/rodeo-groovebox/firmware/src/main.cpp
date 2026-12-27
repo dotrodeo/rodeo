@@ -9,15 +9,18 @@
 //
 // What runs where: the audio callback (1/3 ms blocks) runs the sequencer's clock
 // (seq.h), so a step lands within one block whatever the main loop is doing, and
-// makes the sound; it queues the MIDI the sequencer plays for the main loop to
-// send. The main loop services USB, MIDI in, the protocol (remote.h), the chain
-// and the panel (panel.h), and loads the samples.
+// makes the sound; it sends the MIDI the sequencer plays out of the TRS jack
+// (trs_out.h) and queues it for the main loop to send over USB. The main loop
+// services USB, MIDI in, the protocol (remote.h), the chain and the panel
+// (panel.h), and loads the samples.
 //
 //   OUT 1/2       the mix
+//   IN 1..4       into the mix, each with a level, pan and send (the mixer: params.h)
 //   OUT 3/4       what the USB host plays (as rodeo-demo)
 //   USB in 1/2    the mix, for the Pi's visuals or a computer to record
 //   USB MIDI out  the sequencer's notes, channel = track, and MIDI clock
 //   TRS MIDI in   keys play (and record into) the selected track; clock with sync on
+//   TRS MIDI out  with trsout on: MIDI clock (sync), or the notes too
 //
 // The serial port: 's' prints the state; 'B' reboots into the bootloader for
 // `make flash` (the SDK's, in rodeo::UsbTask).
@@ -67,7 +70,6 @@ float from_computer[usb_audio::kChannels][kBlock];
 
 void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t frames)
 {
-    (void)in;
     cpu.OnBlockStart();
     sound::prof.Start();
     float* pc[usb_audio::kChannels]
@@ -75,6 +77,7 @@ void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, s
     usb_audio::Receive(pc, frames);
     sound::prof.Mark(sound::kUsbIn);
 
+    sound::trs_out.SetMode(params::Get(params::kTrsOut));
     // The clock: MIDI's, when sync says so, else the tempo
     if(params::Get(params::kSync))
     {
@@ -87,11 +90,15 @@ void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, s
     }
     else
         sequencer.Advance(frames / sample_rate * sequencer.bpm / 60.0);
+    // The TRS out, a byte a block (trs_out.h): this is all that writes to the UART
+    uint8_t byte;
+    if((USART1->ISR & USART_ISR_TXE_TXFNF) && sound::trs_out.Next(byte))
+        USART1->TDR = byte;
     sound::prof.Mark(sound::kSeq);
 
     float* l = out[0];
     float* r = out[1];
-    sound::Render(l, r, frames);
+    sound::Render(l, r, frames, in);
     for(size_t i = 0; i < frames; i++)
     {
         out[2][i] = from_computer[0][i];
@@ -156,23 +163,50 @@ void Save()
     Say(ok ? "saved to slot 1" : "save failed: is there a card?");
 }
 
-// The time signature: the sequencer's bar. Changed by hand, the patterns a bar
-// long change with it; loaded from the card, they're as they were saved.
+// The time signature and the bars (the Main page's): the sequencer's bar and
+// the patterns' length. Changed by hand, BARS sets every pattern to that many
+// bars, and a new time signature takes the patterns a whole number of bars long
+// (up to four) along. Loaded from the card, the patterns are as they were saved,
+// but for empty ones, which are BARS of the time signature.
 void Meter()
 {
-    static int      meter = -1;
+    static int      meter = -1, bars = -1;
     static uint32_t loads = 0;
     int             m     = params::Get(params::kMeter);
+    int             b     = params::Get(params::kBars);
+    int             to    = seq::MeterBar(m);
     if(store::Loads() != loads || meter < 0)
-        loads = store::Loads();
-    else if(m != meter)
     {
-        int from = seq::MeterBar(meter), to = seq::MeterBar(m);
+        loads = store::Loads();
         for(int t = 0; t < seq::kTracks; t++)
             for(int k = 0; k < seq::kPatterns; k++)
-                if(sequencer.Get(t, k).len == from)
-                    sequencer.SetLength(t, k, to);
+            {
+                const seq::Pattern& p     = sequencer.Get(t, k);
+                bool                empty = true;
+                for(int i = 0; i < p.len && empty; i++)
+                    empty = p.s[i].note == 0;
+                if(empty && p.len == seq::kNewBars * seq::kBarSteps)
+                    sequencer.SetLength(t, k, b * to);
+            }
     }
+    else if(b != bars)
+    {
+        for(int t = 0; t < seq::kTracks; t++)
+            for(int k = 0; k < seq::kPatterns; k++)
+                sequencer.SetLength(t, k, b * to);
+    }
+    else if(m != meter)
+    {
+        int from = seq::MeterBar(meter);
+        for(int t = 0; t < seq::kTracks; t++)
+            for(int k = 0; k < seq::kPatterns; k++)
+            {
+                int len = sequencer.Get(t, k).len;
+                if(len % from == 0 && len / from <= seq::kNewBars)
+                    sequencer.SetLength(t, k, len / from * to);
+            }
+    }
+    bars          = b;
     meter         = m;
     sequencer.bar = seq::MeterBar(m);
 }
@@ -260,11 +294,6 @@ void MidiTask()
             default: break;
         }
     }
-}
-
-void TrsSend(const uint8_t* bytes, int n)
-{
-    trs_midi.SendMessage(const_cast<uint8_t*>(bytes), n);
 }
 
 //------------- The serial port -------------//
@@ -396,7 +425,7 @@ int main(void)
         rodeo::UsbTask(); // TinyUSB, reconnecting, and 'B' to the bootloader
         SerialTask();
         MidiTask();
-        remote::Task((int)(cpu.GetAvgCpuLoad() * 100.f), TrsSend);
+        remote::Task((int)(cpu.GetAvgCpuLoad() * 100.f));
         chain_port.Process(chain);
 
         sequencer.bpm   = (float)params::Get(params::kTempo);

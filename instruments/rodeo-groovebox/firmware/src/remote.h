@@ -28,6 +28,13 @@
 //                  callback's time went over the last second (sound.h): {"mhz":480,
 //                  "avg":612,"peak":803,"s":{"drums":95,...}}, thousandths of a block
 //                  (tools/cpu_profile.py)
+//   29 select      track, pattern: that pattern plays, at the next bar while
+//                  playing, as the panel's pattern encoder (no reply: the state's
+//                  pat and next)
+//   2A mute        track, 1 mute or 0 play                (no reply: the state's mute)
+//   2B meters      none                                  -> 6B the highest levels since
+//                  the last ask, thousandths of full scale (sound.h's Meters()):
+//                  {"in":[0,0,412,408],"tr":[610,300,0,120],"out":[540,512]}
 //
 // A pattern is {"t":1,"n":0,"rev":3,"len":16,"s":[[36,100,4,0],[0],...]}: each step
 // note, velocity, gate (eighths of a step, to four bars: seq.h), flags (1 accent,
@@ -42,9 +49,9 @@
 //
 // The MIDI out: what the sequencer plays, as notes on channels 1-4 (a track
 // each), and MIDI clock, Start and Stop. Queued by the audio callback (Note*,
-// Clock, ...), sent by Task() over USB and, with the mirror setting on, the TRS
-// jack. Nothing goes out in the middle of one of the protocol's SysEx
-// messages, clock included: MIDI allows clock there, but mido drops the SysEx.
+// Clock, ...), sent by Task() over USB. Nothing goes out there in the middle of one
+// of the protocol's SysEx messages, clock included: MIDI allows clock there, but
+// mido drops the SysEx. The TRS jack's out is apart from all this (trs_out.h).
 #pragma once
 #include <stdint.h>
 #include "sat_chain.h"
@@ -60,9 +67,8 @@ bool Packet(const uint8_t packet[4]);
 /** From the audio callback: one MIDI message to send (status, two data bytes). */
 void Queue(uint8_t status, uint8_t d1 = 0, uint8_t d2 = 0);
 
-/** From the main loop: the protocol, and the queued MIDI out. `trs` sends a
- *  message on the TRS jack (when mirroring), or null. */
-void Task(int cpu, void (*trs)(const uint8_t* bytes, int n));
+/** From the main loop: the protocol, and the queued MIDI out over USB. */
+void Task(int cpu);
 
 /** What just changed, in words, to a computer that is streaming. */
 void Said(const char* s);

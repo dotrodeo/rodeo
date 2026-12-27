@@ -176,36 +176,85 @@ void ClearOrUndo(seq::Sequencer& s)
     snprintf(said, sizeof said, "%s: pattern %d cleared (hold again to undo)", seq::TrackName(t), pat + 1);
 }
 
+bool Mixer()
+{
+    return params::Get(params::kMain) == params::kOnMixer;
+}
+
 void Pot(int k, float x)
 {
-    int t = Track();
-    if(k < 4)
-    {
-        (void)t;
-        int id = params::SliderNow(k);
-        if(id >= 0)
-            SetParam(id, params::FromPot(id, x));
-    }
-    else
-    {
-        int id = params::Id(k - 4, params::kLevel);
+    // pot bank 2 is the tracks' levels, but in the mixer whatever its page is
+    int id = k < 4 ? params::SliderNow(k)
+                   : params::StripParam(params::kTrackStrip + k - 4, Mixer() ? params::Get(params::kPage) : 0);
+    if(id >= 0)
         SetParam(id, params::FromPot(id, x));
+}
+
+const char* StripName(int strip)
+{
+    return params::Find(params::kStrip)->names[strip];
+}
+
+// Encoder bank 2 in the mixer: the strip, its level, pan and send
+void TurnMixer(int e, int steps, bool held)
+{
+    int strip = params::Get(params::kStrip);
+    if(e == 4)
+    {
+        SetParam(params::kStrip, Wrap(strip + steps, params::kStrips));
+        return;
+    }
+    int id = params::StripParam(strip, e - 5);
+    if(id < 0)
+    {
+        snprintf(said, sizeof said, "the master has only a level");
+        return;
+    }
+    int click = e == 6 ? 5 : 20; // pan's -100..100; the others' 0..1000. Held, finer
+    SetParam(id, params::Get(id) + steps * (held ? click / 5 : click));
+}
+
+void TapMixer(int e, seq::Sequencer& s)
+{
+    int strip = params::Get(params::kStrip), t = strip - params::kTrackStrip;
+    if(e == 4)
+    {
+        if(strip < params::kTrackStrip)
+        {
+            int id = params::InputId(strip, params::kInMute);
+            SetParam(id, !params::Get(id));
+        }
+        else if(strip < params::kMasterStrip)
+        {
+            s.SetMute(t, !s.Muted(t));
+            snprintf(said, sizeof said, "%s: %s", StripName(strip), s.Muted(t) ? "muted" : "playing");
+        }
+    }
+    else if(e == 6 || e == 7) // the pan to the middle, the send to none
+    {
+        int id = params::StripParam(strip, e - 5);
+        if(id >= 0)
+            SetParam(id, 0);
     }
 }
 
 void Turn(int e, int steps, bool held, seq::Sequencer& s)
 {
     int t = Track();
+    if(e >= 4 && Mixer())
+        return TurnMixer(e, steps, held);
     switch(e)
     {
-        case 0: // track, and past the last the Main page
+        case 0: // track, and past the last the Main page, then the mixer
         {
-            int at = params::Get(params::kMain) ? seq::kTracks : t;
-            at     = Wrap(at + steps, seq::kTracks + 1);
-            if(at == seq::kTracks)
+            int place = params::Get(params::kMain);
+            int at    = place ? seq::kTracks + place - 1 : t;
+            at        = Wrap(at + steps, seq::kTracks + 2);
+            if(at >= seq::kTracks)
             {
-                SetParam(params::kMain, 1);
-                snprintf(said, sizeof said, "main");
+                place = at - seq::kTracks + 1;
+                SetParam(params::kMain, place);
+                snprintf(said, sizeof said, "%s", place == params::kOnMixer ? "mixer" : "main");
                 break;
             }
             params::Set(params::kMain, 0);
@@ -243,7 +292,7 @@ void Turn(int e, int steps, bool held, seq::Sequencer& s)
                 break;
             }
             SetParam(params::kPage, Wrap(params::Get(params::kPage) + steps, params::PagesNow()));
-            snprintf(said, sizeof said, "%s: %s", params::Get(params::kMain) ? "main" : seq::TrackName(t),
+            snprintf(said, sizeof said, "%s: %s", Mixer() ? "mixer" : params::Get(params::kMain) ? "main" : seq::TrackName(t),
                      params::PageNow());
             break;
         case 4: // the cursor; held, nudge: the note at the cursor (the roll) or the step, earlier or later
@@ -405,6 +454,8 @@ void Turn(int e, int steps, bool held, seq::Sequencer& s)
 void Tap(int e, seq::Sequencer& s)
 {
     int t = Track();
+    if(e >= 4 && Mixer())
+        return TapMixer(e, s);
     switch(e)
     {
         case 0:
@@ -548,14 +599,22 @@ const char* Update(rodeo::SatChain& chain, seq::Sequencer& s, bool sounding)
         Find(chain);
 
     // The page's pots pick up from where they are when the page changes
-    int t = params::Get(params::kMain) ? seq::kTracks : Track(), page = params::Get(params::kPage);
+    int place = params::Get(params::kMain), page = params::Get(params::kPage);
+    int t     = place ? seq::kTracks + place - 1 : Track();
     if(t != shown_track || page != shown_page)
     {
-        shown_track = t;
-        shown_page  = page;
-        if(pot_bank[0] >= 0)
-            for(int i = 0; i < 4; i++)
-                last[i] = chain.Pot(pot_bank[0], i);
+        // Bank 2 too, when what it sets changes: the tracks' levels everywhere but
+        // on the mixer's PAN and SEND
+        static int bank2 = 0;
+        int        now2  = Mixer() ? page : 0;
+        bool       moved = now2 != bank2;
+        bank2            = now2;
+        shown_track      = t;
+        shown_page       = page;
+        for(int b = 0; b < (moved ? 2 : 1); b++)
+            if(pot_bank[b] >= 0)
+                for(int i = 0; i < 4; i++)
+                    last[4 * b + i] = chain.Pot(pot_bank[b], i);
     }
 
     uint8_t pot_level = sounding ? 255 : 20;

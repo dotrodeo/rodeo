@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks rodeo-groovebox over MIDI against a Rodeo plugged into this computer:
-the SDK's host protocol (version 2), the groovebox's own commands (src/remote.h),
+the SDK's host protocol (version 3), the groovebox's own commands (src/remote.h),
 and the notes and clock its sequencer sends. What the Pi's screen will use.
 
     pip3 install mido python-rtmidi
@@ -15,8 +15,9 @@ import time
 
 import mido
 
-HEADER = [0x7D, 0x52, 0x44, 0x02]  # mido leaves out F0 and F7
+HEADER = [0x7D, 0x52, 0x44, 0x03]  # mido leaves out F0 and F7
 PATTERN, SET_STEP, OP, KITS, SAVE, LOAD, TRANSPORT = 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26
+SELECT, MUTE, METERS = 0x29, 0x2A, 0x2B
 TRACKS = ['drums', 'bass', 'lead', 'chords']
 
 
@@ -125,7 +126,7 @@ def main():
     params = {p['key']: p for p in hello['params']}
     print(f"hello: {hello['fw']} protocol {hello['proto']} build {hello['build']}, "
           f"{len(params)} parameters, {hello['tracks']} tracks of {hello['steps']} steps")
-    check(hello['fw'] == 'rodeo-groovebox' and hello['proto'] == 2, 'hello: rodeo-groovebox, protocol 2')
+    check(hello['fw'] == 'rodeo-groovebox' and hello['proto'] == 3, 'hello: rodeo-groovebox, protocol 3')
     check(hello['steps'] == 64, 'hello: patterns of up to 64 steps (four bars)')
     check(all(f'{t}.level' in params for t in TRACKS) and 'tempo' in params, 'hello: every track and the tempo')
 
@@ -144,6 +145,17 @@ def main():
     kits = one(inp, KITS + 0x40)
     print(f"kits: {kits['kits']}")
     check(kits['lanes'] == 8 and kits['first'] == 36, 'kits: eight lanes from note 36')
+
+    # The mixer: the four audio inputs' controls, and every strip's meter
+    check(all(f'in{i}.{c}' in params for i in range(1, 5) for c in ('level', 'pan', 'send', 'mute')),
+          'hello: four audio inputs')
+    send(out, METERS)
+    one(inp, METERS + 0x40)
+    time.sleep(0.2)
+    send(out, METERS)
+    m = one(inp, METERS + 0x40)
+    print(f"meters: inputs {m['in']}, tracks {m['tr']}, out {m['out']} (thousandths of full scale)")
+    check(len(m['in']) == 4 and len(m['tr']) == 4 and len(m['out']) == 2, 'meters: four inputs, four tracks, the mix')
 
     # Every track's playing pattern
     for t in range(4):
@@ -172,11 +184,24 @@ def main():
     # A parameter, set and put back
     key = 'bass.cutoff'
     pid, was = params[key]['id'], state['p'][key]
-    send(out, 0x04, [pid] + u14(123 - params[key]['min']))
+    send(out, 0x04, u14(pid) + u14(123 - params[key]['min']))
     time.sleep(0.05)
     send(out, 0x02)
     check(one(inp, 0x42)['p'][key] == 123, 'set: bass cutoff')
-    send(out, 0x04, [pid] + u14(was - params[key]['min']))
+    send(out, 0x04, u14(pid) + u14(was - params[key]['min']))
+
+    # Select a pattern and mute a track (stopped, the pattern changes at once), then put both back
+    if not state['play']:
+        was_pat, was_mute = state['pat'][1], state['mute']
+        send(out, SELECT, [1, (was_pat + 1) % 8])
+        send(out, MUTE, [1, 0 if was_mute & 2 else 1])
+        time.sleep(0.05)
+        send(out, 0x02)
+        now = one(inp, 0x42)
+        check(now['pat'][1] == (was_pat + 1) % 8, 'select: the bass pattern')
+        check((now['mute'] & 2) != (was_mute & 2), 'mute: the bass')
+        send(out, SELECT, [1, was_pat])
+        send(out, MUTE, [1, 1 if was_mute & 2 else 0])
 
     # Play for two seconds: notes on channels 1-4, and clock at the tempo
     tempo = state['p']['tempo']

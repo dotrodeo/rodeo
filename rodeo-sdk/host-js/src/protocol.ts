@@ -1,6 +1,6 @@
 // The host protocol, the computer's half: rodeo-sdk/docs/guides/host.mdx (the
 // firmware's half is rodeo-sdk/common/host.h). Any firmware on the SDK speaks
-// it. Messages are HEADER (F0 7D 52 44), 02, <cmd>, <payload>, F7; Rodeo
+// it. Messages are HEADER (F0 7D 52 44), 03, <cmd>, <payload>, F7; Rodeo
 // answers in JSON.
 
 /** F0, the SysEx manufacturer ID, then "RD": the one place the ID is set on
@@ -9,7 +9,7 @@
  *  before launch, with a protocol version bump. Nothing below assumes
  *  the ID is one byte. */
 export const HEADER = [0xf0, 0x7d, 0x52, 0x44] as const;
-export const VERSION = 2;
+export const VERSION = 3; // 3: 14-bit parameter ids
 /** A reply's command is the request's plus this. */
 export const REPLY = 0x40;
 
@@ -100,7 +100,7 @@ export function setMessage(values: [Param, number][]): number[] {
   const payload: number[] = [];
   for (const [p, v] of values) {
     const clamped = Math.round(Math.min(p.max, Math.max(p.min, v)));
-    payload.push(p.id, ...u14(clamped - p.min));
+    payload.push(...u14(p.id), ...u14(clamped - p.min));
   }
   return message(Cmd.set, payload);
 }

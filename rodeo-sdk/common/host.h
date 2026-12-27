@@ -62,9 +62,9 @@ class Host;
  *  parameter's own units; max - min is at most 16383 (14 bits on the wire). */
 struct HostParam
 {
-    /** The number a set addresses it by, 0..127. Keep it stable across builds:
-     *  a saved setting refers to it. */
-    uint8_t id;
+    /** The number a set addresses it by, 0..16383 (14 bits on the wire).
+     *  Keep it stable across builds: a saved setting refers to it. */
+    uint16_t id;
     /** A short name, lower case ASCII, unique in the table: "cutoff". */
     const char* key;
     int16_t min, max;
@@ -130,7 +130,7 @@ class HostApp
 class Host
 {
   public:
-    static constexpr uint8_t kProtocol = 2;
+    static constexpr uint8_t kProtocol = 3;
     /** What every message starts with: F0, the SysEx manufacturer ID, then
      *  "RD". The one place the ID is set (host-js's HEADER is the other side).
      *  7D is the MIDI spec's non-commercial ID: for development, not for a
@@ -150,7 +150,7 @@ class Host
         kHello  = 0x01,
         kState  = 0x02,
         kStream = 0x03, // payload: 1 state, 2 chain, 3 both; 0 stops
-        kSet    = 0x04, // payload: id, value - min as two 7-bit bytes; repeated
+        kSet    = 0x04, // payload: id, then value - min, each two 7-bit bytes (LSB first); repeated
         kChain  = 0x08,
         kDfu    = 0x09,
         kAppFirst = 0x20, // 0x20..0x3E are the firmware's (HostApp::Command)

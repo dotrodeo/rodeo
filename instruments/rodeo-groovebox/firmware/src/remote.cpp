@@ -33,6 +33,9 @@ enum Cmd : uint8_t
     kTransport = 0x26,
     kScope     = 0x27,
     kProfile   = 0x28,
+    kSelect    = 0x29,
+    kMute      = 0x2A,
+    kMeters    = 0x2B,
 };
 
 void (*say)(const char*) = nullptr;
@@ -255,6 +258,35 @@ struct App : rodeo::HostApp
                 h.End();
                 return true;
             }
+            case kSelect: // as the panel's pattern encoder: at the next bar while playing
+                if(len < 2 || !Valid(d[0], d[1]))
+                    h.Error("select: track and pattern");
+                else
+                    sq->Select(d[0], d[1]);
+                return true;
+            case kMute:
+                if(len < 2 || !Valid(d[0], 0))
+                    h.Error("mute: track and 0 or 1");
+                else
+                    sq->SetMute(d[0], d[1] != 0);
+                return true;
+            case kMeters:
+            {
+                float peak[sound::kMeters];
+                sound::Meters(peak);
+                rodeo::HostWriter& w = h.Begin(reply);
+                for(int i = 0; i < sound::kMeters; i++)
+                {
+                    const char* sep = i == 0                      ? "{\"in\":["
+                                      : i == params::kTrackStrip  ? "],\"tr\":["
+                                      : i == params::kMasterStrip ? "],\"out\":["
+                                                                  : ",";
+                    w.Add("%s%d", sep, (int)lroundf(fminf(peak[i], 9.999f) * 1000.f));
+                }
+                w.Add("]}");
+                h.End();
+                return true;
+            }
             case kTransport:
                 if(len < 1)
                     return true;
@@ -310,7 +342,7 @@ void Queue(uint8_t status, uint8_t d1, uint8_t d2)
     out_head = out_head + 1;
 }
 
-void Task(int cpu, void (*trs)(const uint8_t* bytes, int n))
+void Task(int cpu)
 {
     uint32_t now = daisy::System::GetNow();
     bool     usb = tud_midi_mounted();
@@ -341,11 +373,6 @@ void Task(int cpu, void (*trs)(const uint8_t* bytes, int n))
                 pk[0] = (uint8_t)(m.status >> 4), pk[1] = m.status, pk[2] = m.d1, pk[3] = m.d2;
             if(!WritePacket(pk))
                 break; // full: next time round
-        }
-        if(trs && params::Get(params::kMirror))
-        {
-            uint8_t bytes[3] = {m.status, m.d1, m.d2};
-            trs(bytes, realtime ? 1 : 3);
         }
         out_tail = out_tail + 1;
     }

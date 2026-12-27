@@ -8,6 +8,11 @@ updated: 2026-11-07
 
 # Rodeo mobile — plan
 
+> 2026-12-08: the first app built is rodeo-groovebox's, in
+> `instruments/rodeo-groovebox/app/` (Expo, a local CoreMIDI and Android MIDI module,
+> `@dotrodeo/rodeo-host`). This plan, for rodeo-demo, is unchanged; that app's
+> `modules/rodeo-midi` is the module this plan describes.
+
 A phone or tablet app that is **the screen for rodeo-demo**: plug it into the
 Rodeo's USB-C and it shows the panel live, plays the synth from an on-screen
 keyboard, and runs a step sequencer and arpeggiator. It's there to show what
