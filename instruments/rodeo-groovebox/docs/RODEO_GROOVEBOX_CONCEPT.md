@@ -112,7 +112,7 @@ Rodeo stays reachable.
   width with the longest pattern playing, 64 narrow steps or 8 wide ones, the bars
   numbered and the beats and bars spaced apart, so the tracks line up in time.
   Main's pages: PLAY (tempo, swing, meter, bars), SETUP (master, the send effect,
-  sync, mirror), OUTPUT (where else the sound goes: HDMI on the Pi screen, the speaker or headphones in the phone app).
+  sync, TRS out), OUTPUT (where else the sound goes: HDMI on the Pi screen, the speaker or headphones in the phone app).
 
 - **The piano roll:** hold E4 and turn to switch the screen between the steps and a
   piano roll of the selected track: pitch up the side, each note as long as its gate,
@@ -149,7 +149,11 @@ run the sequencer instead of its tempo.
   what the computer plays comes out of OUT 3/4. USB product "Rodeo Groovebox",
   development IDs `1209:0007`.
 - **MIDI out:** every note the sequencer plays (channel = track) and MIDI clock, Start
-  and Stop. With the `mirror` parameter on, the TRS jack sends them too.
+  and Stop. The TRS jack's out is the
+  `trsout` parameter (TRS OUT on Main's SETUP page): `off`, `clock` (clock,
+  Start and Stop, to sync a drum machine or a sequencer) or `all` (the notes too).
+  It's timed by the audio, so it's as steady with a computer plugged in as without.
+  Clock runs while stopped as well. With `sync` on, it passes the incoming clock on.
 - **The host protocol:** the SDK's, with 67 parameters (`params.h`: 24 ids a track,
   globals from 96) and the commands in `src/remote.h`: a pattern, set a step, clear,
   copy, shift or set a length, the kits, save, load, play and stop, record.
