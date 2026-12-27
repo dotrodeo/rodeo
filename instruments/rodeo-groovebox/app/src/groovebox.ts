@@ -9,7 +9,7 @@
 //   - the pattern command (20) whenever a track's revision moves;
 //   - MIDI clock, Start and Stop: the playhead; a note per step, channel = track.
 // To it: parameter sets, set step (21), pattern ops (22), transport (26),
-// select (29) and mute (2A).
+// select (29), mute (2A) and the meters (2B).
 
 import { RodeoClient, type Snapshot, type Status, VERSION } from '@dotrodeo/rodeo-host';
 
@@ -24,6 +24,7 @@ export const Cmd = {
   scope: 0x27,
   select: 0x29,
   mute: 0x2a,
+  meters: 0x2b,
 } as const;
 
 export const TRACKS = [
@@ -32,6 +33,34 @@ export const TRACKS = [
   { name: 'LEAD', key: 'lead', color: '#d2b8ff' },
   { name: 'CHORDS', key: 'chords', color: '#9fd0ff' },
 ] as const;
+
+export const INPUT_COLOR = '#ffb8de'; // the audio inputs, as the Pi screen has them
+export const MASTER_COLOR = '#e9e6f2';
+
+/** The mixer's strips, in the firmware's order (params.h's kStrips): the audio
+ *  inputs, the tracks, the master. Each control is a parameter's key. */
+export type Strip = {
+  kind: 'input' | 'track' | 'master';
+  name: string;
+  key: string;
+  color: string;
+  level: string;
+  pan?: string;
+  send?: string;
+};
+export const STRIPS: Strip[] = [
+  ...[1, 2, 3, 4].map((n) => ({ kind: 'input' as const, name: `IN ${n}`, key: `in${n}`, color: INPUT_COLOR })),
+  ...TRACKS.map((t) => ({ kind: 'track' as const, name: t.name, key: t.key, color: t.color as string })),
+].map((s): Strip => ({ ...s, level: `${s.key}.level`, pan: `${s.key}.pan`, send: `${s.key}.send` }));
+STRIPS.push({ kind: 'master', name: 'MASTER', key: 'master', color: MASTER_COLOR, level: 'master' });
+
+export function stripMuted(m: Model, s: Strip): boolean {
+  if (s.kind === 'input') return !!m.values[`${s.key}.mute`];
+  return s.kind === 'track' && !!(m.mute & (1 << TRACKS.findIndex((t) => t.key === s.key)));
+}
+
+/** A peak (1 full scale) as a meter's height, 0..1: 48 dB of it. */
+export const meterNorm = (peak: number) => (peak < 0.004 ? 0 : Math.max(0, Math.min(1, 1 + (20 * Math.log10(peak)) / 48)));
 
 export const STEPS = 64; // a pattern's most
 /** firmware/src/seq.cpp: each time signature's bar and beat, in steps */
@@ -349,6 +378,8 @@ export type Model = {
   kit: string;
   track: number; // the selected track
   main: boolean; // the Main page instead of a track's
+  mixer: boolean; // or the mixer
+  meters: number[]; // each strip's peak just now (the inputs, the tracks), then the mix's left and right; 1 full scale
   page: number;
   view: number; // 0 steps, 1 roll
   playing: boolean;
@@ -379,6 +410,8 @@ export const initialModel = (): Model => ({
   kit: '',
   track: 0,
   main: false,
+  mixer: false,
+  meters: Array(10).fill(0),
   page: 0,
   view: 0,
   playing: false,
@@ -460,13 +493,34 @@ export class Groovebox {
   selectTrack(t: number) {
     this.set('main', 0);
     this.set('track', t);
-    this.update({ track: t, main: false });
+    this.update({ track: t, main: false, mixer: false });
   }
 
   selectMain() {
     this.set('main', 1);
     this.set('page', 0);
-    this.update({ main: true, page: 0 });
+    this.update({ main: true, mixer: false, page: 0 });
+  }
+
+  selectMixer() {
+    this.set('main', 2);
+    this.update({ main: false, mixer: true });
+  }
+
+  /** Whether the firmware has the audio inputs and the mixer (an older one doesn't). */
+  get hasMixer(): boolean {
+    return !!this.m.params['in1.level'];
+  }
+
+  /** The strips' levels since the last ask; the answer lands in `meters`. */
+  askMeters() {
+    if (this.demo) this.demo.meters();
+    else this.client.request(Cmd.meters);
+  }
+
+  setStripMute(s: Strip, muted: boolean) {
+    if (s.kind === 'input') this.set(`${s.key}.mute`, muted ? 1 : 0);
+    else if (s.kind === 'track') this.setMute(TRACKS.findIndex((t) => t.key === s.key), muted);
   }
 
   selectPage(pg: number) {
@@ -494,7 +548,7 @@ export class Groovebox {
   }
 
   /** The demo, while no Rodeo is connected: it plays the transport. */
-  demo: { play(on: boolean): void } | null = null;
+  demo: { play(on: boolean): void; meters(): void } | null = null;
 
   setMute(t: number, muted: boolean) {
     this.client.request(Cmd.mute, [t, muted ? 1 : 0]);
@@ -538,7 +592,8 @@ export class Groovebox {
         values,
         track: values.track ?? this.m.track,
         page: values.page ?? this.m.page,
-        main: !!values.main,
+        main: values.main === 1,
+        mixer: values.main === 2,
         view: values.view ?? this.m.view,
         rec: !!n('rec', 0),
         cursor: n('cur', -1),
@@ -599,11 +654,16 @@ export class Groovebox {
     }
     if (b !== 0xf0 || m.length < 8 || m[4] !== VERSION) return;
     const cmd = m[5];
-    if (cmd < 0x60 || cmd > 0x63) return;
+    if ((cmd < 0x60 || cmd > 0x63) && cmd !== 0x6b) return;
     let body: unknown;
     try {
       body = JSON.parse(String.fromCharCode(...m.slice(6, -1)));
     } catch {
+      return;
+    }
+    if (cmd === 0x6b) {
+      const j = body as { in: number[]; tr: number[]; out: number[] };
+      this.setMeters([...j.in, ...j.tr, ...j.out].map((x) => x / 1000));
       return;
     }
     if (cmd === 0x63) {
@@ -618,6 +678,15 @@ export class Groovebox {
     if (p.rev === this.want[p.t]) this.stopAsking(p.t);
     this.update({ patterns });
   }
+
+  /** New peaks: a meter jumps up to one and falls back about 24 dB a second. */
+  setMeters(peaks: number[]) {
+    const now = this.now();
+    const fall = Math.pow(0.063, Math.min(1, (now - this.metersAt) / 1000));
+    this.metersAt = now;
+    this.update({ meters: this.m.meters.map((x, k) => Math.max(peaks[k] ?? 0, x * fall)) });
+  }
+  private metersAt = 0;
 
   private ask(t: number, n: number, tries: number) {
     this.stopAsking(t);

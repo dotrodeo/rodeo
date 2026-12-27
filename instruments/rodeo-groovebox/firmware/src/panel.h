@@ -6,7 +6,7 @@
 //   Pot 1..4  the selected track's page     Pot 5..8  track 1..4 level
 //
 //   Encoder bank 1: play                     Encoder bank 2: the step
-//   E1 turn  track, then MAIN  tap  play/stop   E5 turn  step; held, nudge  tap  step on/off
+//   E1 turn  track, MAIN, MIXER tap play/stop   E5 turn  step; held, nudge  tap  step on/off
 //   E2 turn  tempo; held, swing  tap record     E6 turn  note (drums: lane); held, octave
 //   E3 turn  pattern (queued); held, length                                  tap  audition
 //            tap  mute   hold 1 s  clear     E7 turn  velocity              tap  accent
@@ -16,7 +16,14 @@
 // until it moves, then jumps in from where it is. A tap is a press let go
 // without turning. E1 turned past the last track is the Main page (params.h):
 // the page's pots and E4 work its pages, PLAY and SETUP, as a track's; the
-// step encoders still edit the last track. E3 held 1 s clears the track's
+// step encoders still edit the last track.
+//
+// Past Main is the mixer: E4's pages are LEVEL, PAN and SEND, pot bank 1 that
+// control of audio inputs 1..4 and pot bank 2 the four tracks'. Encoder bank 2
+// works one strip: E5 picks it (IN 1..4, the tracks, the master), its tap mutes
+// it; E6 its level, E7 its pan (tap: the middle), E8 its send (tap: none).
+//
+// E3 held 1 s clears the track's
 // pattern; held again while it's still empty, the pattern comes back. E4 held
 // and turned switches the screen between the steps and a piano roll of the
 // selected track (the `view` parameter). In the roll the encoders are a

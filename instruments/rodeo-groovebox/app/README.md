@@ -24,6 +24,11 @@ driver.
   bar). Shift, length and clear are the Rodeo's encoders' job.
 - **Levels:** each track's tab shows its level and its sound moving under it,
   as the Pi screen's mixer does; MAIN's shows the master.
+- **Mixer:** a strip for each audio input (IN 1 to 4), each track and the master:
+  drag the fader for the level, the knobs for the pan and the reverb send, tap the
+  name to mute. The meters are before the levels, so an input shows what's plugged
+  into it even when it's down. It needs a firmware with the inputs; without them the
+  MIXER tab isn't there.
 - **Output (Main's OUTPUT page):** the Rodeo's sound out of the phone too, its
   speaker or Bluetooth headphones (the USB-C port is the Rodeo's). On iOS the
   module plays the Rodeo's USB audio input (its mix, channels 1 and 2) straight
@@ -56,7 +61,7 @@ Rodeo plugged in, the app plays a demo groove to itself.
 - `src/ui/`: the screen.
 
 The firmware commands it uses are in `../firmware/src/remote.h`. Select (29)
-and mute (2A) were added for the app.
+and mute (2A) were added for the app; the meters (2B) are the mixer's.
 
 ## Run it
 

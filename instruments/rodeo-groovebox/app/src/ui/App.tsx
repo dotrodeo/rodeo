@@ -1,6 +1,7 @@
 // The app's one screen: the groovebox screen's parts, each one touchable.
 //   top: what's connected, the tempo, play and record
-//   tracks: tap to select, hold to mute; MAIN is the globals' pages
+//   tracks: tap to select, hold to mute; MAIN is the globals' pages, MIXER the mixer,
+//     in the sequencer's place
 //   pages: the selected track's, each with four knobs (the Rodeo's encoders)
 //   patterns: the selected track's eight, and what you can do to one
 //   the sequencer: lanes, steps or the piano roll
@@ -13,8 +14,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } fr
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { groovebox as gb, platform, setPhoneOut, useGroovebox } from '../connection';
-import { type Model, PATTERNS, TRACKS, denorm, itemLabel, norm, pagesOf, show } from '../groovebox';
+import { INPUT_COLOR, type Model, PATTERNS, TRACKS, denorm, itemLabel, norm, pagesOf, show } from '../groovebox';
 import { Knob } from './Knob';
+import { Mixer } from './Mixer';
 import { Sequencer } from './Sequencer';
 import { World } from './World';
 import { BG, DIM, FAINT, INK, MAIN_COLOR, MONO, tint, trackColor } from './theme';
@@ -41,8 +43,8 @@ function Screen() {
   const controls = (w: number) => (
     <View style={{ width: w }}>
       <Tracks m={m} />
-      <Pages m={m} width={w} />
-      <Patterns m={m} />
+      {!m.mixer && <Pages m={m} width={w} />}
+      {!m.mixer && <Patterns m={m} />}
     </View>
   );
 
@@ -59,8 +61,22 @@ function Screen() {
           <World m={m} width={worldW} height={worldH} />
           <View style={{ marginLeft: pad, width: right }}>{controls(right)}</View>
         </View>
-        <Sequencer m={m} gb={gb} width={width - 2 * pad} height={Math.max(200, height - 2 * pad - 70 - topH)} />
+        {m.mixer ? (
+          <Mixer m={m} gb={gb} width={width - 2 * pad} height={height - 2 * pad - 80 - topH} />
+        ) : (
+          <Sequencer m={m} gb={gb} width={width - 2 * pad} height={Math.max(200, height - 2 * pad - 70 - topH)} />
+        )}
       </View>
+    );
+  }
+
+  if (wide && m.mixer) {
+    return (
+      <ScrollView style={styles.fill} contentContainerStyle={{ padding: pad }}>
+        <Top m={m} />
+        {controls(width - 2 * pad)}
+        <Mixer m={m} gb={gb} width={width - 2 * pad} height={height - 150} />
+      </ScrollView>
     );
   }
 
@@ -83,7 +99,11 @@ function Screen() {
     <ScrollView style={styles.fill} contentContainerStyle={{ padding: pad }}>
       <Top m={m} />
       {controls(w)}
-      <Sequencer m={m} gb={gb} width={w} height={Math.max(300, Math.min(height * 0.5, w * 1.1))} />
+      {m.mixer ? (
+        <Mixer m={m} gb={gb} width={w} height={Math.max(520, height - 220)} />
+      ) : (
+        <Sequencer m={m} gb={gb} width={w} height={Math.max(300, Math.min(height * 0.5, w * 1.1))} />
+      )}
     </ScrollView>
   );
 }
@@ -128,7 +148,7 @@ function Tracks({ m }: { m: Model }) {
   return (
     <View style={[styles.row, { marginTop: 10 }]}>
       {TRACKS.map((tr, t) => {
-        const sel = !m.main && m.track === t;
+        const sel = !m.main && !m.mixer && m.track === t;
         const muted = !!(m.mute & (1 << t));
         const key = `${tr.key}.level`;
         const p = m.params[key];
@@ -171,6 +191,15 @@ function Tracks({ m }: { m: Model }) {
           );
         })()}
       </Pressable>
+      {gb.hasMixer && (
+        <Pressable
+          onPress={() => gb.selectMixer()}
+          style={[styles.tab, { flex: 0.85, borderColor: m.mixer ? INPUT_COLOR : FAINT, backgroundColor: m.mixer ? tint(INPUT_COLOR, 0.12) : 'transparent' }]}
+        >
+          <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.tabText, { color: INPUT_COLOR }]}>MIXER</Text>
+          <View style={styles.meter} />
+        </Pressable>
+      )}
     </View>
   );
 }

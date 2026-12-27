@@ -9,9 +9,11 @@ import { HEADER, RodeoClient, VERSION } from '@dotrodeo/rodeo-host';
 import {
   Cmd,
   Groovebox,
+  STRIPS,
   denorm,
   emptyStep,
   gateText,
+  meterNorm,
   norm,
   pagesOf,
   parsePattern,
@@ -19,6 +21,7 @@ import {
   setStepPayload,
   show,
   stepNotes,
+  stripMuted,
   toggleLane,
   toggleNote,
   trackStep,
@@ -133,6 +136,42 @@ test('the model: hello, state, patterns asked for and read, clock moves the play
   assert.deepEqual(sent.filter((m) => m[5] === Cmd.pattern).map((m) => m[6]), [1]);
   client.receive(reply(0x60, { t: 1, n: 1, rev: 2, len: 4, s: [[36, 100, 4, 0], [43, 100, 4, 0]] }));
   assert.equal(gb.model.patterns[1]?.s[1].note, 43);
+  client.dispose();
+});
+
+test('the mixer: its place, the strips, their mutes and the meters', () => {
+  const sent: number[][] = [];
+  const client = new RodeoClient();
+  let now = 0;
+  const gb = new Groovebox(client, () => now);
+  client.attach({ send: (b) => (sent.push(b), true), now: () => now });
+  const params = [
+    { id: 171, key: 'main', min: 0, max: 2, def: 0 },
+    { id: 180, key: 'in1.level', min: 0, max: 1000, def: 0 },
+    { id: 183, key: 'in1.mute', min: 0, max: 1, def: 0 },
+  ];
+  client.receive(reply(0x41, { fw: 'rodeo-groovebox', proto: 3, params }));
+  client.receive(reply(0x42, { p: { main: 2, 'in1.level': 500, 'in1.mute': 1 }, mute: 2 }));
+  assert.ok(gb.hasMixer && gb.model.mixer && !gb.model.main);
+  assert.deepEqual(STRIPS.map((s) => s.name), ['IN 1', 'IN 2', 'IN 3', 'IN 4', 'DRUMS', 'BASS', 'LEAD', 'CHORDS', 'MASTER']);
+  assert.deepEqual(STRIPS.map((s) => stripMuted(gb.model, s)), [true, false, false, false, false, true, false, false, false]);
+  sent.length = 0;
+  gb.setStripMute(STRIPS[0], false); // an input's is a parameter
+  gb.setStripMute(STRIPS[6], true); // a track's the sequencer's
+  assert.equal(gb.model.values['in1.mute'], 0);
+  assert.ok(sent.some((m) => m[5] === Cmd.mute && m[6] === 2 && m[7] === 1));
+  now = 1000;
+  gb.askMeters();
+  assert.ok(sent.some((m) => m[5] === Cmd.meters));
+  client.receive(reply(0x6b, { in: [500, 0, 0, 0], tr: [0, 250, 0, 0], out: [600, 590] }));
+  assert.deepEqual(gb.model.meters, [0.5, 0, 0, 0, 0, 0.25, 0, 0, 0.6, 0.59]);
+  now = 1500; // half a second on, nothing in: 12 dB down
+  client.receive(reply(0x6b, { in: [0, 0, 0, 0], tr: [0, 0, 0, 0], out: [0, 0] }));
+  assert.ok(Math.abs(gb.model.meters[0] - 0.1255) < 0.001);
+  assert.equal(meterNorm(1), 1);
+  assert.equal(meterNorm(0), 0);
+  client.receive(reply(0x42, { p: { main: 1 } }));
+  assert.ok(gb.model.main && !gb.model.mixer);
   client.dispose();
 });
 

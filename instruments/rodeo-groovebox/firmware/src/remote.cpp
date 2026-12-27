@@ -35,6 +35,7 @@ enum Cmd : uint8_t
     kProfile   = 0x28,
     kSelect    = 0x29,
     kMute      = 0x2A,
+    kMeters    = 0x2B,
 };
 
 void (*say)(const char*) = nullptr;
@@ -269,6 +270,23 @@ struct App : rodeo::HostApp
                 else
                     sq->SetMute(d[0], d[1] != 0);
                 return true;
+            case kMeters:
+            {
+                float peak[sound::kMeters];
+                sound::Meters(peak);
+                rodeo::HostWriter& w = h.Begin(reply);
+                for(int i = 0; i < sound::kMeters; i++)
+                {
+                    const char* sep = i == 0                      ? "{\"in\":["
+                                      : i == params::kTrackStrip  ? "],\"tr\":["
+                                      : i == params::kMasterStrip ? "],\"out\":["
+                                                                  : ",";
+                    w.Add("%s%d", sep, (int)lroundf(fminf(peak[i], 9.999f) * 1000.f));
+                }
+                w.Add("]}");
+                h.End();
+                return true;
+            }
             case kTransport:
                 if(len < 1)
                     return true;

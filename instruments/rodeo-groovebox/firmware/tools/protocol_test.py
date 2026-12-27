@@ -17,7 +17,7 @@ import mido
 
 HEADER = [0x7D, 0x52, 0x44, 0x03]  # mido leaves out F0 and F7
 PATTERN, SET_STEP, OP, KITS, SAVE, LOAD, TRANSPORT = 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26
-SELECT, MUTE = 0x29, 0x2A
+SELECT, MUTE, METERS = 0x29, 0x2A, 0x2B
 TRACKS = ['drums', 'bass', 'lead', 'chords']
 
 
@@ -145,6 +145,17 @@ def main():
     kits = one(inp, KITS + 0x40)
     print(f"kits: {kits['kits']}")
     check(kits['lanes'] == 8 and kits['first'] == 36, 'kits: eight lanes from note 36')
+
+    # The mixer: the four audio inputs' controls, and every strip's meter
+    check(all(f'in{i}.{c}' in params for i in range(1, 5) for c in ('level', 'pan', 'send', 'mute')),
+          'hello: four audio inputs')
+    send(out, METERS)
+    one(inp, METERS + 0x40)
+    time.sleep(0.2)
+    send(out, METERS)
+    m = one(inp, METERS + 0x40)
+    print(f"meters: inputs {m['in']}, tracks {m['tr']}, out {m['out']} (thousandths of full scale)")
+    check(len(m['in']) == 4 and len(m['tr']) == 4 and len(m['out']) == 2, 'meters: four inputs, four tracks, the mix')
 
     # Every track's playing pattern
     for t in range(4):
