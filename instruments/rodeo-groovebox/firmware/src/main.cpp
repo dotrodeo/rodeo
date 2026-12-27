@@ -9,15 +9,17 @@
 //
 // What runs where: the audio callback (1/3 ms blocks) runs the sequencer's clock
 // (seq.h), so a step lands within one block whatever the main loop is doing, and
-// makes the sound; it queues the MIDI the sequencer plays for the main loop to
-// send. The main loop services USB, MIDI in, the protocol (remote.h), the chain
-// and the panel (panel.h), and loads the samples.
+// makes the sound; it sends the MIDI the sequencer plays out of the TRS jack
+// (trs_out.h) and queues it for the main loop to send over USB. The main loop
+// services USB, MIDI in, the protocol (remote.h), the chain and the panel
+// (panel.h), and loads the samples.
 //
 //   OUT 1/2       the mix
 //   OUT 3/4       what the USB host plays (as rodeo-demo)
 //   USB in 1/2    the mix, for the Pi's visuals or a computer to record
 //   USB MIDI out  the sequencer's notes, channel = track, and MIDI clock
 //   TRS MIDI in   keys play (and record into) the selected track; clock with sync on
+//   TRS MIDI out  with trsout on: MIDI clock (sync), or the notes too
 //
 // The serial port: 's' prints the state; 'B' reboots into the bootloader for
 // `make flash` (the SDK's, in rodeo::UsbTask).
@@ -75,6 +77,7 @@ void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, s
     usb_audio::Receive(pc, frames);
     sound::prof.Mark(sound::kUsbIn);
 
+    sound::trs_out.SetMode(params::Get(params::kTrsOut));
     // The clock: MIDI's, when sync says so, else the tempo
     if(params::Get(params::kSync))
     {
@@ -87,6 +90,10 @@ void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, s
     }
     else
         sequencer.Advance(frames / sample_rate * sequencer.bpm / 60.0);
+    // The TRS out, a byte a block (trs_out.h): this is all that writes to the UART
+    uint8_t byte;
+    if((USART1->ISR & USART_ISR_TXE_TXFNF) && sound::trs_out.Next(byte))
+        USART1->TDR = byte;
     sound::prof.Mark(sound::kSeq);
 
     float* l = out[0];
@@ -289,11 +296,6 @@ void MidiTask()
     }
 }
 
-void TrsSend(const uint8_t* bytes, int n)
-{
-    trs_midi.SendMessage(const_cast<uint8_t*>(bytes), n);
-}
-
 //------------- The serial port -------------//
 
 // The audio callback's time by section, over the last second (sound.h)
@@ -423,7 +425,7 @@ int main(void)
         rodeo::UsbTask(); // TinyUSB, reconnecting, and 'B' to the bootloader
         SerialTask();
         MidiTask();
-        remote::Task((int)(cpu.GetAvgCpuLoad() * 100.f), TrsSend);
+        remote::Task((int)(cpu.GetAvgCpuLoad() * 100.f));
         chain_port.Process(chain);
 
         sequencer.bpm   = (float)params::Get(params::kTempo);

@@ -102,7 +102,7 @@ enum : uint8_t
     kTrack  = kGlobal + 5, // the track the panel edits
     kPage   = kGlobal + 6, // and its page
     kSync   = kGlobal + 7, // 0 the internal tempo, 1 MIDI clock
-    kMirror = kGlobal + 8, // 1: the sequencer's notes and clock go out of the TRS jack too
+    kTrsOut = kGlobal + 8, // the TRS jack's MIDI out (TrsOut::Mode): off, clock (sync), or notes too
     kView   = kGlobal + 9, // the screen's sequencer: 0 steps, 1 a piano roll of the selected track
     kMeter  = kGlobal + 10, // the time signature (seq::Meter)
     kMain   = kGlobal + 11, // 1: the panel and the screen are on the Main page, not a track's
@@ -177,7 +177,7 @@ const insert::Settings& Insert(int track);
 //
 //   PLAY    tempo, swing, meter, bars
 //   SETUP   master, the send effect (its size is on each track's MIX page),
-//           sync, mirror
+//           sync, trsout
 //   OUTPUT  where the sound goes besides the Rodeo: HDMI (the Pi screen)
 
 /** How many pages track t has (6, 8 or 9: the drums 6, the chords 8, bass

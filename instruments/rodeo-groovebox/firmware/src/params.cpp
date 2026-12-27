@@ -22,6 +22,7 @@ const char* const kFxNames[]     = {"chorus", "reverb", "both"};
 const char* const kTrackNames[]  = {"drums", "bass", "lead", "chords"};
 const char* const kSyncNames[]   = {"internal", "midi"};
 const char* const kOffOn[]       = {"off", "on"};
+const char* const kTrsOutNames[] = {"off", "clock", "all"}; // TrsOut::Mode
 const char* const kLfoDests[]    = {"off", "cutoff", "pitch", "level", "pan"};
 const char* const kInsTypes[]    = {"off", "delay", "chorus", "phaser"};
 static_assert(sizeof kInsTypes / sizeof *kInsTypes == insert::kTypes, "every effect");
@@ -133,7 +134,7 @@ const GlobalDef kGlobals[] = {
     {kTrack, "track", 0, 3, 0, "", kTrackNames},
     {kPage, "page", 0, 8, 0, "", nullptr},
     {kSync, "sync", 0, 1, 0, "", kSyncNames},
-    {kMirror, "mirror", 0, 1, 0, "", kOffOn},
+    {kTrsOut, "trsout", 0, 2, 0, "", kTrsOutNames},
     {kView, "view", 0, 1, 0, "", kViewNames},
     {kMeter, "meter", 0, seq::kMeters - 1, 0, "", kMeterNames},
     {kMain, "main", 0, 1, 0, "", kOffOn},
@@ -614,7 +615,7 @@ const char* PageNow()
 int SliderNow(int k)
 {
     static const int16_t kMainIds[kMainPages][4] = {{kTempo, kSwing, kMeter, kBars},
-                                                    {kMaster, kFxType, kSync, kMirror},
+                                                    {kMaster, kFxType, kSync, kTrsOut},
                                                     {kHdmi, -1, -1, -1}};
     int page = value[kPage];
     if(!value[kMain])

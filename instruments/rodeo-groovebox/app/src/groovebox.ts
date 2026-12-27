@@ -234,7 +234,7 @@ const SYNTH_PAGES = [
 ];
 const MAIN_PAGES = [
   ['PLAY', 'tempo', 'swing', 'meter', 'bars'],
-  ['SETUP', 'master', 'fx', 'sync', 'mirror'],
+  ['SETUP', 'master', 'fx', 'sync', 'trsout'],
   ['OUTPUT', 'phoneout'], // the phone's own output, not the Pi's HDMI; a page's empty places are left out
 ];
 
@@ -261,7 +261,7 @@ export function pagesOf(track: number): Page[] {
 }
 
 export function label(n: string): string {
-  const special: Record<string, string> = { resonance: 'RES', fxtype: 'TYPE', fxmix: 'MIX', fxtime: 'SIZE', osc2: 'SHAPE' };
+  const special: Record<string, string> = { resonance: 'RES', fxtype: 'TYPE', fxmix: 'MIX', fxtime: 'SIZE', osc2: 'SHAPE', trsout: 'TRS OUT' };
   if (special[n]) return special[n];
   if (/^f(attack|decay|sustain|release)$/.test(n)) return n.slice(1).toUpperCase(); // the filter's envelope
   if (n.startsWith('osc2')) return n.slice(4).toUpperCase(); // osc2pitch: PITCH

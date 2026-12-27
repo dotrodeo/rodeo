@@ -46,9 +46,9 @@
 //
 // The MIDI out: what the sequencer plays, as notes on channels 1-4 (a track
 // each), and MIDI clock, Start and Stop. Queued by the audio callback (Note*,
-// Clock, ...), sent by Task() over USB and, with the mirror setting on, the TRS
-// jack. Nothing goes out in the middle of one of the protocol's SysEx
-// messages, clock included: MIDI allows clock there, but mido drops the SysEx.
+// Clock, ...), sent by Task() over USB. Nothing goes out there in the middle of one
+// of the protocol's SysEx messages, clock included: MIDI allows clock there, but
+// mido drops the SysEx. The TRS jack's out is apart from all this (trs_out.h).
 #pragma once
 #include <stdint.h>
 #include "sat_chain.h"
@@ -64,9 +64,8 @@ bool Packet(const uint8_t packet[4]);
 /** From the audio callback: one MIDI message to send (status, two data bytes). */
 void Queue(uint8_t status, uint8_t d1 = 0, uint8_t d2 = 0);
 
-/** From the main loop: the protocol, and the queued MIDI out. `trs` sends a
- *  message on the TRS jack (when mirroring), or null. */
-void Task(int cpu, void (*trs)(const uint8_t* bytes, int n));
+/** From the main loop: the protocol, and the queued MIDI out over USB. */
+void Task(int cpu);
 
 /** What just changed, in words, to a computer that is streaming. */
 void Said(const char* s);

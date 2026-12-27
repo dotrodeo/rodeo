@@ -90,7 +90,7 @@ test('pages: as the screen lays them out', () => {
   assert.equal(pagesOf(1)[8].items[3].key, 'fxtime');
   assert.deepEqual(pagesOf(-1).map((p) => p.items.map((i) => i.label)), [
     ['TEMPO', 'SWING', 'METER', 'BARS'],
-    ['MASTER', 'SEND FX', 'SYNC', 'MIRROR'],
+    ['MASTER', 'SEND FX', 'SYNC', 'TRS OUT'],
     ['PHONE'],
   ]);
 });
