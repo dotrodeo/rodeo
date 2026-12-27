@@ -135,7 +135,7 @@ struct Link
     bool playing = false;
     bool answered = false; // the Rodeo's state has arrived: the splash can go
     int  pulses  = 0;
-    double last_stream = 0, retry = 0, last_scope = 0;
+    double last_stream = 0, retry = 0, last_scope = 0, last_meters = 0;
     std::vector<unsigned char> sysex;
     bool in_sysex = false;
     unsigned char status = 0; // running status
@@ -297,7 +297,9 @@ struct Link
             if(values.count("view")) // an older firmware has no view: the screen keeps its own
                 model.view = values["view"];
             model.chord  = values.count("chords.chord") ? values["chords.chord"] : model.chord;
-            model.main   = values.count("main") && values["main"]; // an older firmware has no Main page
+            model.main   = values.count("main") && values["main"] == 1; // an older firmware has no Main page
+            model.mixer  = values.count("main") && values["main"] == 2; // or mixer
+            model.strip  = values.count("strip") ? values["strip"] : 0;
             model.meter  = values.count("meter") ? values["meter"] : 0;
             model.bars   = values.count("bars") ? values["bars"] : 4; // a firmware without it: four
             model.hdmi   = values.count("hdmi") ? values["hdmi"] : -1;
@@ -315,6 +317,15 @@ struct Link
             }
             if(values.count("master"))
                 model.master = values["master"] / 1000.f;
+            for(int s = 0; s < 8; s++) // the mixer's: the inputs, then the tracks
+            {
+                std::string k = s < 4 ? "in" + std::to_string(s + 1) : tracks[s - 4];
+                Strip&      m = model.strips[s];
+                m.level       = values.count(k + ".level") ? values[k + ".level"] / 1000.f : 0.f;
+                m.pan         = values.count(k + ".pan") ? values[k + ".pan"] / 100.f : 0.f;
+                m.send        = values.count(k + ".send") ? values[k + ".send"] / 1000.f : 0.f;
+                m.mute        = s < 4 ? values.count(k + ".mute") && values[k + ".mute"] : (model.mute >> (s - 4)) & 1;
+            }
             model.kit    = j["kit"].str;
             if(j.Has("pat"))
                 for(int t = 0; t < 4; t++)
@@ -366,6 +377,16 @@ struct Link
             kits.clear();
             for(const Json& k : j["kits"].arr)
                 kits.push_back(k.str);
+        }
+        else if(cmd == 0x6B) // the meters: the highest level on each strip since the last ask
+        {
+            for(int s = 0; s < 4; s++)
+            {
+                model.Meter(s, j["in"][s].Int() / 1000.f);
+                model.Meter(4 + s, j["tr"][s].Int() / 1000.f);
+            }
+            for(int s = 0; s < 2; s++)
+                model.Meter(8 + s, j["out"][s].Int() / 1000.f);
         }
         else if(cmd == 0x67) // the scope: the selected track's own output
         {
@@ -508,6 +529,11 @@ struct Link
             Send(0x27);
             last_scope = now;
         }
+        if(model.mixer && now - last_meters > 0.05)
+        {
+            Send(0x2B);
+            last_meters = now;
+        }
     }
 
     // The selected track's page, from the values
@@ -531,6 +557,12 @@ struct Link
                                           {"FX", "fxtype", "fxa", "fxb", "fxmix"},
                                           {"MIX", "level", "pan", "send", "fxtime"}};
         static const char* names[4]    = {"drums", "bass", "lead", "chords"};
+        if(model.mixer) // drawn from the strips (DrawMixerPanel)
+        {
+            static const char* mixer[3] = {"LEVEL", "PAN", "SEND"};
+            model.page_title            = mixer[model.page >= 0 && model.page < 3 ? model.page : 0];
+            return;
+        }
         if(model.main) // the globals' pages: firmware/src/params.h
         {
             static const char* main[3][5] = {{"PLAY", "tempo", "swing", "meter", "bars"},
@@ -700,8 +732,10 @@ struct Link
         }
         else if(key == KEY_FIVE)
             SetParam("main", 1);
+        else if(key == KEY_SIX)
+            SetParam("main", 2);
         else if(key == KEY_TAB)
-            SetParam("page", (model.page + 1) % (model.main ? 2 : model.track == 0 ? 5 : 6));
+            SetParam("page", (model.page + 1) % (model.main || model.mixer ? 3 : Pages(model.track)));
         else if(key == KEY_R)
             Send(0x26, {model.rec ? 2 : 3});
         else if(key == KEY_V)

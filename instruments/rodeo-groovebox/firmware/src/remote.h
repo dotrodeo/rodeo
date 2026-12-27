@@ -32,6 +32,9 @@
 //                  playing, as the panel's pattern encoder (no reply: the state's
 //                  pat and next)
 //   2A mute        track, 1 mute or 0 play                (no reply: the state's mute)
+//   2B meters      none                                  -> 6B the highest levels since
+//                  the last ask, thousandths of full scale (sound.h's Meters()):
+//                  {"in":[0,0,412,408],"tr":[610,300,0,120],"out":[540,512]}
 //
 // A pattern is {"t":1,"n":0,"rev":3,"len":16,"s":[[36,100,4,0],[0],...]}: each step
 // note, velocity, gate (eighths of a step, to four bars: seq.h), flags (1 accent,

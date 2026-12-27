@@ -114,6 +114,20 @@ Rodeo stays reachable.
   Main's pages: PLAY (tempo, swing, meter, bars), SETUP (master, the send effect,
   sync, mirror), OUTPUT (where else the sound goes: HDMI on the Pi screen, the speaker or headphones in the phone app).
 
+- **The audio inputs:** IN 1 to 4 on the back go into the mix beside the tracks, each
+  with a level, a pan, a send to the shared chorus and reverb, and a mute, saved with
+  the song. They start down (an open jack is only noise) and panned apart in pairs, 1
+  and 3 left, 2 and 4 right, so a stereo cable is a stereo pair; for a mono source, turn
+  its pan to the middle. They're line level: a level of 71 % is unity, the top 6 dB more.
+  IN 3/4 can take a rare bad sample while a computer plays into OUT 3/4
+  (`rodeo-sdk/common/audio_4x4.cpp`); the groovebox itself plays nothing there.
+- **The mixer:** E1 turned past MAIN. A strip for each input, each track and the master,
+  with meters. E4's pages are LEVEL, PAN and SEND: pots 1–4 are that control of IN 1–4,
+  pots 5–8 the four tracks'. Encoder bank 2 works one strip: E5 picks it and its tap
+  mutes it, E6 its level, E7 its pan (tap: the middle), E8 its send (tap: none); held,
+  they turn finer. The meters are before the levels, and an input that reaches full scale
+  says CLIP. The phone app has the same mixer.
+
 - **The piano roll:** hold E4 and turn to switch the screen between the steps and a
   piano roll of the selected track: pitch up the side, each note as long as its gate,
   ties running on; the drum track a row per lane. The world squashes up to give the
@@ -150,9 +164,9 @@ run the sequencer instead of its tempo.
   development IDs `1209:0007`.
 - **MIDI out:** every note the sequencer plays (channel = track) and MIDI clock, Start
   and Stop. With the `mirror` parameter on, the TRS jack sends them too.
-- **The host protocol:** the SDK's, with 67 parameters (`params.h`: 24 ids a track,
-  globals from 96) and the commands in `src/remote.h`: a pattern, set a step, clear,
-  copy, shift or set a length, the kits, save, load, play and stop, record.
+- **The host protocol:** the SDK's, with its parameters in `params.h` (40 ids a track,
+  globals from 160, the audio inputs from 180) and the commands in `src/remote.h`: a pattern, set a step, clear,
+  copy, shift or set a length, the kits, save, load, play and stop, record, the meters.
   `tools/rodeo-console` shows and sets every parameter with no changes.
 
 ## Building, flashing and checking it (on the Mac)
@@ -174,7 +188,10 @@ make flash           # build, reboot the Rodeo into its bootloader, flash, then 
    E7 and E8 change its velocity and gate; tap E8 for a tie (a slide into the next note).
 5. **Record:** tap E2, play a keyboard on the TRS jack: the notes land on the steps.
 6. **Save:** hold E4 for a second, power off and on: it comes back as it was.
-7. **MIDI out:** in a DAW (or `protocol_test.py --watch`), the Rodeo's MIDI port
+7. **The inputs:** play something into IN 1/2, turn E1 to the mixer: its meters move with
+   the levels down. Turn pots 1 and 2 up: it joins the mix on OUT 1/2. The same on IN 3/4
+   with pots 3 and 4. E8 on one of its strips: it's in the reverb.
+8. **MIDI out:** in a DAW (or `protocol_test.py --watch`), the Rodeo's MIDI port
    shows notes on channels 1–4 and clock at the tempo.
 
 ## The screen in a browser

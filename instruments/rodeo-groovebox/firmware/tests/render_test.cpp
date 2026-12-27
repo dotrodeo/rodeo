@@ -5,7 +5,8 @@
 //
 // Checks: the mix stays finite and out of the soft clip but for rare peaks; each
 // track sounds on its own; a note goes out as MIDI for every note played; random
-// settings never produce NaN; what the card saves (store_text.cpp) reads back
+// settings never produce NaN; the audio inputs reach the mix as the mixer has them;
+// what the card saves (store_text.cpp) reads back
 // the same.
 //
 //   make test
@@ -201,18 +202,26 @@ void TestStore()
     params::Set(params::Id(seq::kLead, params::kOsc2), synth::kOsc2Pulse);
     params::Set(params::Osc2Id(seq::kLead, params::kOsc2Pitch), -12);
     params::Set(params::kMain, 1);
+    params::Set(params::kStrip, 3);
+    params::Set(params::InputId(1, params::kInLevel), 640);
+    params::Set(params::InputId(1, params::kInPan), -20);
     static char text[96 * 1024];
     size_t n = store::Format(text, sizeof text, a);
     Check(n > 0 && n < sizeof text, "store: the text fits");
-    Check(!strstr(text, "\nmain ") && !strstr(text, "\ntrack "), "store: where the panel is isn't saved");
+    Check(!strstr(text, "\nmain ") && !strstr(text, "\ntrack ") && !strstr(text, "\nstrip "), "store: where the panel is isn't saved");
     params::Set(params::kMeter, seq::k44);
     params::Set(params::Id(seq::kBass, params::kCutoff), 900);
     params::Set(params::Id(seq::kBass, params::kArpMode), seq::kArpOff);
     params::Set(params::ArpGateId(seq::kLead), 50);
     params::Set(params::Id(seq::kLead, params::kOsc2), synth::kOsc2Off);
     params::Set(params::Osc2Id(seq::kLead, params::kOsc2Pitch), 0);
+    params::Set(params::InputId(1, params::kInLevel), 0);
+    params::Set(params::InputId(1, params::kInPan), 100);
     b.Init(nullptr);
     store::Parse(text, b);
+    Check(params::Get(params::InputId(1, params::kInLevel)) == 640 && params::Get(params::InputId(1, params::kInPan)) == -20
+              && fabsf(params::InputMix(1).level - 0.4096f) < 1e-4f,
+          "store: an input's level and pan back, and in the mix");
     bool same = true;
     for(int t = 0; t < seq::kTracks; t++)
         for(int k = 0; k < seq::kPatterns; k++)
@@ -282,6 +291,111 @@ void TestStore()
     params::Set(params::kMain, 0);
     params::Set(params::kMeter, seq::k44);
 }
+// The audio inputs: a 1 kHz tone on one of them, the tracks silent, through the mix
+struct Tone
+{
+    double l = 0, r = 0; // the RMS out, against the tone's
+    float  jump = 0;     // the biggest step from one sample to the next
+};
+Tone RenderInput(int input, float seconds, float amp = 0.1f)
+{
+    static long at = 0;
+    float  x[params::kInputs][kBlock] = {}, l[kBlock], r[kBlock];
+    const float* in[params::kInputs];
+    for(int i = 0; i < params::kInputs; i++)
+        in[i] = x[i];
+    Tone       out;
+    static float prev = 0.f;
+    long       n = 0;
+    for(long b = 0; b < (long)(seconds * kRate / kBlock); b++)
+    {
+        for(size_t i = 0; i < kBlock; i++)
+            x[input][i] = amp * sinf(2 * (float)M_PI * (at++ % 48) / 48.f);
+        sound::Render(l, r, kBlock, in);
+        for(size_t i = 0; i < kBlock; i++, n++)
+        {
+            out.l += (double)l[i] * l[i], out.r += (double)r[i] * r[i];
+            out.jump = fmaxf(out.jump, fabsf(l[i] - prev));
+            prev     = l[i];
+        }
+    }
+    out.l = sqrt(2 * out.l / n) / amp, out.r = sqrt(2 * out.r / n) / amp;
+    return out;
+}
+
+void TestInputs()
+{
+    using namespace params;
+    Set(kMaster, 790); // 0.79 squared times 1.6: about unity
+    bool quiet = true;
+    RenderInput(0, 5.f); // what the last test left in the reverb rings out
+    float peaks[sound::kMeters];
+    sound::Meters(peaks);
+    for(int i = 0; i < kInputs; i++)
+    {
+        Tone t = RenderInput(i, 0.1f);
+        printf("      in %d down: %.5f of it comes out\n", i + 1, fmax(t.l, t.r));
+        quiet = quiet && t.l < 0.001 && t.r < 0.001; // the tracks' own tails, at most
+    }
+    Check(quiet, "inputs: down to start with, silent");
+    sound::Meters(peaks);
+    Check(peaks[0] > 0.099f && peaks[0] < 0.101f && peaks[3] > 0.099f && peaks[kMasterStrip] < 0.001f,
+          "meters: an input shows what comes in, its level down");
+    sound::Meters(peaks);
+    Check(peaks[0] == 0.f, "meters: from the last ask");
+
+    bool sides = true;
+    for(int i = 0; i < kInputs; i++)
+    {
+        Set(InputId(i, kInLevel), 707);
+        RenderInput(i, 0.2f); // the level glides up
+        Tone t = RenderInput(i, 0.1f);
+        printf("      in %d at 71 %%: left %.2f, right %.2f\n", i + 1, t.l, t.r);
+        double loud = i % 2 ? t.r : t.l, other = i % 2 ? t.l : t.r;
+        sides = sides && loud > 0.9 && loud < 1.1 && other < 0.001;
+        Set(InputId(i, kInPan), 0);
+        RenderInput(i, 0.2f);
+        t     = RenderInput(i, 0.1f);
+        sides = sides && fabs(t.l - loud) < 0.02 && fabs(t.r - loud) < 0.02;
+        Set(InputId(i, kInLevel), 0);
+        RenderInput(i, 0.2f);
+    }
+    Check(sides, "inputs: 1 and 3 left, 2 and 4 right, at unity at 71 %; panned to the middle, both sides");
+
+    Set(InputId(0, kInLevel), 707);
+    RenderInput(0, 0.2f);
+    Tone on = RenderInput(0, 0.1f);
+    Set(InputId(0, kInMute), 1);
+    Tone going = RenderInput(0, 0.2f), off = RenderInput(0, 0.1f);
+    printf("      muted: %.5f; the biggest step %.4f playing, %.4f muting\n", off.l, on.jump, going.jump);
+    Check(off.l < 0.001 && off.r < 0.001 && going.jump < on.jump * 1.2f, "inputs: a mute is silent, and doesn't click");
+    Set(InputId(0, kInMute), 0);
+    Set(InputId(0, kInSend), 1000);
+    RenderInput(0, 0.5f);
+    Set(InputId(0, kInLevel), 0);
+    RenderInput(0, 0.05f);
+    Tone tail = RenderInput(0, 0.1f, 0.0001f); // the reverb rings on, against a hundredth of the tone
+    Check(tail.l * 0.0001 > 0.0005, "inputs: the send reaches the reverb");
+    for(int i = 0; i < kInputs; i++)
+        for(int o : {kInLevel, kInPan, kInSend, kInMute})
+            Set(InputId(i, o), Find(InputId(i, o))->def);
+    Set(kMaster, Find(kMaster)->def);
+    RenderInput(0, 3.f);
+
+    // The mixer's pages and strips
+    Set(kMain, kOnMixer);
+    Set(kPage, 1);
+    Check(!strcmp(PageNow(), "PAN") && PagesNow() == 3 && SliderNow(2) == InputId(2, kInPan)
+              && StripParam(kTrackStrip + 3, 2) == Id(seq::kChords, kSend) && StripParam(kMasterStrip, 0) == kMaster
+              && StripParam(kMasterStrip, 1) == -1,
+          "mixer: LEVEL, PAN and SEND over the inputs and the tracks; the master a level only");
+    Set(kMain, kOnMain);
+    bool own = Get(kPage) == 0;
+    Set(kMain, kOnMixer);
+    Check(own && Get(kPage) == 1, "mixer: it remembers its page, and Main its own");
+    Set(kPage, 0);
+    Set(kMain, kOnTrack);
+}
 } // namespace
 
 int main()
@@ -347,6 +461,8 @@ int main()
         for(int o : {params::kFDecay, params::kFSustain, params::kFRelease})
             params::Set(params::Id(seq::kBass, o), params::Find(params::Id(seq::kBass, o))->def);
     }
+
+    TestInputs();
 
     // The scope: the selected track's own output, from a rising zero crossing
     {

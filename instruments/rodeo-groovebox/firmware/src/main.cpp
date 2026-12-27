@@ -14,6 +14,7 @@
 // and the panel (panel.h), and loads the samples.
 //
 //   OUT 1/2       the mix
+//   IN 1..4       into the mix, each with a level, pan and send (the mixer: params.h)
 //   OUT 3/4       what the USB host plays (as rodeo-demo)
 //   USB in 1/2    the mix, for the Pi's visuals or a computer to record
 //   USB MIDI out  the sequencer's notes, channel = track, and MIDI clock
@@ -67,7 +68,6 @@ float from_computer[usb_audio::kChannels][kBlock];
 
 void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t frames)
 {
-    (void)in;
     cpu.OnBlockStart();
     sound::prof.Start();
     float* pc[usb_audio::kChannels]
@@ -91,7 +91,7 @@ void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, s
 
     float* l = out[0];
     float* r = out[1];
-    sound::Render(l, r, frames);
+    sound::Render(l, r, frames, in);
     for(size_t i = 0; i < frames; i++)
     {
         out[2][i] = from_computer[0][i];

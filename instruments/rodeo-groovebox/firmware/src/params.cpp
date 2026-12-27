@@ -22,6 +22,9 @@ const char* const kFxNames[]     = {"chorus", "reverb", "both"};
 const char* const kTrackNames[]  = {"drums", "bass", "lead", "chords"};
 const char* const kSyncNames[]   = {"internal", "midi"};
 const char* const kOffOn[]       = {"off", "on"};
+const char* const kPlaces[]      = {"off", "on", "mixer"};
+const char* const kStripNames[]  = {"in1", "in2", "in3", "in4", "drums", "bass", "lead", "chords", "master"};
+static_assert(sizeof kStripNames / sizeof *kStripNames == kStrips, "every strip");
 const char* const kLfoDests[]    = {"off", "cutoff", "pitch", "level", "pan"};
 const char* const kInsTypes[]    = {"off", "delay", "chorus", "phaser"};
 static_assert(sizeof kInsTypes / sizeof *kInsTypes == insert::kTypes, "every effect");
@@ -136,9 +139,27 @@ const GlobalDef kGlobals[] = {
     {kMirror, "mirror", 0, 1, 0, "", kOffOn},
     {kView, "view", 0, 1, 0, "", kViewNames},
     {kMeter, "meter", 0, seq::kMeters - 1, 0, "", kMeterNames},
-    {kMain, "main", 0, 1, 0, "", kOffOn},
+    {kMain, "main", 0, 2, 0, "", kPlaces},
     {kHdmi, "hdmi", 0, 1, 1, "", kOffOn},
     {kBars, "bars", 1, 4, 4, "", nullptr},
+    {kStrip, "strip", 0, kStrips - 1, 0, "", kStripNames},
+};
+
+// The audio inputs. Down until they're wanted (nothing plugged in is only noise),
+// and panned apart in pairs, as the jacks are: 1 left, 2 right, 3 left, 4 right
+struct InputDef
+{
+    uint8_t            offset;
+    const char*        name;
+    int16_t            min, max;
+    const char*        unit;
+    const char* const* names;
+};
+const InputDef kInputDefs[] = {
+    {kInLevel, "level", 0, 1000, PERMILLE, nullptr},
+    {kInPan, "pan", -100, 100, "", nullptr},
+    {kInSend, "send", 0, 1000, PERMILLE, nullptr},
+    {kInMute, "mute", 0, 1, "", kOffOn},
 };
 
 // Each track's sound to start with: a kick-and-hats kit, a driven bass, a square
@@ -173,7 +194,7 @@ const Default kChordDefaults[] = {
     {kDecay, 600}, {kSustain, 500}, {kRelease, 600}, {kDetune, 15}, {kLevel, 750},
     {kPan, -15}, {kSend, 450}, {kChord, 1}};
 
-constexpr int kMaxParams = 4 * kBlock + 16;
+constexpr int kMaxParams = 4 * kBlock + 20 + kInputs * kInputBlock;
 rodeo::HostParam table[kMaxParams];
 char             keys[kMaxParams][20];
 Curve            curves[kMaxParams];
@@ -184,6 +205,7 @@ uint32_t rev = 0;
 
 synth::Params synth_params[seq::kTracks];
 TrackMix      mixes[seq::kTracks];
+TrackMix      input_mixes[kInputs];
 LfoSettings   lfos[seq::kTracks];
 insert::Settings inserts[seq::kTracks];
 
@@ -305,6 +327,17 @@ void Apply(int t)
     ins.b      = v(kInsB);
     inserts[t] = ins;
 }
+
+void ApplyInput(int i)
+{
+    auto     v = [i](int offset) { return (int)value[InputId(i, offset)]; };
+    TrackMix m;
+    float    level = v(kInMute) ? 0.f : Pm(v(kInLevel));
+    m.level        = level * level;
+    m.pan          = 0.5f + v(kInPan) * 0.005f;
+    m.send         = Pm(v(kInSend));
+    input_mixes[i] = m;
+}
 } // namespace
 
 void Init()
@@ -378,6 +411,14 @@ void Init()
         Add(g.id, g.key, g.min, g.max, g.unit, g.names, kLinear);
         table[count - 1].def = g.def;
     }
+    for(int i = 0; i < kInputs; i++)
+        for(const InputDef& d : kInputDefs)
+        {
+            char key[20];
+            snprintf(key, sizeof key, "%s.%s", kStripNames[i], d.name);
+            Add(InputId(i, d.offset), key, d.min, d.max, d.unit, d.names, kLinear);
+            table[count - 1].def = d.offset == kInPan ? (i % 2 ? 100 : -100) : 0;
+        }
     Reset();
 }
 
@@ -389,6 +430,8 @@ void Reset()
         value[table[i].id] = table[i].def;
     for(int t = 0; t < seq::kTracks; t++)
         Apply(t);
+    for(int i = 0; i < kInputs; i++)
+        ApplyInput(i);
 }
 
 int Count()
@@ -442,10 +485,12 @@ bool Set(int id, int v)
     value[id] = (int16_t)v;
     if(id < kGlobal)
         Apply(id / kBlock);
-    // Each track remembers its page, and so does the Main page: `page` is the
-    // one showing's
-    static int16_t page_of[seq::kTracks + 1] = {};
-    int            at = value[kMain] ? seq::kTracks : value[kTrack];
+    else if(id >= kInput)
+        ApplyInput((id - kInput) / kInputBlock);
+    // Each track remembers its page, and so do the Main page and the mixer: `page`
+    // is the one showing's
+    static int16_t page_of[seq::kTracks + 2] = {};
+    int at = value[kMain] ? seq::kTracks + value[kMain] - 1 : value[kTrack];
     if(id == kPage)
         page_of[at] = (int16_t)v;
     if(id == kTrack || id == kMain)
@@ -535,6 +580,11 @@ const TrackMix& Mix(int track)
     return mixes[track];
 }
 
+const TrackMix& InputMix(int i)
+{
+    return input_mixes[i];
+}
+
 const LfoSettings& Lfo(int track)
 {
     return lfos[track];
@@ -599,13 +649,16 @@ const char* PageName(int track, int page)
 
 int PagesNow()
 {
-    return value[kMain] ? kMainPages : Pages(value[kTrack]);
+    return value[kMain] == kOnMixer ? kMixerPages : value[kMain] ? kMainPages : Pages(value[kTrack]);
 }
 
 const char* PageNow()
 {
     static const char* const kMainNames[kMainPages] = {"PLAY", "SETUP", "OUTPUT"};
+    static const char* const kMixerNames[kMixerPages] = {"LEVEL", "PAN", "SEND"};
     int page = value[kPage];
+    if(value[kMain] == kOnMixer)
+        return page >= 0 && page < kMixerPages ? kMixerNames[page] : "?";
     if(value[kMain])
         return page >= 0 && page < kMainPages ? kMainNames[page] : "?";
     return PageName(value[kTrack], page);
@@ -619,9 +672,22 @@ int SliderNow(int k)
     int page = value[kPage];
     if(!value[kMain])
         return PageParam(value[kTrack], page, k);
+    if(value[kMain] == kOnMixer)
+        return k >= 0 && k < kInputs ? StripParam(k, page) : -1;
     if(page < 0 || page >= kMainPages || k < 0 || k > 3)
         return -1;
     return kMainIds[page][k];
+}
+
+int StripParam(int strip, int page)
+{
+    static const uint8_t kIn[kMixerPages]  = {kInLevel, kInPan, kInSend};
+    static const uint8_t kTrk[kMixerPages] = {kLevel, kPan, kSend};
+    if(strip < 0 || strip >= kStrips || page < 0 || page >= kMixerPages)
+        return -1;
+    if(strip == kMasterStrip)
+        return page == 0 ? (int)kMaster : -1;
+    return strip < kTrackStrip ? InputId(strip, kIn[page]) : Id(strip - kTrackStrip, kTrk[page]);
 }
 
 int PageParam(int track, int page, int k)

@@ -74,7 +74,8 @@ const GLOBAL: Def[] = [
   ['view', 0, 1, 0, '', ['steps', 'roll']],
   ['meter', 0, 5, 0, '', ['4/4', '3/4', '2/4', '6/8', '5/8', '7/8']],
   ['bars', 1, 4, 4],
-  ['main', 0, 1, 0, '', ['off', 'on']],
+  ['main', 0, 2, 0, '', ['off', 'on', 'mixer']],
+  ['strip', 0, 8, 0],
   ['hdmi', 0, 1, 1, '', ['off', 'on']],
 ];
 
@@ -91,6 +92,13 @@ export function demoParams(): { params: Record<string, Param>; values: Record<st
     for (const d of [...(i === 0 ? DRUMS : SYNTH), ...FENV, ...(i === 1 || i === 2 ? OSC2 : [])]) add(`${t.key}.${d[0]}`, d);
     if (i === 3) add('chords.chord', ['chord', 0, 8, 0, '', ['major', 'minor', 'sus2', 'sus4', 'maj7', 'min7', '7', 'power', 'octave']]);
   });
+  for (let i = 1; i <= 4; i++) {
+    add(`in${i}.level`, ['level', 0, 1000, 0, '\u2030']);
+    add(`in${i}.pan`, ['pan', -100, 100, i % 2 ? -100 : 100]);
+    add(`in${i}.send`, ['send', 0, 1000, 0, '\u2030']);
+    add(`in${i}.mute`, ['mute', 0, 1, 0, '', ['off', 'on']]);
+  }
+  values['in1.level'] = values['in2.level'] = 700; // something plugged into the first pair
   values['bass.cutoff'] = 380;
   values['lead.fxtype'] = 2;
   values['bass.osc2'] = 2;
@@ -140,6 +148,14 @@ export function runDemo(gb: Groovebox): () => void {
       playing = on;
       step = 0;
       gb.patch({ playing: on, step: on ? 0 : -1 });
+    },
+    meters() {
+      const m = gb.model, now = Date.now(), s = now / 1000;
+      const tracks = [0, 0, 0, 0];
+      for (const h of m.hits) tracks[h.t] = Math.max(tracks[h.t], 0.6 * (h.vel / 127) * Math.exp(-(now - h.at) / 260));
+      const tone = (k: number) => 0.35 + 0.25 * Math.sin(s * (3 + k)) * Math.sin(s * 1.3);
+      const mix = Math.min(0.9, Math.max(...tracks) + 0.1);
+      gb.setMeters([tone(0), tone(1), 0, 0, ...tracks, mix, mix * 0.9]);
     },
   };
   let timer: ReturnType<typeof setTimeout>;

@@ -22,6 +22,9 @@ constexpr int    kVoiceCount[seq::kTracks] = {3, 1, 1, 3};
 // the four tracks' sum by 0.8 (the render test: about -19 dBFS RMS, peaks near 0.8).
 constexpr float kTrackGain[seq::kTracks] = {0.6f, 1.f, 1.f, 0.6f};
 constexpr float kBusGain                 = 0.8f;
+// An input at 71 % of its level's travel is at unity; at the top, 6 dB more, for a
+// source quieter than line level
+constexpr float kInputGain = 2.f;
 
 synth::Engine engines[seq::kTracks];
 lfo::Lfo      lfos[seq::kTracks];
@@ -34,6 +37,24 @@ float             scope[kScope];
 volatile uint32_t scope_w = 0;
 volatile int      scope_track = -1;
 float         sample_rate = 48000.f;
+
+// An input's gains glide to where the mixer has them (about 5 ms): it's a steady
+// sound, so a mute or a level's jump would click
+struct InputGains
+{
+    float l = 0.f, r = 0.f, send = 0.f;
+};
+InputGains input_gains[params::kInputs];
+constexpr float kGlide = 0.065f; // of the way there every 16 samples
+
+volatile float peaks[kMeters]; // the callback raises them, Meters() takes them
+
+void Meter(int k, float x)
+{
+    if(x > peaks[k])
+        peaks[k] = x;
+}
+
 float         track_l[kMaxFrames], track_r[kMaxFrames], send[kMaxFrames];
 
 struct Out : seq::Output
@@ -57,6 +78,46 @@ struct Out : seq::Output
     }
     void Stop() override { remote::Queue(0xFC); }
 } out;
+
+void MixInputs(const float* const* in, float* l, float* r, size_t frames)
+{
+    float share = frames == 16 ? kGlide : 1.f - powf(1.f - kGlide, frames / 16.f);
+    for(int i = 0; i < params::kInputs; i++)
+    {
+        const params::TrackMix& m = params::InputMix(i);
+        InputGains&             g = input_gains[i];
+        const float*            x = in[i];
+        float                   level = m.level * kInputGain;
+        InputGains              to;
+        to.l    = level * (m.pan > 0.5f ? 2.f * (1.f - m.pan) : 1.f); // a balance: the middle is full both sides
+        to.r    = level * (m.pan < 0.5f ? 2.f * m.pan : 1.f);
+        to.send = level * m.send;
+        float peak = 0.f;
+        for(size_t k = 0; k < frames; k++)
+            peak = fmaxf(peak, fabsf(x[k]));
+        Meter(i, peak);
+        auto step = [share, frames](float from, float target) {
+            float d = target - from;
+            return (fabsf(d) < 1e-4f ? d : d * share) / frames; // the last of it at once, so off is off
+        };
+        float dl = step(g.l, to.l), dr = step(g.r, to.r), ds = step(g.send, to.send);
+        if(g.l == 0.f && g.r == 0.f && g.send == 0.f && dl == 0.f && dr == 0.f && ds == 0.f)
+            continue; // down
+        for(size_t k = 0; k < frames; k++)
+        {
+            g.l += dl, g.r += dr, g.send += ds;
+            l[k] += x[k] * g.l;
+            r[k] += x[k] * g.r;
+            send[k] += x[k] * g.send;
+        }
+        if(fabsf(to.l - g.l) < 1e-5f)
+            g.l = to.l;
+        if(fabsf(to.r - g.r) < 1e-5f)
+            g.r = to.r;
+        if(fabsf(to.send - g.send) < 1e-5f)
+            g.send = to.send;
+    }
+}
 
 } // namespace
 
@@ -85,7 +146,7 @@ seq::Output* SeqOutput()
     return &out;
 }
 
-void Render(float* l, float* r, size_t frames)
+void Render(float* l, float* r, size_t frames, const float* const* in)
 {
     if(frames > kMaxFrames)
         frames = kMaxFrames;
@@ -119,6 +180,10 @@ void Render(float* l, float* r, size_t frames)
             scope_track = t;
             scope_w     = w + (uint32_t)frames;
         }
+        float peak = 0.f;
+        for(size_t i = 0; i < frames; i++)
+            peak = fmaxf(peak, fmaxf(fabsf(track_l[i]), fabsf(track_r[i])));
+        Meter(params::kTrackStrip + t, peak * kTrackGain[t]);
         const params::TrackMix& m = params::Mix(t);
         float level = m.level;
         float pan   = m.pan;
@@ -140,6 +205,9 @@ void Render(float* l, float* r, size_t frames)
         }
         prof.Mark(kMix);
     }
+    if(in)
+        MixInputs(in, l, r, frames);
+    prof.Mark(kMix);
     synth::fx::Process(params::Get(params::kFxType), params::Get(params::kFxTime) * 0.001f, send,
                        l, r, frames);
     prof.Mark(kBus);
@@ -150,8 +218,19 @@ void Render(float* l, float* r, size_t frames)
         float a = l[i] * master, b = r[i] * master;
         l[i]    = fabsf(a) < 64.f ? synth::SoftClip(a) : 0.f; // never NaN out of here
         r[i]    = fabsf(b) < 64.f ? synth::SoftClip(b) : 0.f;
+        Meter(params::kMasterStrip, fabsf(l[i]));
+        Meter(params::kMasterStrip + 1, fabsf(r[i]));
     }
     prof.Mark(kMix);
+}
+
+void Meters(float* out)
+{
+    for(int k = 0; k < kMeters; k++)
+    {
+        out[k]   = peaks[k];
+        peaks[k] = 0.f;
+    }
 }
 
 void KeyOn(int t, int note, int vel)

@@ -17,8 +17,9 @@
 //   NOAUDIO=1                     don't capture the Rodeo's sound (audio.h)
 //   HDMI_AUDIO=1                  play the Rodeo's sound out of HDMI too (audio.h; H flips it)
 //   VIEW=1, MAIN=n                the demo in the roll; on the Main page, in meter n
+//   MIXER=n                       the demo in the mixer, on its page n
 //
-// Keys: space plays and stops, 1-4 select a track, 5 the Main page, Tab the next page, R record,
+// Keys: space plays and stops, 1-4 select a track, 5 the Main page, 6 the mixer, Tab the next page, R record,
 // V the piano roll
 // (with a Rodeo they go to it), H the Rodeo's sound on HDMI, Esc quits.
 #include <algorithm>
@@ -76,6 +77,7 @@ const Color INK   = Hex(0xe9e6f2);
 const Color DIM   = Hex(0x5d5a6c);
 const Color FAINT = Hex(0x2a2833);
 const Color TICK  = Hex(0x34313f);
+const unsigned kInputRgb = 0xffb8de; // the mixer's audio inputs
 const unsigned kTrackRgb[4] = {0xffb3a1, 0x9ee6c8, 0xd2b8ff, 0x9fd0ff};
 const char*    kTrackName[4] = {"DRUMS", "BASS", "LEAD", "CHORDS"};
 Color Tint(int t, float a) { return Hex(kTrackRgb[t], a); }
@@ -424,6 +426,11 @@ struct Item
     float       norm  = 0.f;
     int         value = 0; // the parameter's own value (the LFO page reads its choices)
 };
+struct Strip // the mixer's: an audio input or a track
+{
+    float level = 0.f, pan = 0.f, send = 0.f; // 0..1; the pan -1..1
+    bool  mute = false;
+};
 struct Model
 {
     bool    live = false, playing = true, rec = false;
@@ -433,6 +440,17 @@ struct Model
     int     mute = 0, cursor = -1, lane = 0, step = -1;
     int     view = 0, chord = 1; // the sequencer: 0 steps, 1 the piano roll; the chord track's shape
     bool    main = false;        // the Main page is up, not the track's
+    bool    mixer = false;       // the mixer is
+    int     strip = 0;           // its strip the encoders work: IN 1..4, the tracks, the master
+    Strip   strips[8];           // IN 1..4, then the tracks (link.h)
+    float   meters[10] = {};     // the strips' levels now and the mix's left and right, 1 full scale
+    double  clipped[4] = {-10, -10, -10, -10}; // when each input last hit full scale
+    void    Meter(int s, float peak)
+    {
+        meters[s] = std::max(meters[s], peak); // DrawMixerPanel lets them fall
+        if(s < 4 && peak > 0.98f)
+            clipped[s] = GetTime();
+    }
     int     meter = 0;           // the time signature, as firmware/src/seq.h's Meter
     int     bars  = 4;           // the patterns' length and the view's, in bars (the Main page's BARS)
     int     hdmi  = -1;          // the Rodeo's `hdmi` setting: sound out of HDMI too; -1 none (audio.h's own)
@@ -734,7 +752,7 @@ struct Demo
         for(int k = 0; k < 4; k++)
             vals[k] += (targets[k] - vals[k]) * fminf(1.f, dt * 3);
         static const char* const kMain[5] = {"PLAY", "TEMPO", "SWING", "METER", "MASTER"};
-        const char* const* names = model.main ? kMain : PageNames(model.track, model.page);
+        const char* const* names = model.main ? kMain : PageNames(model.track, model.mixer ? 0 : model.page);
         model.page_title         = names[0];
         for(int k = 0; k < 4; k++)
         {
@@ -748,6 +766,17 @@ struct Demo
                 model.items[k].value = lo[k] + (int)lroundf(vals[k] * span[k]);
             }
         }
+        if(model.mixer) // the inputs up and playing, the meters following the demo's notes
+        {
+            static const char* const kPages[3] = {"LEVEL", "PAN", "SEND"};
+            model.page_title                   = kPages[model.page % 3];
+            for(int s = 0; s < 8; s++)
+            {
+                float in = 0.35f + 0.25f * sinf(clk * (3 + s)) * sinf(clk * 1.3f + s);
+                model.Meter(s, s < 4 ? (s < 2 ? in : 0) : 0.6f * fminf(1, energy[s - 4]));
+            }
+            model.Meter(8, 0.7f * fminf(1, energy[0] + 0.3f)), model.Meter(9, 0.6f * fminf(1, energy[0] + 0.3f));
+        }
         if(!model.playing)
             return;
         phase += dt / (60.f / model.bpm / 4.f);
@@ -758,7 +787,7 @@ struct Demo
             if(model.step % 16 == 0 && model.step > 0)
             {
                 bars++;
-                if(bars % 2 == 0)
+                if(bars % 2 == 0 && !model.mixer)
                 {
                     model.track = (model.track + 1) % 4;
                     model.page  = (model.page + 1) % Pages(model.track);
@@ -915,8 +944,8 @@ float           squash      = 1;
 void DrawWorld(float dt)
 {
     T0
-    // in the roll the world gives up height: squashed, not cropped
-    squash += ((model.view == 1 ? kRollSquash : 1.f) - squash) * fminf(1, dt * 6);
+    // in the roll and the mixer the world gives up height: squashed, not cropped
+    squash += ((model.view == 1 || model.mixer ? kRollSquash : 1.f) - squash) * fminf(1, dt * 6);
     y_base = WORLD.y, y_scale = squash;
     BeginScissorMode((int)(view.offset.x + WORLD.x * view.zoom), (int)(view.offset.y + WORLD.y * view.zoom),
                      (int)(WORLD.width * view.zoom), (int)(WORLD.height * squash * view.zoom));
@@ -1012,12 +1041,15 @@ std::string ViewLabel(int w0, int len)
 }
 
 void DrawRoll(float dt);
+void DrawMixerPanel(float dt);
 
 void DrawSequencer(float dt)
 {
     for(auto& track : flash)
         for(float& f : track)
             f *= powf(0.03f, dt);
+    if(model.mixer)
+        return DrawMixerPanel(dt);
     if(model.view == 1)
         return DrawRoll(dt);
     int w0 = Window();
@@ -1689,6 +1721,96 @@ void DrawMixer(float x, float y)
     }
 }
 
+// ------------------------------------------------------------------ the mixer
+// A strip for each audio input, each track and the master, in the pots' order:
+// the level a fader with its meter beside it, the pan and the send under it. The
+// page's control, the one the pots work, is bright and the other two dim; the
+// encoders' strip is framed. The meters are before the levels (what comes in),
+// in dB over 48, dim on a strip that's down or muted.
+
+Color StripCol(int s, float a) { return s < 4 ? Hex(kInputRgb, a) : s < 8 ? Tint(s - 4, a) : Hex(0xe9e6f2, a); }
+std::string StripName(int s) { return s < 4 ? "IN " + std::to_string(s + 1) : s < 8 ? kTrackName[s - 4] : "MASTER"; }
+std::string PanText(float pan)
+{
+    int v = (int)lroundf(pan * 100);
+    return v == 0 ? "C" : (v < 0 ? "L" : "R") + std::to_string(std::abs(v));
+}
+std::string Percent(float x) { return std::to_string((int)lroundf(x * 100)); }
+float       MeterNorm(float peak) { return peak < 0.004f ? 0.f : Clamp01(1.f + 20.f * log10f(peak) / 48.f); }
+
+void DrawMixerPanel(float dt)
+{
+    const float X = 40, SW = 1200 / 9.f, top = 372, bot = 590;
+    int         page = model.page >= 0 && model.page < 3 ? model.page : 0;
+    for(int s = 0; s < 9; s++)
+    {
+        bool         master = s == 8, picked = s == model.strip;
+        const Strip  none;
+        const Strip& st    = master ? none : model.strips[s];
+        float        level = master ? model.master : st.level, x = X + s * SW, cx = x + SW / 2;
+        float        a     = st.mute ? 0.3f : 1.f;
+        auto         on    = [&](int p) { return page == p ? 1.f : 0.45f; }; // the page's control, or another
+        if(picked)
+            RectLines(x + 4, 318, SW - 8, 386, StripCol(s, 0.8f), 1.5f);
+        Text(StripName(s).c_str(), cx, 344, 16, StripCol(s, a), 1, 2);
+        if(st.mute)
+            Text("MUTED", cx, 361, 11, INK, 1, 2);
+        else if(s < 4 && GetTime() - model.clipped[s] < 1.5)
+            Text("CLIP", cx, 361, 11, INK, 1, 2);
+
+        // the fader
+        float fx = cx - 14, y = bot - (bot - top) * level;
+        for(int m = 0; m <= 8; m++)
+            Fill(fx - 7, bot - (bot - top) * m / 8 - 1, 14, 2, TICK);
+        Fill(fx - 2, y, 4, bot - y, StripCol(s, 0.45f * a * on(0)));
+        Fill(fx - 18, y - 3, 36, 6, StripCol(s, a * on(0)));
+        // the meter: a strip's, or the mix's two sides
+        for(int side = 0; side < (master ? 2 : 1); side++)
+        {
+            float w = master ? 5 : 8, mx = cx + 20 + side * 8, h = (bot - top) * MeterNorm(model.meters[s + side]);
+            Fill(mx, top, w, bot - top, FAINT);
+            Fill(mx, bot - h, w, h, StripCol(s, st.mute || level <= 0 ? 0.35f : 0.9f));
+        }
+        Text(Percent(level).c_str(), cx, bot + 26, 18, page == 0 ? INK : DIM, 1);
+        if(master)
+            continue;
+
+        // the pan, from the middle, and the send
+        float w = SW - 44, px = cx + st.pan * w / 2, py = bot + 44;
+        Fill(cx - w / 2, py, w, 2, FAINT);
+        Fill(cx - 0.5f, py - 4, 1, 10, DIM);
+        Fill(std::min(cx, px), py, fabsf(px - cx), 2, StripCol(s, 0.6f * a * on(1)));
+        Fill(px - 2, py - 6, 4, 14, StripCol(s, a * on(1)));
+        Text(PanText(st.pan).c_str(), cx, py + 22, 13, page == 1 ? INK : DIM, 1);
+        float sy = py + 38, sx = cx - w / 2;
+        Fill(sx, sy, w, 2, FAINT);
+        Fill(sx, sy, w * st.send, 2, StripCol(s, 0.6f * a * on(2)));
+        Fill(sx + w * st.send - 2, sy - 6, 4, 14, StripCol(s, a * on(2)));
+        Text(("SEND " + Percent(st.send)).c_str(), cx, sy + 22, 13, page == 2 ? INK : DIM, 1);
+    }
+    for(float& m : model.meters) // they fall 24 dB a second
+        m *= powf(0.063f, dt);
+}
+
+// Beside the world: which page of the mixer, and the encoders' strip in full
+void DrawMixerTitle(float x, float y, float w)
+{
+    int s = std::clamp(model.strip, 0, 8);
+    Text("MIXER", x, y + 34, 40, INK, 0, 4);
+    Text(model.page_title.c_str(), x + w, y + 32, 20, INK, 2, 3);
+    Text(StripName(s).c_str(), x, y + 92, 26, StripCol(s, 1), 0, 3);
+    if(s < 8 && model.strips[s].mute)
+        Text("MUTED", x + w, y + 92, 16, INK, 2, 2);
+    std::string cells[3][2] = {{Percent(s < 8 ? model.strips[s].level : model.master), "LEVEL"},
+                               {s < 8 ? PanText(model.strips[s].pan) : "-", "PAN"},
+                               {s < 8 ? Percent(model.strips[s].send) : "-", "SEND"}};
+    for(int k = 0; k < 3; k++)
+    {
+        Text(cells[k][0].c_str(), x + k * 120, y + 146, 30, INK);
+        Text(cells[k][1].c_str(), x + k * 120, y + 168, 12, DIM, 0, 2);
+    }
+}
+
 // The Main page's picture: a bar of the meter, a cell a step grouped by its
 // beats, the playhead lighting them; under it, the tempo
 void DrawBar(float x, float y, float w, float h)
@@ -1712,6 +1834,8 @@ void DrawBar(float x, float y, float w, float h)
 void DrawPage(float dt)
 {
     float x = 900, y = 96, w = 340;
+    if(model.mixer)
+        return DrawMixerTitle(x, y, w);
     int   t = model.track;
     bool  main = model.main;
     Color c = main ? INK : Col(t), c2 = main ? Hex(0xe9e6f2, 0.45f) : Tint(t, 0.45f);
@@ -1938,6 +2062,13 @@ int main()
         model.view = atoi(getenv("VIEW")); // a bench check of the roll
     if(getenv("MAIN")) // and of the Main page, in a meter (seq.h's: 0 4/4 .. 5 7/8)
         model.main = true, model.meter = atoi(getenv("MAIN")) % 6;
+    if(getenv("MIXER")) // and of the mixer
+    {
+        model.mixer = true, model.page = atoi(getenv("MIXER")) % 3, model.strip = 1;
+        const Strip strips[8] = {{0.72f, -1, 0.1f}, {0.72f, 1, 0.1f}, {0, -1, 0}, {0.5f, 0.4f, 0.3f, true},
+                                 {0.85f, 0, 0.08f}, {0.8f, 0, 0.04f}, {0.65f, 0.15f, 0.3f}, {0.75f, -0.15f, 0.45f}};
+        std::copy(strips, strips + 8, model.strips);
+    }
     link_.OnLost = [] { demo.Start(); };
     audio.Start();
     if(getenv("SPLASH") && !strcmp(getenv("SPLASH"), "0"))
@@ -1966,7 +2097,7 @@ int main()
         }
         if(model.live)
         {
-            for(int key : {KEY_SPACE, KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_FIVE, KEY_TAB, KEY_R, KEY_V})
+            for(int key : {KEY_SPACE, KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_FIVE, KEY_SIX, KEY_TAB, KEY_R, KEY_V})
                 if(IsKeyPressed(key))
                     link_.Key(key);
         }
@@ -1982,7 +2113,7 @@ int main()
                 if(IsKeyPressed(KEY_ONE + k))
                     model.track = k;
             if(IsKeyPressed(KEY_TAB))
-                model.page = (model.page + 1) % Pages(model.track);
+                model.page = (model.page + 1) % (model.mixer ? 3 : Pages(model.track));
             if(IsKeyPressed(KEY_V))
                 model.view = !model.view;
         }

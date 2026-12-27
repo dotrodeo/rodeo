@@ -6,10 +6,12 @@
 //   Track 3  lead    1 voice: the same
 //   Track 4  chords  3 voices: the synth
 //
-// Each track at its level and pan, a send from each to the chorus and reverb,
-// the master level, and a soft clip at the end.
+// With them the four audio inputs (IN 1..4 on the back), mixed in as they are.
+// Each track and input at its level and pan, a send from each to the chorus and
+// reverb, the master level, and a soft clip at the end.
 #pragma once
 #include <stddef.h>
+#include "params.h"
 #include "rodeo_prof.h"
 #include "seq.h"
 
@@ -20,8 +22,15 @@ void Init(float sample_rate);
 /** Where the sequencer plays. */
 seq::Output* SeqOutput();
 
-/** One block of the mix. From the audio callback, after the sequencer's Advance(). */
-void Render(float* left, float* right, size_t frames);
+/** One block of the mix. From the audio callback, after the sequencer's Advance().
+ *  `in`: the four audio inputs' blocks, or null for none. */
+void Render(float* left, float* right, size_t frames, const float* const* in = nullptr);
+
+/** The highest level on each strip since the last call: the inputs' (as they
+ *  come in) and the tracks' before their levels, then the mix's left and right.
+ *  1 is full scale. From the main loop. */
+constexpr int kMeters = params::kMasterStrip + 2;
+void Meters(float* out);
 
 /** A note played live on a track, from the main loop. */
 void KeyOn(int track, int note, int velocity);
@@ -51,7 +60,7 @@ enum Section
     kSeq,
     kEngine,                       // one a track: kEngine + t
     kInsert = kEngine + seq::kTracks, // the track's effect: kInsert + t
-    kMix = kInsert + seq::kTracks, // the scope, levels and pans, the master
+    kMix = kInsert + seq::kTracks, // the inputs, the scope, levels and pans, the master
     kBus,                          // the chorus and reverb send
     kOut,                          // OUT 3/4, and the mix to USB
     kSections,
