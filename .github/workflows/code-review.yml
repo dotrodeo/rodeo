@@ -1,7 +1,12 @@
 name: code-review
 
-# Runs Claude's code-review skill on every new or updated PR and posts
-# findings as inline comments. Commits pushed straight to main are not reviewed.
+# Runs Claude's code-review skill on PRs and posts findings as inline comments.
+# The skill stops if Claude has already commented on the PR, so later pushes get
+# no second review. Commits pushed straight to main are not reviewed.
+
+# The plugin's steps assume a small diff. On a 71-file PR the default model
+# skipped its reviewer agents and skimmed, so claude_args names a stronger model
+# and says how to split a large diff so every changed line gets read.
 
 on:
   pull_request:
@@ -19,7 +24,7 @@ jobs:
       github.event.pull_request.user.type != 'Bot' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     permissions:
       contents: read
       pull-requests: read
@@ -28,7 +33,9 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 1
+          # The merge commit and its parents, so `git diff HEAD^1 HEAD` is the
+          # PR's whole diff. `gh pr diff` refuses very large ones.
+          fetch-depth: 2
       - uses: anthropics/claude-code-action@v1
         with:
           # Add one of these as a repository secret; the other can stay unset.
@@ -37,4 +44,14 @@ jobs:
           plugin_marketplaces: 'https://github.com/anthropics/claude-plugins-official.git'
           plugins: 'code-review@claude-plugins-official'
           prompt: '/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}'
-          claude_args: '--allowedTools "mcp__github_inline_comment__create_inline_comment"'
+          # One single-quoted string: no apostrophes in it.
+          claude_args: |
+            --model opus
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(git diff:*),Bash(git show:*),Bash(git log:*)"
+            --append-system-prompt 'When you run the code-review command, review the whole pull request.
+            - HEAD is the merge commit, so "git diff HEAD^1 HEAD" is the full diff. Start with "git diff --stat HEAD^1 HEAD", then pass paths to read it in parts. Use this instead of "gh pr diff".
+            - Launch the agents the command describes. Do not replace them with a quick pass of your own.
+            - Leave out lockfiles, vendored code, binaries and generated files, including KiCad boards and schematics, Gerbers, drill files and STEP models.
+            - If more than 1500 changed lines remain, split the files into groups of related files, each up to about 1500 changed lines. In step 4, launch one bug agent per group in place of agents 3 and 4. Give each agent its file list and tell it to read every changed line in those files, and to open the full file where the diff is not enough. Launch one more bug agent for mistakes between groups, such as two sides of a protocol that no longer match.
+            - Before you post, check that every group came back. Run any missing group again.
+            - If anything was left unread, other than the files left out above, list it in a pull request comment. Never post "No issues found" alone when part of the diff was not read.'
